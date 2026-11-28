@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
 
+import { lawyerExperience } from "../app/_platform/lawyer-directory-entry";
 import { lawyerLandingDestination, type LawyerEntryProfile } from "../lib/platform/lawyer-entry-routing";
 import { lawyerDocumentStatus, lawyerIntlLocale, lawyerText } from "../lib/platform/lawyer-localization";
 import { lawyerOfferCreateSchema, lawyerOfferError } from "../lib/platform/lawyer-offer";
@@ -20,6 +21,14 @@ import { lawyerReviewSchema } from "../lib/platform/lawyer-review";
 import { lawyerTaskOperationSchema, lawyerWorkspaceOperationError } from "../lib/platform/lawyer-workspace-operations";
 
 const uuid = "00000000-0000-4000-8000-000000000001";
+
+test("lawyer directory and profile experience use localized years", () => {
+  assert.equal(lawyerExperience("uz", 1), "1 yil");
+  assert.equal(lawyerExperience("uz", 9), "9 yil");
+  assert.equal(lawyerExperience("ru", 9), "9 лет");
+  assert.equal(lawyerExperience("en", 1), "1 year");
+  assert.equal(lawyerExperience("en", 9), "9 years");
+});
 
 test("lawyer locale helpers and public routing preserve English explicitly", () => {
   assert.equal(lawyerText("en", "Русский", "O‘zbekcha", "English"), "English");

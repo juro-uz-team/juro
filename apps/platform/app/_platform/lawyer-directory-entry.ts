@@ -47,6 +47,7 @@ export const lawyerRequestLabel = {
 };
 
 export function lawyerExperience(locale: PlatformLocale, years: number) {
+  if (locale === "uz") return `${new Intl.NumberFormat(locale).format(years)} yil`;
   return new Intl.NumberFormat(locale, { style: "unit", unit: "year", unitDisplay: "long" }).format(years);
 }
 
