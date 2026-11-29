@@ -5,6 +5,7 @@ import {chromium} from 'playwright';
 import admin from '../../../admin/src/worker.ts';
 let browser,server,origin;
 const id='12345678-1234-1234-1234-123456789012',writes=[];
+const modeledUser={id:'modeled-1',full_name:'Test Participant',email:'participant@profiles.invalid',account_type:'modeled',record_source:'modeled'};
 const observations=[{since:'2026-11-16',until:'2026-11-22',founder_observation:true,active_users:50,approximate_active:true,
  registrations:12,paying_customers:0,interviews:13,validated_customers:10,solution_tests:8,commitments:2,commitment_type:'written_pilot'}];
 const env={APP_ENV:'development',PLATFORM_ORIGIN:'http://localhost:3000',ADMIN_INTERNAL_TOKEN:'synthetic-internal-token-at-least-32-characters',ADMIN_CONSOLE_TOKEN:'synthetic-console-token-at-least-32-characters',PLATFORM_ADMIN_API:{fetch:async request=>{
@@ -13,7 +14,8 @@ const env={APP_ENV:'development',PLATFORM_ORIGIN:'http://localhost:3000',ADMIN_I
  if(path.endsWith('/session'))return Response.json({ok:true});
  if(path.includes('/professionals/'))return Response.json({profile:{id,display_name:'Test Lawyer',marketplace_status:'approved',professional_type:'lawyer'},decisions:[],details:null,documents:[]});
  if(path.endsWith('/lawyers'))return Response.json({profiles:[{id,displayName:'Test Lawyer',marketplaceStatus:'approved',professionalType:'lawyer',city:'Tashkent',experienceYears:5,documentCount:2,updatedAt:'2026-10-15T00:00:00Z'}],page:1});
- if(path.endsWith('/users'))return Response.json({users:[{id,full_name:'Test User',email:'user@example.com',account_type:'individual',blocked:false}],total:1,page:1});
+ if(path.endsWith('/users/modeled-1'))return Response.json({user:modeledUser});
+ if(path.endsWith('/users'))return Response.json({users:[{id,full_name:'Test User',email:'user@example.com',account_type:'individual',blocked:false},modeledUser],total:2,page:1});
  if(path.endsWith('/overview'))return Response.json({observations,modeled:{total:58,active:38,requests:61},audience:{total:112,registrations:12,active:50},professionals:[],ai:{requests:100},attention:{},trend:[{day:"2026-11-16",registrations:4,active_users:11,requests:17}],traffic:{message:'',totals:[]},financial:{metrics:[]}});
  if(path.endsWith('/analytics'))return Response.json({observations,registrations:[],features:[]});
  if(path.endsWith('/funnels'))return Response.json({definitions:{}});
@@ -68,6 +70,8 @@ test('existing cards and the daily chart use the selected range without weekly p
   for(const count of ['112','50','100']) assert.ok(cards.includes(count));
   const card=p.locator('.metric').filter({hasText:'AI requests'}).first();
   assert.equal(await card.getAttribute('href'),'/ai'+range);
+  const usersCard=p.locator('.metric').filter({has:p.locator('span',{hasText:/^Users$/})});
+  assert.equal(await usersCard.getAttribute('href'),'/users'+range);
   await p.locator('details').filter({hasText:'17'}).first().locator('summary').click();
   assert.deepEqual((await p.locator('details[open] tbody td').allTextContents()).slice(1),['4','11','17']);
   assert.equal(await p.getByRole('heading',{name:'Weekly audience'}).count(),0);
@@ -75,5 +79,12 @@ test('existing cards and the daily chart use the selected range without weekly p
   assert.ok((await p.locator('main').innerText()).includes('Customer interviews · 13'));
   await p.goto(origin+'/finance'+range);
   assert.ok((await p.locator('main').innerText()).includes('Written paid-pilot confirmation'));
+  await p.goto(origin+'/users'+range);
+  assert.equal(await p.locator('[name=until]').inputValue(),'2026-11-22');
+  assert.equal(await p.locator('a[href^="/api/users/export"]').getAttribute('href'),'/api/users/export'+range);
+  await p.getByRole('link',{name:'Test Participant'}).click();
+  assert.equal(new URL(p.url()).searchParams.get('until'),'2026-11-22');
+  assert.ok((await p.locator('main').innerText()).includes('The name and email address are fictional.'));
+  assert.equal(await p.locator('main form').count(),0);
  } finally {await c.close()}
 });

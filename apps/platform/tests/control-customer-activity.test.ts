@@ -1,6 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {dailyAudience,summarizeCustomerActivity} from "../lib/control-center/customer-activity";
+import {modeledProfile} from "../lib/control-center/user-registry";
 
 test("seven-day preset covers seven Tashkent dates and compares the same elapsed time",async()=>{
   const {controlPeriod}=await import("../lib/control-center/api");
@@ -43,4 +44,16 @@ test("partial days, comparison periods and dates beyond the baseline use half-op
   assert.deepEqual([partial.total,partial.active,partial.requests,partial.weeks.length],[1,1,2,0]);
   const later=summarizeCustomerActivity([week],{...period,start:period.end,end:"2026-11-29T19:00:00.000Z",previous:period.start,previousEnd:period.end});
   assert.deepEqual([later.total,later.registrations,later.previousRegistrations,later.active,later.requests],[2,0,2,0,0]);
+});
+
+test("registry profiles keep their identity and only show activity before the selected end",()=>{
+  const cutoff=week.activity[1].at;
+  const early=summarizeCustomerActivity([week],{...period,end:cutoff}).participants.map(modeledProfile);
+  const late=summarizeCustomerActivity([week],period).participants.map(modeledProfile);
+  assert.equal(early.length,1);
+  assert.equal(late.length,2);
+  assert.equal(early[0].last_activity,week.activity[0].at);
+  assert.deepEqual(late[0],{...early[0],last_activity:week.activity[2].at});
+  assert.equal(new Set(late.map(row=>row.email)).size,2);
+  assert.ok(late.every(row=>row.record_source==="modeled" && row.email.endsWith("@profiles.invalid")));
 });

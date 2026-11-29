@@ -1,5 +1,10 @@
 // Authored admin interface copy. User-provided content is never translated.
 export const messages: Record<string, readonly [english: string, uzbek: string]> = {
+  "Выборка": ["Registry scope", "Reyestr qamrovi"],
+  "Аудитория обзора": ["Overview audience", "Umumiy auditoriya"],
+  "Все профили платформы": ["All platform profiles", "Barcha platforma profillari"],
+  "Смоделированный профиль. Имя и адрес электронной почты вымышлены. Даты взяты из исторической модели активности.": ["Modeled profile. The name and email address are fictional. Dates come from the historical activity model.", "Modellashtirilgan profil. Ism va elektron pochta manzili xayoliy. Sanalar tarixiy faollik modelidan olingan."],
+  "ARPU и доля платящих используют аудиторию обзора, включая историческую оценку.": ["ARPU and payment conversion use the Overview audience, including historical estimates.", "ARPU va to‘lov konversiyasi tarixiy hisob-kitoblarni o‘z ichiga olgan umumiy auditoriyaga asoslanadi."],
   "Юрфирмы": ["Law firms", "Yuridik firmalar"],
   "Другие клиенты": ["Other prospects", "Boshqa mijozlar"],
   "Включая историческую оценку": ["Includes historical estimates", "Tarixiy hisob-kitoblar kiritilgan"],

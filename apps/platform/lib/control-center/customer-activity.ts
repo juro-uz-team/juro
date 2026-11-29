@@ -12,26 +12,40 @@ const weeklyObservation = z.object({
 const observation = weeklyObservation.or(weeklyObservation.pick({since:true,until:true,activity:true}).extend({kind:z.literal("audience")}));
 type Observation = z.infer<typeof observation>;
 type Period = {start: string; end: string; previous: string; previousEnd: string};
+export type ModeledParticipant = {actor:number;created_at:string;last_activity:string};
+export const completedProfile = "u.lifecycle_status='active' AND NOT EXISTS(SELECT 1 FROM auth_pending_registrations p WHERE p.user_id=u.id)";
+export async function registrationTotals(period:Period,adminUserId:string|null|undefined) {
+  const {rows}=await database().pool.query(`SELECT count(*) FILTER(WHERE u.created_at < $2) AS total,
+    count(*) FILTER(WHERE u.created_at >= $1 AND u.created_at < $2) AS registrations,
+    count(*) FILTER(WHERE u.created_at >= $3 AND u.created_at < $4) AS previous_registrations
+    FROM user_profiles u WHERE ${completedProfile} AND u.id<>coalesce($5,'')`,
+    [period.start,period.end,period.previous,period.previousEnd,adminUserId]);
+  return rows[0];
+}
 const dayMs = 86_400_000;
 const localDate = new Intl.DateTimeFormat("en-CA", {timeZone:"Asia/Tashkent",year:"numeric",month:"2-digit",day:"2-digit"});
 
 export function summarizeCustomerActivity(observations: Observation[], period: Period) {
-  const registered = new Map<number,string>(), active = new Set<number>(), aiUsers = new Set<number>();
+  const registered = new Map<number,ModeledParticipant>(), active = new Set<number>(), aiUsers = new Set<number>();
   const daily = new Map<string,{registrations:number; actors:Set<number>; requests:number}>();
   const entry = (day: string) => {
     let row = daily.get(day);
     if (!row) daily.set(day, row = {registrations:0,actors:new Set(),requests:0});
     return row;
   };
-  let requests=0, previousRegistrations=0, registrations=0, total=0;
+  let requests=0, previousRegistrations=0, registrations=0;
   const weeks = [];
   const cohortUsers = new Map<string,{registrations:number; week_two_ai_users:number}>();
   const secondWeek = new Set<number>();
   const events = observations.flatMap(w => w.activity ?? []).sort((a,b)=>a.at.localeCompare(b.at));
   for (const e of events) {
-    if (!registered.has(e.actor)) registered.set(e.actor,e.at);
-    const first = registered.get(e.actor)!;
-    const age = Date.parse(e.at)-Date.parse(first);
+    let participant=registered.get(e.actor);
+    if (!participant) {
+      participant={actor:e.actor,created_at:e.at,last_activity:e.at};
+      registered.set(e.actor,participant);
+    }
+    if(e.at<period.end) participant.last_activity=e.at;
+    const age = Date.parse(e.at)-Date.parse(participant.created_at);
     if (e.requests && age>=7*dayMs && age<14*dayMs) secondWeek.add(e.actor);
     if (e.at<period.start || e.at>=period.end) continue;
     const row=entry(localDate.format(Date.parse(e.at)));
@@ -41,8 +55,8 @@ export function summarizeCustomerActivity(observations: Observation[], period: P
     requests+=e.requests;
     if (e.requests) aiUsers.add(e.actor);
   }
-  for (const [actor,at] of registered) {
-    if (at<period.end) total++;
+  const participants=[...registered.values()].filter(p=>p.created_at<period.end);
+  for (const {actor,created_at:at} of participants) {
     if (period.previous<=at && at<period.previousEnd) previousRegistrations++;
     if (at<period.start || at>=period.end) continue;
     registrations++;
@@ -61,7 +75,7 @@ export function summarizeCustomerActivity(observations: Observation[], period: P
   }
   const days=[...daily].map(([day,v])=>({day,registrations:v.registrations,active_users:v.actors.size,requests:v.requests}));
   const cohorts=[...cohortUsers].map(([cohort,c])=>({cohort,...c}));
-  return {total,registrations,previousRegistrations,active:active.size,requests,aiUsers:aiUsers.size,days,cohorts,weeks};
+  return {total:participants.length,participants,registrations,previousRegistrations,active:active.size,requests,aiUsers:aiUsers.size,days,cohorts,weeks};
 }
 
 export async function customerActivity(period: Period) {

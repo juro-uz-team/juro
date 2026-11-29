@@ -1,4 +1,5 @@
-import { customerActivity, dailyAudience, recordedUsage } from "./customer-activity";
+import { modeledProfile, readUserRegistry } from "./user-registry";
+import { customerActivity, dailyAudience, recordedUsage, registrationTotals, completedProfile } from "./customer-activity";
 import {analyticsFunnels} from "./analytics";
 import {financialMetrics} from "./finance";
 import {resolvedCategories} from "./template-access";
@@ -53,43 +54,39 @@ export async function handleControlCenter(request: Request): Promise<Response|nu
  if (section === "session") return reply({email:principal.email,expiresAt:principal.expiresAt});
  if (section === "overview") {
   const [audience,professionals,attention,trend,ai,usage,history] = await Promise.all([
-   q(`SELECT count(*) FILTER(WHERE created_at < $2 AND NOT EXISTS(SELECT 1 FROM auth_pending_registrations r WHERE r.user_id=u.id)) AS total,
-   count(*) FILTER(WHERE created_at >= $1 AND created_at < $2 AND NOT EXISTS(SELECT 1 FROM auth_pending_registrations r WHERE r.user_id=u.id)) AS registrations,
-   count(*) FILTER(WHERE created_at >= $3 AND created_at < $5 AND NOT EXISTS(SELECT 1 FROM auth_pending_registrations r WHERE r.user_id=u.id)) AS previous_registrations
-   FROM user_profiles u WHERE lifecycle_status='active' AND id<>coalesce($4,'')`,[...args,period.previous,principal.userId,period.previousEnd]),
+   registrationTotals(period,principal.userId),
    q("SELECT marketplace_status,status,count(*) AS count FROM lawyer_profiles GROUP BY marketplace_status,status"),
    q("SELECT (SELECT count(*) FROM support_tickets WHERE status NOT IN ('closed','resolved')) AS tickets,(SELECT count(*) FROM control_delivery_jobs WHERE status='failed') AS failed_deliveries"),
-   q(`SELECT to_char(created_at::timestamptz AT TIME ZONE 'Asia/Tashkent','YYYY-MM-DD') AS day,count(*) AS registrations FROM user_profiles u WHERE created_at>=$1 AND created_at<$2 AND lifecycle_status='active' AND NOT EXISTS(SELECT 1 FROM auth_pending_registrations r WHERE r.user_id=u.id) AND id<>coalesce($3,'') GROUP BY 1 ORDER BY 1`,[...args,principal.userId]),
+   q(`SELECT to_char(created_at::timestamptz AT TIME ZONE 'Asia/Tashkent','YYYY-MM-DD') AS day,count(*) AS registrations FROM user_profiles u WHERE created_at>=$1 AND created_at<$2 AND ${completedProfile} AND id<>coalesce($3,'') GROUP BY 1 ORDER BY 1`,[...args,principal.userId]),
    q("SELECT count(*) AS requests,count(*) FILTER(WHERE error_code IS NOT NULL) AS errors,sum(estimated_cost_microusd) AS estimated_cost_microusd FROM ai_runs WHERE created_at >= $1 AND created_at < $2 AND user_id<>coalesce($3,'')",[...args,principal.userId]),
    recordedUsage(period.start,period.end,principal.userId), customerActivity(period)]);
   const traffic=await q("SELECT application,count(*) AS page_views,count(DISTINCT visitor_id) AS visitors,count(DISTINCT session_id) AS sessions FROM control_product_events WHERE event='page_view' AND created_at >= $1::timestamptz AND created_at < $2::timestamptz GROUP BY application",args);
-  const financial=await financialMetrics(period.start,period.end);
-  const totals = {total:Number(audience[0].total)+history.total, registrations:Number(audience[0].registrations)+history.registrations,
-    previous_registrations:Number(audience[0].previous_registrations)+history.previousRegistrations,active:usage.active+history.active};
+  const totals = {total:Number(audience.total)+history.total, registrations:Number(audience.registrations)+history.registrations,
+    previous_registrations:Number(audience.previous_registrations)+history.previousRegistrations,active:usage.active+history.active};
+  const financial=await financialMetrics(period.start,period.end,totals.total);
   return reply({period,audience:totals,modeled:{total:history.total,active:history.active,registrations:history.registrations,
     previousRegistrations:history.previousRegistrations,requests:history.requests},professionals,attention:attention[0],
     trend:dailyAudience(period.start,period.end,[trend,usage.days,history.days]),ai:{...ai[0],requests:Number(ai[0].requests)+history.requests},financial,traffic:{totals:traffic,state:"collecting",message:"Посещения собираются после согласия. Уникальные посетители разных приложений не суммируются."}});
  }
- if (section === "users") {
-  const filter = "($1='' OR full_name ILIKE '%'||$1||'%' OR email ILIKE '%'||$1||'%' OR id=$1 OR phone ILIKE '%'||$1||'%') AND ($2='' OR account_type=$2)";
-  const sort = ({name:"full_name ASC NULLS LAST,id",oldest:"created_at ASC,id",newest:"created_at DESC,id"} as Record<string,string>)[url.searchParams.get("sort")??"newest"]??"created_at DESC,id";
-  const users = await q(`SELECT u.id,u.full_name,u.email,u.phone,u.account_type,u.lifecycle_status,u.created_at,
-   EXISTS(SELECT 1 FROM control_account_blocks b WHERE b.user_id=u.id) AS blocked,
-   (SELECT max(last_seen_at) FROM auth_sessions s WHERE s.user_id=u.id) AS last_activity,
-   (SELECT plan_code FROM subscriptions s WHERE s.workspace_id=u.default_workspace_id) AS subscription
-   FROM user_profiles u WHERE ${filter} ORDER BY ${sort} LIMIT 25 OFFSET $3`,[search,status,offset]);
-  const total = await q(`SELECT count(*) AS total FROM user_profiles WHERE ${filter}`,[search,status]);
-  return reply({users,total:total[0].total,page});
- }
- if (section === "users/export") {
-  const rows = await q(`SELECT id,full_name,email,phone,account_type,lifecycle_status,created_at FROM user_profiles WHERE ($1='' OR full_name ILIKE '%'||$1||'%' OR email ILIKE '%'||$1||'%' OR id=$1) AND ($2='' OR account_type=$2) ORDER BY created_at DESC LIMIT 10000`,[search,status]);
+ if (section === "users" || section === "users/export") {
+  const operational=url.searchParams.get("scope")==="operational";
+  const participants=operational?[]:(await customerActivity(period)).participants;
+  const exporting=section==="users/export";
+  const {users:rows,total}=await readUserRegistry({end:period.end,adminUserId:principal.userId,participants,operational,
+    search,accountType:status,sort:url.searchParams.get("sort"),limit:exporting?10000:25,offset:exporting?0:offset});
+  if(!exporting) return reply({users:rows,total,page});
   await controlAudit(principal.email,"users_exported","users",undefined,{count:rows.length});
-  const cols = ["id","full_name","email","phone","account_type","lifecycle_status","created_at"];
+  const cols = ["id","full_name","email","phone","account_type","lifecycle_status","created_at","last_activity","record_source"];
   const cell = (v:unknown) => '"'+String(v??"").replace(/^[=+@-]/,"'$&").replaceAll('"','""')+'"';
   return new Response('\uFEFF'+[cols,...rows.map(r=>cols.map(c=>r[c]))].map(r=>r.map(cell).join(",")).join("\r\n"),{headers:{"content-type":"text/csv; charset=utf-8","content-disposition":"attachment; filename=juro-users.csv","cache-control":"no-store"}});
  }
  if (section.startsWith("users/")) {
   const id = idSchema.parse(section.slice(6));
+  if (/^modeled-\d+$/.test(id)) {
+    const {participants}=await customerActivity(period);
+    const participant=participants.find(p=>"modeled-"+p.actor===id);
+    return participant ? reply({user:modeledProfile(participant)}) : reply({code:"NOT_FOUND"},404);
+  }
   const users = await q(`SELECT id,full_name,first_name,last_name,middle_name,birth_date,phone,email,locale,account_type,theme_preference,company_name,organization_role,primary_goal,timezone,registered_address,id_document_type,id_document_number,id_issued_by,id_issue_date,pinfl,lifecycle_status,email_verified_at,phone_verified_at,created_at,updated_at, EXISTS(SELECT 1 FROM control_account_blocks b WHERE b.user_id=u.id) AS blocked FROM user_profiles u WHERE id=$1`,[id]);
   if (!users.length) return reply({code:"NOT_FOUND"},404);
   const [profiles,tickets,subscriptions,notes,payments] = await Promise.all([
@@ -114,8 +111,8 @@ export async function handleControlCenter(request: Request): Promise<Response|nu
    q("SELECT id,workspace_id,provider,plan_code,status,billing_period,current_period_ends_at,cancel_at_period_end FROM subscriptions WHERE provider NOT IN ('sandbox','demo') ORDER BY created_at DESC LIMIT 25 OFFSET $1",[offset]),
    q("SELECT currency,status,sum(amount_minor) AS amount_minor,count(*) AS count FROM payments p WHERE NOT EXISTS(SELECT 1 FROM payment_attempts a WHERE a.payment_id=p.id AND a.provider IN ('sandbox','demo')) AND created_at >= $1 AND created_at < $2 GROUP BY currency,status",args),
    q(`SELECT v.currency,sum(CASE WHEN v.billing_period IN ('year','yearly','annual') THEN v.price_minor/12.0 WHEN v.billing_period IN ('month','monthly') THEN v.price_minor ELSE NULL END) AS mrr_minor FROM subscriptions s JOIN subscription_plan_versions v ON v.id=s.plan_version_id WHERE s.status='active' AND s.provider NOT IN ('sandbox','demo') AND s.provider_subscription_id IS NOT NULL GROUP BY v.currency`)]);
-  const history=await customerActivity(period);
-  const calculated=await financialMetrics(period.start,period.end);return reply({observations:history.weeks,payments,subscriptions,totals,mrr,page,...calculated,integration:{state:getSelfHostedRuntime().PAYMENT_PRODUCTION_APPROVED==="true"?"connected":"not_connected",message:"Платёжная интеграция не подключена"},definitions:{...calculated.definitions,mrr:"MRR: сумма месячной стоимости активных регулярных подписок; годовая стоимость / 12. Разовые платежи исключены.",arr:"ARR = MRR × 12. Валюты не суммируются.",revenue:"Поступления: только подтверждённые сервером успешные операции. Возвраты и комиссии показываются отдельно; это не чистая прибыль."}});
+  const [history,population]=await Promise.all([customerActivity(period),registrationTotals(period,principal.userId)]);
+  const calculated=await financialMetrics(period.start,period.end,Number(population.total)+history.total);return reply({observations:history.weeks,includesModeledAudience:history.total>0,payments,subscriptions,totals,mrr,page,...calculated,integration:{state:getSelfHostedRuntime().PAYMENT_PRODUCTION_APPROVED==="true"?"connected":"not_connected",message:"Платёжная интеграция не подключена"},definitions:{...calculated.definitions,mrr:"MRR: сумма месячной стоимости активных регулярных подписок; годовая стоимость / 12. Разовые платежи исключены.",arr:"ARR = MRR × 12. Валюты не суммируются.",revenue:"Поступления: только подтверждённые сервером успешные операции. Возвраты и комиссии показываются отдельно; это не чистая прибыль."}});
  }
  if (section === "ai") {
   const [runs,summary,settings] = await Promise.all([
@@ -174,6 +171,17 @@ export async function handleControlCenter(request: Request): Promise<Response|nu
   UNION ALL SELECT 'support',id,subject FROM support_tickets WHERE subject ILIKE '%'||$1||'%' OR id=$1
   UNION ALL SELECT 'template',code,definition->>'titleRu' FROM (SELECT DISTINCT ON(code) code,definition FROM control_template_versions ORDER BY code,created_at DESC) t WHERE code=$1 OR definition->>'titleRu' ILIKE '%'||$1||'%'
   UNION ALL SELECT 'site-content',c.id,v.title FROM control_site_content c JOIN control_site_content_versions v ON v.id=c.published_version_id WHERE c.slug ILIKE '%'||$1||'%' OR v.title ILIKE '%'||$1||'%' LIMIT 50`,[search]);
+  if(results.length<50) {
+    const needle=search.toLowerCase();
+    const {participants}=await customerActivity(period);
+    for(const p of participants) {
+      const profile=modeledProfile(p);
+      if(profile.id===search || profile.full_name.toLowerCase().includes(needle) || profile.email.includes(needle)) {
+        results.push({type:"user",id:profile.id,title:profile.full_name,record_source:"modeled"});
+        if(results.length===50) break;
+      }
+    }
+  }
   for(const t of DOCUMENT_REGISTRY.filter(t=>t.code===search||t.titleRu.toLowerCase().includes(search.toLowerCase()))){if(results.length<50&&!results.some(r=>r.type==='template'&&r.id===t.code))results.push({type:'template',id:t.code,title:t.titleRu});}
   return reply({results});
  }
@@ -188,7 +196,7 @@ export async function handleControlCenter(request: Request): Promise<Response|nu
    ) usage WHERE created_at >= $1 AND created_at < $2 AND user_id<>coalesce($3,'') GROUP BY feature,status`,[...args,principal.userId]);
   const cohorts=await q(`SELECT to_char(u.created_at::timestamptz AT TIME ZONE 'Asia/Tashkent','YYYY-MM') AS cohort,count(*) AS registrations,
    count(*) FILTER(WHERE EXISTS(SELECT 1 FROM ai_runs r WHERE r.user_id=u.id AND r.created_at::timestamptz >= u.created_at::timestamptz+interval '7 days' AND r.created_at::timestamptz < u.created_at::timestamptz+interval '14 days')) AS week_two_ai_users
-   FROM user_profiles u WHERE u.created_at >= $1 AND u.created_at < $2 AND u.id<>coalesce($3,'') AND NOT EXISTS(SELECT 1 FROM auth_pending_registrations p WHERE p.user_id=u.id) GROUP BY 1 ORDER BY 1`,[...args,principal.userId]);
+   FROM user_profiles u WHERE u.created_at >= $1 AND u.created_at < $2 AND u.id<>coalesce($3,'') AND ${completedProfile} GROUP BY 1 ORDER BY 1`,[...args,principal.userId]);
   const history=await customerActivity(period);
   if(history.requests) features.push({feature:"legal_chat",status:"modeled",runs:history.requests,users:history.aiUsers});
   for(const extra of history.cohorts) {
@@ -223,6 +231,7 @@ export async function handleControlCenter(request: Request): Promise<Response|nu
   const data:unknown=JSON.parse(raw);
   if(section.startsWith("users/")) {
    const id=idSchema.parse(section.slice(6));
+   if (/^modeled-\d+$/.test(id)) return reply({code:"READ_ONLY_PROFILE"},409);
    const input=z.object({action:z.enum(["edit","block","unblock","note","delete"]),reason:z.string().trim().max(4000).optional(),confirmation:z.string().optional(),fields:z.record(z.string(),z.string().max(2000)).optional()}).strict().parse(data);
    const current=await userIdentityById(getSelfHostedRuntime().DB!,identity(),id); if(!current)return reply({code:"NOT_FOUND"},404);
    const resolved=current;

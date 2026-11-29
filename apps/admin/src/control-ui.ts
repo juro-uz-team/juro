@@ -16,9 +16,9 @@ export function value(v:unknown,translateState=true):string{
  if(typeof v==="string"&&/^\d{4}-\d{2}-\d{2}T/.test(v))return escape(new Intl.DateTimeFormat(formatLocale(),{timeZone:"Asia/Tashkent",dateStyle:"short",timeStyle:"short"}).format(new Date(v)));
  return escape(translateState?(states[String(v)]??v):v);
 }
-export function table(rows:Record<string,unknown>[],columns:string[],link?:{key:string;path:string}):string{
+export function table(rows:Record<string,unknown>[],columns:string[],link?:{key:string;path:string;suffix?:string}):string{
  if(!rows.length)return ui('<div class="empty"><h3>Записей пока нет</h3><p>В выбранной выборке нет сохранённых данных.</p></div>');
- return ui`<div class="scroll" tabindex="0" role="region" aria-label="Таблица данных"><table><thead><tr>${columns.map(k=>`<th scope="col">${escape(labels[k]??k)}</th>`).join("")}</tr></thead><tbody>${rows.map(r=>`<tr>${columns.map(k=>`<td class="${typeof r[k]==="number"?"numeric":""}">${link&&link.key===k?`<a href="${link.path}${encodeURIComponent(String(r.id??r.articleId))}">${value(r[k],false)}</a>`:cell(r[k],k)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+ return ui`<div class="scroll" tabindex="0" role="region" aria-label="Таблица данных"><table><thead><tr>${columns.map(k=>`<th scope="col">${escape(labels[k]??k)}</th>`).join("")}</tr></thead><tbody>${rows.map(r=>`<tr>${columns.map(k=>`<td class="${typeof r[k]==="number"?"numeric":""}">${link&&link.key===k?`<a href="${link.path}${encodeURIComponent(String(r.id??r.articleId))}${escape(link.suffix??"")}">${value(r[k],false)}</a>`:cell(r[k],k)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
 }
 export { css } from "./control-styles";
 export { themeScript } from "./control-script";
