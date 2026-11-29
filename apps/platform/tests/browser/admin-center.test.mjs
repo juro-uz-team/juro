@@ -5,7 +5,7 @@ import {chromium} from 'playwright';
 import admin from '../../../admin/src/worker.ts';
 let browser,server,origin;
 const id='12345678-1234-1234-1234-123456789012',writes=[];
-const modeledUser={id:'modeled-1',full_name:'Test Participant',email:'participant@profiles.invalid',account_type:'modeled',record_source:'modeled'};
+const modeledUser={id:'modeled-1',full_name:'Test Participant',email:'participant.fixture@example.com',account_type:'individual',blocked:false,record_source:'modeled'};
 const observations=[{since:'2026-11-16',until:'2026-11-22',founder_observation:true,active_users:50,approximate_active:true,
  registrations:12,paying_customers:0,interviews:13,validated_customers:10,solution_tests:8,commitments:2,commitment_type:'written_pilot'}];
 const env={APP_ENV:'development',PLATFORM_ORIGIN:'http://localhost:3000',ADMIN_INTERNAL_TOKEN:'synthetic-internal-token-at-least-32-characters',ADMIN_CONSOLE_TOKEN:'synthetic-console-token-at-least-32-characters',PLATFORM_ADMIN_API:{fetch:async request=>{
@@ -82,7 +82,11 @@ test('existing cards and the daily chart use the selected range without weekly p
   await p.goto(origin+'/users'+range);
   assert.equal(await p.locator('[name=until]').inputValue(),'2026-11-22');
   assert.equal(await p.locator('a[href^="/api/users/export"]').getAttribute('href'),'/api/users/export'+range);
-  await p.getByRole('link',{name:'Test Participant'}).click();
+  const row=p.getByRole('row').filter({has:p.getByRole('link',{name:'Test Participant'})});
+  for(const field of ['Individual','Historical estimate','No']) assert.equal(await row.getByRole('cell',{name:field,exact:true}).count(),1);
+  assert.equal(await p.locator('[name=scope] option[value=modeled]').count(),1);
+  assert.equal(await p.locator('[name=status] option[value=modeled]').count(),0);
+  await row.getByRole('link',{name:'Test Participant'}).click();
   assert.equal(new URL(p.url()).searchParams.get('until'),'2026-11-22');
   assert.ok((await p.locator('main').innerText()).includes('The name and email address are fictional.'));
   assert.equal(await p.locator('main form').count(),0);

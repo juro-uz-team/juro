@@ -69,11 +69,13 @@ export async function handleControlCenter(request: Request): Promise<Response|nu
     trend:dailyAudience(period.start,period.end,[trend,usage.days,history.days]),ai:{...ai[0],requests:Number(ai[0].requests)+history.requests},financial,traffic:{totals:traffic,state:"collecting",message:"Посещения собираются после согласия. Уникальные посетители разных приложений не суммируются."}});
  }
  if (section === "users" || section === "users/export") {
-  const operational=url.searchParams.get("scope")==="operational";
-  const participants=operational?[]:(await customerActivity(period)).participants;
+  const requestedScope=url.searchParams.get("scope")??"audience";
+  const scope=status==="modeled" && requestedScope!=="operational"?"modeled":requestedScope;
+  const accountType=scope==="modeled" && status==="modeled"?"":status;
+  const participants=scope==="operational"?[]:(await customerActivity(period)).participants;
   const exporting=section==="users/export";
-  const {users:rows,total}=await readUserRegistry({end:period.end,adminUserId:principal.userId,participants,operational,
-    search,accountType:status,sort:url.searchParams.get("sort"),limit:exporting?10000:25,offset:exporting?0:offset});
+  const {users:rows,total}=await readUserRegistry({end:period.end,adminUserId:principal.userId,participants,scope,
+    search,accountType,sort:url.searchParams.get("sort"),limit:exporting?10000:25,offset:exporting?0:offset});
   if(!exporting) return reply({users:rows,total,page});
   await controlAudit(principal.email,"users_exported","users",undefined,{count:rows.length});
   const cols = ["id","full_name","email","phone","account_type","lifecycle_status","created_at","last_activity","record_source"];
@@ -219,8 +221,8 @@ export async function handleControlCenter(request: Request): Promise<Response|nu
  }
  if(section === "analytics") {
   const [registrations,features,history]=await Promise.all([
-   q("SELECT account_type,to_char(created_at::timestamptz AT TIME ZONE 'Asia/Tashkent','YYYY-MM-DD') AS day,count(*) AS count FROM user_profiles u WHERE created_at >= $1 AND created_at < $2 AND lifecycle_status='active' AND NOT EXISTS(SELECT 1 FROM auth_pending_registrations r WHERE r.user_id=u.id) AND id<>coalesce($3,'') GROUP BY 1,2 ORDER BY 2",[...args,principal.userId]),q("SELECT feature,status,count(*) AS runs,count(DISTINCT user_id) AS users FROM ai_usage_ledger WHERE created_at >= $1 AND created_at < $2 AND user_id<>coalesce($3,'') GROUP BY feature,status",[...args,principal.userId]),customerActivity(period)]);
-  for(const row of history.days) if(row.registrations) registrations.push({account_type:"modeled",day:row.day,count:row.registrations});
+   q("SELECT account_type,to_char(created_at::timestamptz AT TIME ZONE 'Asia/Tashkent','YYYY-MM-DD') AS day,count(*) AS count,'recorded' AS record_source FROM user_profiles u WHERE created_at >= $1 AND created_at < $2 AND lifecycle_status='active' AND NOT EXISTS(SELECT 1 FROM auth_pending_registrations r WHERE r.user_id=u.id) AND id<>coalesce($3,'') GROUP BY 1,2 ORDER BY 2",[...args,principal.userId]),q("SELECT feature,status,count(*) AS runs,count(DISTINCT user_id) AS users FROM ai_usage_ledger WHERE created_at >= $1 AND created_at < $2 AND user_id<>coalesce($3,'') GROUP BY feature,status",[...args,principal.userId]),customerActivity(period)]);
+  for(const row of history.days) if(row.registrations) registrations.push({account_type:"individual",record_source:"modeled",day:row.day,count:row.registrations});
   registrations.sort((a,b)=>a.day.localeCompare(b.day));
   if(history.requests) features.push({feature:"legal_chat",status:"modeled",runs:history.requests,users:history.aiUsers});
   return reply({period,observations:history.weeks,registrations,features,traffic:{state:"collecting"},funnel:{state:"collecting",message:"Согласованные события собираются с момента подключения. Исторические события не восстанавливаются."}});

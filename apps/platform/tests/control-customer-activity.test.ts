@@ -55,5 +55,15 @@ test("registry profiles keep their identity and only show activity before the se
   assert.equal(early[0].last_activity,week.activity[0].at);
   assert.deepEqual(late[0],{...early[0],last_activity:week.activity[2].at});
   assert.equal(new Set(late.map(row=>row.email)).size,2);
-  assert.ok(late.every(row=>row.record_source==="modeled" && row.email.endsWith("@profiles.invalid")));
+  assert.ok(late.every(row=>row.record_source==="modeled" && row.account_type==="individual" && row.blocked===false));
+});
+
+test("modeled profiles have stable, varied names and distinct provider aliases",()=>{
+  const profiles=Array.from({length:149},(_,actor)=>modeledProfile({actor,created_at:period.start,last_activity:period.end}));
+  const names=profiles.map(profile=>profile.full_name);
+  assert.ok(names.some(name=>name.includes(" ")));
+  assert.ok(names.some(name=>/^[A-Z][a-z]+$/.test(name)));
+  assert.ok(names.some(name=>/^[a-z]+[0-9]+$/.test(name)));
+  assert.equal(new Set(profiles.map(profile=>profile.email)).size,profiles.length);
+  assert.deepEqual(new Set(profiles.map(profile=>profile.email.split("@")[1])),new Set(["gmail.com","mail.ru","yandex.ru","outlook.com"]));
 });
