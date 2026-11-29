@@ -93,13 +93,13 @@ test('existing cards and the daily chart use the selected range without weekly p
  } finally {await c.close()}
 });
 
-test('the standard registry combines both sources and preserves filters in legacy links',async()=>{
+test('the standard registry combines both sources and preserves filters for an unknown scope',async()=>{
  const c=await context();
  try {
   const p=await c.newPage();
-  await p.goto(origin+'/users?scope=hackathon&until=2026-11-30&sort=name');
+  await p.goto(origin+'/users?scope=unknown&until=2026-11-30&sort=name');
   assert.equal(p.url(),origin+'/users?until=2026-11-30&sort=name');
-  assert.equal(await p.locator('[name=scope] option[value=hackathon]').count(),0);
+  assert.deepEqual(await p.locator('[name=scope] option').evaluateAll(options=>options.map(option=>option.value)),['audience','modeled','operational']);
   assert.equal(await p.getByRole('heading',{name:'Реестр',exact:true}).count(),1);
   assert.equal(await p.getByRole('columnheader',{name:'Набор данных'}).count(),1);
   assert.equal(await p.getByRole('cell',{name:'Данные платформы',exact:true}).count(),2);

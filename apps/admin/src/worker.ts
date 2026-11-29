@@ -349,7 +349,8 @@ function filter(url:URL,options:string[]=[],sortable=false){return ui`<form clas
 
 async function controlPage(request:Request,env:Env,session:string,section:string):Promise<Response>{
  const url=new URL(request.url),root=section.split("/")[0]!;
- if(section==="users" && request.method==="GET" && url.searchParams.get("scope")==="hackathon"){
+ const scope=url.searchParams.get("scope");
+ if(section==="users" && request.method==="GET" && scope!==null && !["audience","modeled","operational"].includes(scope)){
   url.searchParams.delete("scope");
   return redirect(url.pathname+url.search);
  }
