@@ -15,7 +15,7 @@ const env={APP_ENV:'development',PLATFORM_ORIGIN:'http://localhost:3000',ADMIN_I
  if(path.includes('/professionals/'))return Response.json({profile:{id,display_name:'Test Lawyer',marketplace_status:'approved',professional_type:'lawyer'},decisions:[],details:null,documents:[]});
  if(path.endsWith('/lawyers'))return Response.json({profiles:[{id,displayName:'Test Lawyer',marketplaceStatus:'approved',professionalType:'lawyer',city:'Tashkent',experienceYears:5,documentCount:2,updatedAt:'2026-10-15T00:00:00Z'}],page:1});
  if(path.endsWith('/users/modeled-1'))return Response.json({user:modeledUser});
- if(path.endsWith('/users'))return Response.json({users:[{id,full_name:'Test User',email:'user@example.com',account_type:'individual',blocked:false},modeledUser],total:2,page:1});
+ if(path.endsWith('/users'))return Response.json({users:[{id,full_name:'Test User',email:'user@example.com',account_type:'individual',blocked:false},modeledUser],total:2,modeledTotal:1,page:1});
  if(path.endsWith('/overview'))return Response.json({observations,modeled:{total:58,active:38,requests:61},audience:{total:112,registrations:12,active:50},professionals:[],ai:{requests:100},attention:{},trend:[{day:"2026-11-16",registrations:4,active_users:11,requests:17}],traffic:{message:'',totals:[]},financial:{metrics:[]}});
  if(path.endsWith('/analytics'))return Response.json({observations,registrations:[],features:[]});
  if(path.endsWith('/funnels'))return Response.json({definitions:{}});
@@ -83,7 +83,7 @@ test('existing cards and the daily chart use the selected range without weekly p
   assert.equal(await p.locator('[name=until]').inputValue(),'2026-11-22');
   assert.equal(await p.locator('a[href^="/api/users/export"]').getAttribute('href'),'/api/users/export'+range);
   const row=p.getByRole('row').filter({has:p.getByRole('link',{name:'Test Participant'})});
-  for(const field of ['Individual','JURO model','No']) assert.equal(await row.getByRole('cell',{name:field,exact:true}).count(),1);
+  for(const field of ['Individual','Platform records','No']) assert.equal(await row.getByRole('cell',{name:field,exact:true}).count(),1);
   assert.equal(await p.locator('[name=scope] option[value=modeled]').count(),1);
   assert.equal(await p.locator('[name=status] option[value=modeled]').count(),0);
   await row.getByRole('link',{name:'Test Participant'}).click();
@@ -93,19 +93,17 @@ test('existing cards and the daily chart use the selected range without weekly p
  } finally {await c.close()}
 });
 
-test('the hackathon selection shows one dataset for recorded and simulated profiles',async()=>{
+test('the standard registry combines both sources and preserves filters in legacy links',async()=>{
  const c=await context();
  try {
   const p=await c.newPage();
-  await p.goto(origin+'/users?until=2026-11-30');
-  await p.locator('[name=scope]').selectOption('hackathon');
-  await p.getByRole('button',{name:'Применить'}).click();
-  await p.getByRole('heading',{name:'Реестр хакатона'}).waitFor();
-  assert.equal(await p.locator('[name=scope] option:checked').innerText(),'Хакатон (включая смоделированные профили)');
+  await p.goto(origin+'/users?scope=hackathon&until=2026-11-30&sort=name');
+  assert.equal(p.url(),origin+'/users?until=2026-11-30&sort=name');
+  assert.equal(await p.locator('[name=scope] option[value=hackathon]').count(),0);
+  assert.equal(await p.getByRole('heading',{name:'Реестр',exact:true}).count(),1);
   assert.equal(await p.getByRole('columnheader',{name:'Набор данных'}).count(),1);
   assert.equal(await p.getByRole('cell',{name:'Данные платформы',exact:true}).count(),2);
-  const link=new URL(await p.locator('a[href^="/api/users/export"]').getAttribute('href'),origin);
-  assert.equal(link.searchParams.get('scope'),'hackathon');
-  assert.equal(link.searchParams.get('until'),'2026-11-30');
+  assert.ok((await p.locator('main').innerText()).includes('Найдено: 2 · Аккаунты — 1 · Смоделированные профили — 1'));
+  assert.equal(await p.locator('a[href^="/api/users/export"]').getAttribute('href'),'/api/users/export?until=2026-11-30&sort=name');
  }finally{await c.close()}
 });

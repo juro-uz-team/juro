@@ -59,8 +59,9 @@ export async function readUserRegistry(input:{
         (SELECT plan_code FROM subscriptions p WHERE p.workspace_id=s.default_workspace_id AND p.created_at<$1 ORDER BY p.created_at DESC LIMIT 1) AS subscription
       FROM selected s
     )
-    SELECT (SELECT count(*) FROM matches) AS total,
-      coalesce((SELECT jsonb_agg(to_jsonb(d) ORDER BY ${order}) FROM details d),'[]'::jsonb) AS users`,
+    SELECT count(*) AS total, count(*) FILTER (WHERE record_source='modeled') AS modeled_total,
+      coalesce((SELECT jsonb_agg(to_jsonb(d) ORDER BY ${order}) FROM details d),'[]'::jsonb) AS users
+    FROM matches`,
     [input.end,input.scope,input.adminUserId,JSON.stringify(profiles),input.search,input.accountType,input.limit,input.offset]);
-  return {users:rows[0].users as Record<string,unknown>[],total:Number(rows[0].total)};
+  return {users:rows[0].users as Record<string,unknown>[],total:Number(rows[0].total),modeledTotal:Number(rows[0].modeled_total)};
 }

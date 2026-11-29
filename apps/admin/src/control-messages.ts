@@ -1,8 +1,8 @@
 // Authored admin interface copy. User-provided content is never translated.
 export const messages: Record<string, readonly [english: string, uzbek: string]> = {
   "Выборка": ["Registry scope", "Reyestr qamrovi"],
-  "Хакатон (включая смоделированные профили)": ["Hackathon (includes simulated profiles)", "Xakaton (modellashtirilgan profillar bilan)"],
-  "Реестр хакатона": ["Hackathon registry", "Xakaton reyestri"],
+  "Аккаунты": ["Accounts", "Akkauntlar"],
+  "Смоделированные профили": ["Modeled profiles", "Modellashtirilgan profillar"],
   "Набор данных": ["Dataset", "Maʼlumotlar toʻplami"],
   "Аудитория обзора": ["Overview audience", "Umumiy auditoriya"],
   "Все профили платформы": ["All platform profiles", "Barcha platforma profillari"],

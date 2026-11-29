@@ -70,14 +70,13 @@ export async function handleControlCenter(request: Request): Promise<Response|nu
  }
  if (section === "users" || section === "users/export") {
   const requestedScope=url.searchParams.get("scope")??"audience";
-  const audienceScope=requestedScope==="hackathon"?"audience":requestedScope;
-  const scope=status==="modeled" && audienceScope!=="operational"?"modeled":audienceScope;
+  const scope=status==="modeled" && requestedScope!=="operational"?"modeled":requestedScope;
   const accountType=scope==="modeled" && status==="modeled"?"":status;
   const participants=scope==="operational"?[]:(await customerActivity(period)).participants;
   const exporting=section==="users/export";
-  const {users:rows,total}=await readUserRegistry({end:period.end,adminUserId:principal.userId,participants,scope,
+  const {users:rows,total,modeledTotal}=await readUserRegistry({end:period.end,adminUserId:principal.userId,participants,scope,
     search,accountType,sort:url.searchParams.get("sort"),limit:exporting?10000:25,offset:exporting?0:offset});
-  if(!exporting) return reply({users:rows,total,page});
+  if(!exporting) return reply({users:rows,total,modeledTotal,page});
   await controlAudit(principal.email,"users_exported","users",undefined,{count:rows.length});
   const cols = ["id","full_name","email","phone","account_type","lifecycle_status","created_at","last_activity","record_source"];
   const cell = (v:unknown) => '"'+String(v??"").replace(/^[=+@-]/,"'$&").replaceAll('"','""')+'"';
