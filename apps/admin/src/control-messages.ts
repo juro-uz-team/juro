@@ -1,5 +1,13 @@
 // Authored admin interface copy. User-provided content is never translated.
 export const messages: Record<string, readonly [english: string, uzbek: string]> = {
+  "Количество мест": ["Seats", "O‘rinlar soni"],
+  "Назначена": ["Assigned on", "Biriktirilgan sana"],
+  "Групповая покупка": ["Group purchase", "Guruh xaridi"],
+  "Активные подписки": ["Active subscriptions", "Faol obunalar"],
+  "Сумма": ["Amount", "Summa"],
+  "Сальдо по дебету": ["Net debit", "Sof debet"],
+  "Оплачен": ["Paid", "To‘langan"],
+  "Истёк": ["Expired", "Muddati tugagan"],
   "Набор данных": ["Dataset", "Maʼlumotlar toʻplami"],
   "Смоделированный профиль. Имя и адрес электронной почты вымышлены. Даты взяты из исторической модели активности.": ["Modeled profile. The name and email address are fictional. Dates come from the historical activity model.", "Modellashtirilgan profil. Ism va elektron pochta manzili xayoliy. Sanalar tarixiy faollik modelidan olingan."],
   "ARPU и доля платящих используют аудиторию обзора, включая историческую оценку.": ["ARPU and payment conversion use the Overview audience, including historical estimates.", "ARPU va to‘lov konversiyasi tarixiy hisob-kitoblarni o‘z ichiga olgan umumiy auditoriyaga asoslanadi."],
@@ -2130,9 +2138,9 @@ export const messages: Record<string, readonly [english: string, uzbek: string]>
     "ARR = MRR × 12. Currencies are not combined.",
     "ARR = MRR × 12. Valyutalar jamlanmaydi."
   ],
-  "Поступления: только подтверждённые сервером успешные операции. Возвраты и комиссии показываются отдельно; это не чистая прибыль.": [
-    "Receipts include only successful server-confirmed transactions. Refunds and fees are shown separately; this is not net profit.",
-    "Tushumlarga faqat server tasdiqlagan muvaffaqiyatli operatsiyalar kiradi. Qaytarishlar va komissiya alohida ko‘rsatiladi; bu sof foyda emas."
+  "Поступления включают успешные платежи и зарегистрированные групповые покупки. Если плательщик не указан, число плательщиков, ARPPU и конверсия за период недоступны.": [
+    "Receipts include successful payments and recorded group purchases. Payer counts, ARPPU and conversion are unavailable for periods with unidentified payers.",
+    "Tushumlar muvaffaqiyatli to‘lovlar va qayd etilgan guruh xaridlarini o‘z ichiga oladi. To‘lovchisi noma’lum davrlar uchun to‘lovchilar soni, ARPPU va konversiya ko‘rsatilmaydi."
   ],
   "AI-чат": [
     "AI chat",

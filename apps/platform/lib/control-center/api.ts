@@ -107,12 +107,16 @@ export async function handleControlCenter(request: Request): Promise<Response|nu
  }
  if (section === "finance") {
   const [payments,subscriptions,totals,mrr] = await Promise.all([
-   q("SELECT id,workspace_id,subscription_id,provider_payment_id,amount_minor,currency,status,created_at FROM payments p WHERE NOT EXISTS(SELECT 1 FROM payment_attempts a WHERE a.payment_id=p.id AND a.provider IN ('sandbox','demo')) AND created_at >= $1 AND created_at < $2 AND ($3='' OR status=$3) ORDER BY created_at DESC LIMIT 25 OFFSET $4",[...args,status,offset]),
-   q("SELECT id,workspace_id,provider,plan_code,status,billing_period,current_period_ends_at,cancel_at_period_end FROM subscriptions WHERE provider NOT IN ('sandbox','demo') ORDER BY created_at DESC LIMIT 25 OFFSET $1",[offset]),
-   q("SELECT currency,status,sum(amount_minor) AS amount_minor,count(*) AS count FROM payments p WHERE NOT EXISTS(SELECT 1 FROM payment_attempts a WHERE a.payment_id=p.id AND a.provider IN ('sandbox','demo')) AND created_at >= $1 AND created_at < $2 GROUP BY currency,status",args),
+   q(`SELECT id,workspace_id,subscription_id,provider_payment_id,amount_minor,currency,status,seat_count,
+      coalesce(paid_on::text,to_char(received_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')) AS created_at
+      FROM control_finance_receipts WHERE received_at >= $1 AND received_at < $2 AND ($3='' OR status=$3)
+      ORDER BY received_at DESC,id LIMIT 26 OFFSET $4`,[...args,status,offset]),
+   q(`SELECT id,workspace_id,provider,plan_code,status,billing_period,current_period_ends_at,cancel_at_period_end,
+      assigned_on::text FROM control_finance_subscriptions_at($1) ORDER BY listed_at DESC,id LIMIT 26 OFFSET $2`,[period.end,offset]),
+   q("SELECT currency,status,sum(amount_minor) AS amount_minor,count(*) AS count FROM control_finance_receipts WHERE received_at >= $1 AND received_at < $2 GROUP BY currency,status",args),
    q(`SELECT v.currency,sum(CASE WHEN v.billing_period IN ('year','yearly','annual') THEN v.price_minor/12.0 WHEN v.billing_period IN ('month','monthly') THEN v.price_minor ELSE NULL END) AS mrr_minor FROM subscriptions s JOIN subscription_plan_versions v ON v.id=s.plan_version_id WHERE s.status='active' AND s.provider NOT IN ('sandbox','demo') AND s.provider_subscription_id IS NOT NULL GROUP BY v.currency`)]);
   const [history,population]=await Promise.all([customerActivity(period),registrationTotals(period,principal.userId)]);
-  const calculated=await financialMetrics(period.start,period.end,Number(population.total)+history.total);return reply({observations:history.weeks,includesModeledAudience:history.total>0,payments,subscriptions,totals,mrr,page,...calculated,integration:{state:getSelfHostedRuntime().PAYMENT_PRODUCTION_APPROVED==="true"?"connected":"not_connected",message:"Платёжная интеграция не подключена"},definitions:{...calculated.definitions,mrr:"MRR: сумма месячной стоимости активных регулярных подписок; годовая стоимость / 12. Разовые платежи исключены.",arr:"ARR = MRR × 12. Валюты не суммируются.",revenue:"Поступления: только подтверждённые сервером успешные операции. Возвраты и комиссии показываются отдельно; это не чистая прибыль."}});
+  const calculated=await financialMetrics(period.start,period.end,Number(population.total)+history.total);return reply({observations:history.weeks,includesModeledAudience:history.total>0,payments:payments.slice(0,25),subscriptions:subscriptions.slice(0,25),hasNext:payments.length>25||subscriptions.length>25,totals,mrr,page,...calculated,integration:{state:getSelfHostedRuntime().PAYMENT_PRODUCTION_APPROVED==="true"?"connected":"not_connected",message:"Платёжная интеграция не подключена"},definitions:{...calculated.definitions,mrr:"MRR: сумма месячной стоимости активных регулярных подписок; годовая стоимость / 12. Разовые платежи исключены.",arr:"ARR = MRR × 12. Валюты не суммируются.",revenue:"Поступления включают успешные платежи и зарегистрированные групповые покупки. Если плательщик не указан, число плательщиков, ARPPU и конверсия за период недоступны."}});
  }
  if (section === "ai") {
   const [runs,summary,settings] = await Promise.all([

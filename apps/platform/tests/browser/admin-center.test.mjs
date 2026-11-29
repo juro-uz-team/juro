@@ -20,7 +20,11 @@ const env={APP_ENV:'development',PLATFORM_ORIGIN:'http://localhost:3000',ADMIN_I
  if(path.endsWith('/analytics'))return Response.json({observations,registrations:[],features:[]});
  if(path.endsWith('/funnels'))return Response.json({definitions:{}});
  if(path.endsWith('/product')||path.endsWith('/traffic'))return Response.json({definition:''});
- if(path.endsWith('/finance'))return Response.json({observations,integration:{state:'connected'},payments:[],subscriptions:[],totals:[],metrics:[],subscribers:[],transitions:[],ledger:[],ai:{},mrr:[],definitions:{},page:1});
+ if(path.endsWith('/finance'))return Response.json({observations,integration:{state:'connected'},
+  payments:[{id:'receipt',seat_count:3,amount_minor:14970000,currency:'UZS',status:'paid',created_at:'2026-11-26'}],
+  subscriptions:[{id:'receipt/1',status:'active',provider:'bulk_purchase',assigned_on:'2026-11-26'}],
+  totals:[],metrics:[],subscribers:[{status:'active',count:'3'},{status:'active',count:'1'}],
+  transitions:[],ledger:[],ai:{},mrr:[],definitions:{},hasNext:true,page:1});
  return Response.json({notifications:[]});
 }}};
 before(async()=>{
@@ -80,6 +84,10 @@ test('existing cards and the daily chart use the selected range without weekly p
   assert.ok((await p.locator('main').innerText()).includes('Customer interviews · 13'));
   await p.goto(origin+'/finance'+range);
   assert.ok((await p.locator('main').innerText()).includes('Written paid-pilot confirmation'));
+  assert.equal(await p.getByText('Active subscriptions · 4',{exact:true}).count(),1);
+  assert.equal(await p.getByRole('cell',{name:'Group purchase',exact:true}).count(),1);
+  assert.match(await p.getByRole('row').filter({hasText:'149,700'}).innerText(),/UZS/);
+  assert.equal(await p.locator('.pagination a[href*="page=2"]').count(),1);
   await p.goto(origin+'/users'+range);
   assert.equal(await p.locator('[name=until]').inputValue(),'2026-11-22');
   assert.equal(await p.locator('a[href^="/api/users/export"]').getAttribute('href'),'/api/users/export'+range);
