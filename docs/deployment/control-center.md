@@ -38,6 +38,8 @@ Historical estimates are stored in the optional `growth.customer_weeks` JSON val
 
 Removing the `activity` fields turns off modeled activity on the next request. Removing the setting also removes the discovery and purchase-commitment summaries for complete reporting periods.
 
+Additional audience-only observations are stored as an array at `growth.audience_periods`, alongside the original weekly setting. Each has `kind: "audience"`, its dates, and its activity. Reuse participant identifiers for returning users and assign new identifiers for supplemental registrations. Remove one observation to reverse its import. Removing the original weekly setting disables both sets of estimates.
+
 For the October–November 2026 allocation, up to 57% of each supplemental audience returns from the previous week. First activity falls across the source dates. Each participant may return on additional days, and a modeled AI interaction has one to three requests. These assumptions determine the estimated account total and daily series.
 
 This release provides shared-data user management, professional moderation, support replies/notes, versioned constructor templates, AI settings/budgets/circuits, content publishing, search, delivery status and audit. Read-only financial views use existing payment/subscription records and exclude sandbox/demo. Production payment integration remains subject to the project's existing approval/configuration; no provider was enabled or commercial terms changed.

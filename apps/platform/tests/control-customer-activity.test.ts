@@ -19,6 +19,14 @@ const week = {
   ],
 };
 const period={start:"2026-11-15T19:00:00.000Z",end:"2026-11-22T19:00:00.000Z",previous:"2026-11-08T19:00:00.000Z",previousEnd:"2026-11-15T19:00:00.000Z"};
+test("audience-only observations count returning and new accounts without supplying discovery or commercial metrics",()=>{
+  const update={kind:"audience" as const,since:"2026-11-23",until:"2026-11-30",activity:[
+    {at:"2026-11-24T05:00:00.000Z",actor:1,requests:0},
+    {at:"2026-11-25T05:00:00.000Z",actor:3,requests:0},
+  ]};
+  const s=summarizeCustomerActivity([week,update],{...period,start:period.end,end:"2026-11-30T19:00:00.000Z"});
+  assert.deepEqual([s.active,s.registrations,s.total,s.requests,s.weeks.length],[2,1,3,0,0]);
+});
 test("daily activity combines with recorded counts and deduplicates returning accounts over the period",()=>{
   const s=summarizeCustomerActivity([week],period);
   assert.deepEqual([s.total,s.registrations,s.active,s.aiUsers,s.requests,s.weeks.length],[2,2,2,1,3,1]);

@@ -2,13 +2,14 @@ import { z } from "zod";
 import { database } from "../storage/connection";
 
 const count = z.number().int().nonnegative();
-const observation = z.object({
+const weeklyObservation = z.object({
   since: z.iso.date(), until: z.iso.date(), interviews: count, minimum_interviews: z.boolean().optional(),
   validated_customers: count.nullable(), solution_tests: count, commitments: count,
   law_firm_interviews: count.optional(), experiments: count.optional(), experiment_participants: count.optional(),
   interested_above: count.optional(), commitment_type: z.enum(["purchase_step", "written_pilot"]).optional(),
   activity: z.array(z.object({ at: z.iso.datetime({precision: 3}), actor: count, requests: count })).optional(),
 });
+const observation = weeklyObservation.or(weeklyObservation.pick({since:true,until:true,activity:true}).extend({kind:z.literal("audience")}));
 type Observation = z.infer<typeof observation>;
 type Period = {start: string; end: string; previous: string; previousEnd: string};
 const dayMs = 86_400_000;
@@ -54,6 +55,7 @@ export function summarizeCustomerActivity(observations: Observation[], period: P
     cohortUsers.set(month,c);
   }
   for(const {activity, ...week} of observations) {
+    if ("kind" in week) continue;
     const from=Date.parse(week.since+"T00:00:00+05:00"), to=Date.parse(week.until+"T00:00:00+05:00")+dayMs;
     if(from>=Date.parse(period.start) && to<=Date.parse(period.end)) weeks.push(week);
   }
@@ -63,7 +65,9 @@ export function summarizeCustomerActivity(observations: Observation[], period: P
 }
 
 export async function customerActivity(period: Period) {
-  const result=await database().pool.query("SELECT value FROM control_settings WHERE key='growth.customer_weeks'");
+  const result=await database().pool.query(`SELECT w.value || coalesce(a.value,'[]'::jsonb) AS value
+    FROM control_settings w LEFT JOIN control_settings a ON a.key='growth.audience_periods'
+    WHERE w.key='growth.customer_weeks'`);
   return summarizeCustomerActivity(z.array(observation).parse(result.rows[0]?.value ?? []),period);
 }
 
