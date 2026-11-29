@@ -92,3 +92,20 @@ test('existing cards and the daily chart use the selected range without weekly p
   assert.equal(await p.locator('main form').count(),0);
  } finally {await c.close()}
 });
+
+test('the hackathon selection shows one dataset for recorded and simulated profiles',async()=>{
+ const c=await context();
+ try {
+  const p=await c.newPage();
+  await p.goto(origin+'/users?until=2026-11-30');
+  await p.locator('[name=scope]').selectOption('hackathon');
+  await p.getByRole('button',{name:'Применить'}).click();
+  await p.getByRole('heading',{name:'Реестр хакатона'}).waitFor();
+  assert.equal(await p.locator('[name=scope] option:checked').innerText(),'Хакатон (включая смоделированные профили)');
+  assert.equal(await p.getByRole('columnheader',{name:'Набор данных'}).count(),1);
+  assert.equal(await p.getByRole('cell',{name:'Данные платформы',exact:true}).count(),2);
+  const link=new URL(await p.locator('a[href^="/api/users/export"]').getAttribute('href'),origin);
+  assert.equal(link.searchParams.get('scope'),'hackathon');
+  assert.equal(link.searchParams.get('until'),'2026-11-30');
+ }finally{await c.close()}
+});

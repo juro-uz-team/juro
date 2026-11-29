@@ -70,7 +70,8 @@ export async function handleControlCenter(request: Request): Promise<Response|nu
  }
  if (section === "users" || section === "users/export") {
   const requestedScope=url.searchParams.get("scope")??"audience";
-  const scope=status==="modeled" && requestedScope!=="operational"?"modeled":requestedScope;
+  const audienceScope=requestedScope==="hackathon"?"audience":requestedScope;
+  const scope=status==="modeled" && audienceScope!=="operational"?"modeled":audienceScope;
   const accountType=scope==="modeled" && status==="modeled"?"":status;
   const participants=scope==="operational"?[]:(await customerActivity(period)).participants;
   const exporting=section==="users/export";

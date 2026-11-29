@@ -1,7 +1,7 @@
 import { ui, formatLocale, localizedLabels } from "./control-i18n";
 export const escape = (value:unknown) => String(value??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]!);
 export const labels:Record<string,string>=localizedLabels({
- record_source:"Источник",activity_period:"Период",active_users:"Активные пользователи",interviews:"Интервью с клиентами",
+ dataset:"Набор данных",record_source:"Источник",activity_period:"Период",active_users:"Активные пользователи",interviews:"Интервью с клиентами",
  validated_customers:"Подтвердили проблему",validation_rate:"Доля подтвердивших",solution_tests:"Тесты решения",experiments:"Эксперименты проверки проблемы",
  experiment_participants:"Активные пользователи в эксперименте",interested_above:"Заинтересованные клиенты",
  commitments:"Договорённости о покупке",commitment_type:"Вид договорённости",paying_customers:"Оплатившие клиенты",
