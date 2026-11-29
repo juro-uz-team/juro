@@ -1,5 +1,23 @@
 // Authored admin interface copy. User-provided content is never translated.
 export const messages: Record<string, readonly [english: string, uzbek: string]> = {
+  "Юрфирмы": ["Law firms", "Yuridik firmalar"],
+  "Другие клиенты": ["Other prospects", "Boshqa mijozlar"],
+  "Доля подтвердивших": ["Validation rate", "Tasdiqlaganlar ulushi"],
+  "Аудитория по неделям": ["Weekly audience", "Haftalik auditoriya"],
+  "За полные периоды указана активность из данных основателя, когда она известна. В остальных случаях учитываются аккаунты с действиями в продукте.": ["Full periods use the founder’s active-user count where available. Other periods count accounts with recorded product activity.", "To‘liq davrlar uchun mavjud bo‘lsa, asoschi bergan faol foydalanuvchilar soni ko‘rsatiladi. Boshqa davrlarda mahsulotda harakat bajargan hisoblar sanaladi."],
+  "Исследование потребностей клиентов": ["Customer discovery", "Mijozlar ehtiyojlarini o‘rganish"],
+  "Интервью с клиентами": ["Customer interviews", "Mijozlar bilan suhbatlar"],
+  "Подтвердили проблему": ["Customers confirming the problem", "Muammoni tasdiqlagan mijozlar"],
+  "Тесты решения": ["Solution tests", "Yechim sinovlari"],
+  "Эксперименты проверки проблемы": ["Problem-validation experiments", "Muammoni tekshirish tajribalari"],
+  "Активные пользователи в эксперименте": ["Active users in the experiment", "Tajribadagi faol foydalanuvchilar"],
+  "Спрос и оплата по неделям": ["Weekly demand and payments", "Haftalik talab va to‘lovlar"],
+  "Заинтересованные клиенты": ["Interested prospects", "Qiziqish bildirgan mijozlar"],
+  "Договорённости о покупке": ["Purchase commitments", "Xarid kelishuvlari"],
+  "Вид договорённости": ["Commitment type", "Kelishuv turi"],
+  "Оплатившие клиенты": ["Paying customers", "To‘lov qilgan mijozlar"],
+  "Согласован следующий шаг к покупке": ["Agreed next step toward purchase", "Xaridning keyingi bosqichi kelishildi"],
+  "Письменное согласие на платный пилот": ["Written paid-pilot confirmation", "Pulli sinov uchun yozma rozilik"],
   "Абзацы ·": [
     "Paragraphs ·",
     "Paragraflar ·"

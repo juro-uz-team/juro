@@ -5,6 +5,8 @@ import {chromium} from 'playwright';
 import admin from '../../../admin/src/worker.ts';
 let browser,server,origin;
 const id='12345678-1234-1234-1234-123456789012',writes=[];
+const customerWeeks=[{since:'2026-11-16',until:'2026-11-22',founder_observation:true,active_users:50,approximate_active:true,
+ registrations:12,paying_customers:0,interviews:13,validated_customers:10,solution_tests:8,commitments:2,commitment_type:'written_pilot'}];
 const env={APP_ENV:'development',PLATFORM_ORIGIN:'http://localhost:3000',ADMIN_INTERNAL_TOKEN:'synthetic-internal-token-at-least-32-characters',ADMIN_CONSOLE_TOKEN:'synthetic-console-token-at-least-32-characters',PLATFORM_ADMIN_API:{fetch:async request=>{
  const path=new URL(request.url).pathname;
  if(request.method==='POST'){writes.push({path,body:await request.json()});return Response.json({ok:true})}
@@ -12,7 +14,11 @@ const env={APP_ENV:'development',PLATFORM_ORIGIN:'http://localhost:3000',ADMIN_I
  if(path.includes('/professionals/'))return Response.json({profile:{id,display_name:'Test Lawyer',marketplace_status:'approved',professional_type:'lawyer'},decisions:[],details:null,documents:[]});
  if(path.endsWith('/lawyers'))return Response.json({profiles:[{id,displayName:'Test Lawyer',marketplaceStatus:'approved',professionalType:'lawyer',city:'Tashkent',experienceYears:5,documentCount:2,updatedAt:'2026-10-15T00:00:00Z'}],page:1});
  if(path.endsWith('/users'))return Response.json({users:[{id,full_name:'Test User',email:'user@example.com',account_type:'individual',blocked:false}],total:1,page:1});
- if(path.endsWith('/finance'))return Response.json({integration:{state:'connected'},payments:[],subscriptions:[],totals:[],metrics:[],subscribers:[],transitions:[],ledger:[],ai:{},mrr:[],definitions:{},page:1});
+ if(path.endsWith('/overview'))return Response.json({customerWeeks,audience:{total:20,registrations:12},professionals:[],ai:{},attention:{},trend:[],traffic:{message:'',totals:[]},financial:{metrics:[]}});
+ if(path.endsWith('/analytics'))return Response.json({customerWeeks,registrations:[],features:[]});
+ if(path.endsWith('/funnels'))return Response.json({definitions:{}});
+ if(path.endsWith('/product')||path.endsWith('/traffic'))return Response.json({definition:''});
+ if(path.endsWith('/finance'))return Response.json({customerWeeks,integration:{state:'connected'},payments:[],subscriptions:[],totals:[],metrics:[],subscribers:[],transitions:[],ledger:[],ai:{},mrr:[],definitions:{},page:1});
  return Response.json({notifications:[]});
 }}};
 before(async()=>{
@@ -49,4 +55,22 @@ test('theme action and visible icon change together, section navigation fits mob
  const select=nav.locator('select');const last=await select.locator('option').last().getAttribute('value');await select.selectOption(last);assert.equal(await p.locator('#'+last+' h2').evaluate(e=>e===document.activeElement),true);assert.equal(new URL(p.url()).hash,'#'+last);
  assert.equal(await p.evaluate(()=>document.body.scrollWidth>innerWidth),false);
  }finally{await c.close()}
+});
+
+test('weekly customer activity appears in the existing overview, analytics and finance pages',async()=>{
+ const c=await context();
+ try {
+  await c.addCookies([{name:'juro_admin_locale',value:'en',url:origin}]);
+  const p=await c.newPage();
+  await p.goto(origin+'/?since=2026-11-16&until=2026-11-22');
+  assert.equal(await p.locator('.metric strong').allTextContents().then(values=>values.includes('≈50')),true);
+  for(const [path,title,expected] of [
+   ['/analytics','Customer discovery',['13','10','76.9%','8']],
+   ['/finance','Weekly demand and payments',['No data','2','Written paid-pilot confirmation','0']],
+  ]){
+   await p.goto(origin+path+'?since=2026-11-16&until=2026-11-22');
+   const cells=await p.locator('section.panel').filter({has:p.getByRole('heading',{name:title,exact:true})}).locator('tbody td').allTextContents();
+   assert.deepEqual(cells.slice(1),expected);
+  }
+ } finally {await c.close()}
 });
