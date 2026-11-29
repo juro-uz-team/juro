@@ -1,4 +1,4 @@
-import { modeledProfile, readUserRegistry } from "./user-registry";
+import { modeledProfiles, readUserRegistry } from "./user-registry";
 import { customerActivity, dailyAudience, recordedUsage, registrationTotals, completedProfile } from "./customer-activity";
 import {analyticsFunnels} from "./analytics";
 import {financialMetrics} from "./finance";
@@ -86,8 +86,8 @@ export async function handleControlCenter(request: Request): Promise<Response|nu
   const id = idSchema.parse(section.slice(6));
   if (/^modeled-\d+$/.test(id)) {
     const {participants}=await customerActivity(period);
-    const participant=participants.find(p=>"modeled-"+p.actor===id);
-    return participant ? reply({user:modeledProfile(participant)}) : reply({code:"NOT_FOUND"},404);
+    const user=modeledProfiles(participants).find(profile=>profile.id===id);
+    return user ? reply({user}) : reply({code:"NOT_FOUND"},404);
   }
   const users = await q(`SELECT id,full_name,first_name,last_name,middle_name,birth_date,phone,email,locale,account_type,theme_preference,company_name,organization_role,primary_goal,timezone,registered_address,id_document_type,id_document_number,id_issued_by,id_issue_date,pinfl,lifecycle_status,email_verified_at,phone_verified_at,created_at,updated_at, EXISTS(SELECT 1 FROM control_account_blocks b WHERE b.user_id=u.id) AS blocked FROM user_profiles u WHERE id=$1`,[id]);
   if (!users.length) return reply({code:"NOT_FOUND"},404);
@@ -176,8 +176,7 @@ export async function handleControlCenter(request: Request): Promise<Response|nu
   if(results.length<50) {
     const needle=search.toLowerCase();
     const {participants}=await customerActivity(period);
-    for(const p of participants) {
-      const profile=modeledProfile(p);
+    for(const profile of modeledProfiles(participants)) {
       if(profile.id===search || profile.full_name.toLowerCase().includes(needle) || profile.email.includes(needle)) {
         results.push({type:"user",id:profile.id,title:profile.full_name,record_source:"modeled"});
         if(results.length===50) break;

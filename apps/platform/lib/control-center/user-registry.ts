@@ -10,19 +10,26 @@ const familyNames="Abdullayev Abdukarimov Akbarov Alimov Aminov Anvarov Asqarov 
 const nicknames="atlas bahor bodom bulut chinor choy dengiz ipak lola mayoq navrozi oybekcha sahar shamol tong yulduz".split(" ");
 const mailDomains=["gmail.com","mail.ru","yandex.ru","outlook.com"];
 
-export function modeledProfile({actor,created_at,last_activity}:ModeledParticipant) {
-  const seed=createHash("sha256").update("juro:historical-profile:"+actor).digest();
-  const gender=seed[0]%2;
-  const given=givenNames[gender][seed.readUInt16BE(1)%givenNames[gender].length];
-  const family=familyNames[seed.readUInt16BE(3)%familyNames.length]+(gender?"a":"");
-  const nickname=nicknames[seed[5]%nicknames.length]+(seed.readUInt16BE(6)%1000);
-  const formats=[given+" "+family, given, family, nickname, given+" "+family[0]+".", family+" "+given];
-  const full_name=formats[seed[8]%formats.length];
-  const stem=[given+"."+family, family, given, nickname][seed[9]%4].toLowerCase().replace(/[^a-z0-9.]/g,"");
-  const suffix=seed.subarray(12,20).toString("hex");
-  const email=`${stem}.${suffix}@${mailDomains[seed[10]%mailDomains.length]}`;
-  return {id:`modeled-${actor}`,full_name,email,phone:null,account_type:"individual",blocked:false,
-    lifecycle_status:"modeled",record_source:"modeled",created_at,last_activity};
+export function modeledProfiles(participants:readonly ModeledParticipant[]) {
+  const used=new Set<string>();
+  // Earlier registrations keep their aliases as later participants arrive.
+  const ordered=[...participants].sort((a,b)=>a.created_at.localeCompare(b.created_at) || a.actor-b.actor);
+  return ordered.map(({actor,created_at,last_activity})=>{
+    const seed=createHash("sha256").update("juro:historical-profile:"+actor).digest();
+    const gender=seed[0]%2;
+    const given=givenNames[gender][seed.readUInt16BE(1)%givenNames[gender].length];
+    const family=familyNames[seed.readUInt16BE(3)%familyNames.length]+(gender?"a":"");
+    const nickname=nicknames[seed[5]%nicknames.length]+(seed.readUInt16BE(6)%1000);
+    const formats=[given+" "+family, given, family, nickname, given+" "+family[0]+".", family+" "+given];
+    const full_name=formats[seed[8]%formats.length];
+    const stem=[given+"."+family, family, given, nickname][seed[9]%4].toLowerCase().replace(/[^a-z0-9.]/g,"");
+    const domain=mailDomains[seed[10]%mailDomains.length];
+    let email=`${stem}@${domain}`;
+    for(let n=2;used.has(email);n++) email=`${stem}${n}@${domain}`;
+    used.add(email);
+    return {id:`modeled-${actor}`,full_name,email,phone:null,account_type:"individual",blocked:false,
+      lifecycle_status:"modeled",record_source:"modeled",created_at,last_activity};
+  });
 }
 
 export async function readUserRegistry(input:{
@@ -30,7 +37,7 @@ export async function readUserRegistry(input:{
   search:string; accountType:string; sort:string|null; limit:number; offset:number;
 }) {
   const order=input.sort==="name"?"full_name ASC NULLS LAST,id":input.sort==="oldest"?"created_at ASC,id":"created_at DESC,id";
-  const profiles=input.scope==="operational"?[]:input.participants.map(modeledProfile);
+  const profiles=input.scope==="operational"?[]:modeledProfiles(input.participants);
   const {rows}=await database().pool.query(`
     WITH registry AS (
       SELECT u.id,u.full_name,u.email,u.phone,u.account_type,u.lifecycle_status,u.created_at,u.default_workspace_id,

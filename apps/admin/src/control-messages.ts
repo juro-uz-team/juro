@@ -9,6 +9,7 @@ export const messages: Record<string, readonly [english: string, uzbek: string]>
   "Другие клиенты": ["Other prospects", "Boshqa mijozlar"],
   "Включая историческую оценку": ["Includes historical estimates", "Tarixiy hisob-kitoblar kiritilgan"],
   "Данные платформы": ["Platform records", "Platforma yozuvlari"],
+  "Модель JURO": ["JURO model", "JURO modeli"],
   "Историческая оценка": ["Historical estimate", "Tarixiy hisob-kitob"],
   "На конец периода": ["At the end of the selected period", "Tanlangan davr oxirida"],
   "За полные периоды наблюдения": ["Across complete reporting periods", "To‘liq kuzatuv davrlari bo‘yicha"],

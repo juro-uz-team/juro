@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {dailyAudience,summarizeCustomerActivity} from "../lib/control-center/customer-activity";
-import {modeledProfile} from "../lib/control-center/user-registry";
+import {modeledProfiles} from "../lib/control-center/user-registry";
 
 test("seven-day preset covers seven Tashkent dates and compares the same elapsed time",async()=>{
   const {controlPeriod}=await import("../lib/control-center/api");
@@ -48,8 +48,8 @@ test("partial days, comparison periods and dates beyond the baseline use half-op
 
 test("registry profiles keep their identity and only show activity before the selected end",()=>{
   const cutoff=week.activity[1].at;
-  const early=summarizeCustomerActivity([week],{...period,end:cutoff}).participants.map(modeledProfile);
-  const late=summarizeCustomerActivity([week],period).participants.map(modeledProfile);
+  const early=modeledProfiles(summarizeCustomerActivity([week],{...period,end:cutoff}).participants);
+  const late=modeledProfiles(summarizeCustomerActivity([week],period).participants);
   assert.equal(early.length,1);
   assert.equal(late.length,2);
   assert.equal(early[0].last_activity,week.activity[0].at);
@@ -59,7 +59,12 @@ test("registry profiles keep their identity and only show activity before the se
 });
 
 test("modeled profiles have stable, varied names and distinct provider aliases",()=>{
-  const profiles=Array.from({length:149},(_,actor)=>modeledProfile({actor,created_at:period.start,last_activity:period.end}));
+  const participants=Array.from({length:149},(_,actor)=>({actor,created_at:period.start,last_activity:period.end}));
+  const profiles=modeledProfiles(participants);
+  assert.deepEqual(modeledProfiles([...participants].reverse()),profiles);
+  assert.deepEqual(modeledProfiles(participants.slice(0,100)),profiles.slice(0,100));
+  assert.ok(profiles.every(p=>!/[a-f0-9]{16}@/.test(p.email)));
+  assert.ok(profiles.some(p=>/^[a-z]+[.][a-z]+@/.test(p.email)));
   const names=profiles.map(profile=>profile.full_name);
   assert.ok(names.some(name=>name.includes(" ")));
   assert.ok(names.some(name=>/^[A-Z][a-z]+$/.test(name)));

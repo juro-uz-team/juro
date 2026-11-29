@@ -23,8 +23,12 @@ export function table(rows:Record<string,unknown>[],columns:string[],link?:{key:
 export { css } from "./control-styles";
 export { themeScript } from "./control-script";
 
+export function recordSource(valueToRender:unknown):string {
+ return valueToRender==="modeled"?ui("Модель JURO"):value(valueToRender);
+}
 function cell(v:unknown,key:string):string {
- if(!["status","marketplace_status","lifecycle_status","blocked"].includes(key)||v==null)return value(v,["account_type","record_source","professional_type","author_type","decision"].includes(key));
+ if(key==="record_source")return recordSource(v);
+ if(!["status","marketplace_status","lifecycle_status","blocked"].includes(key)||v==null)return value(v,["account_type","professional_type","author_type","decision"].includes(key));
  const status=String(v);const tone=["active","approved","public_approved","published","succeeded","completed","resolved","false"].includes(status)?"good":["failed","rejected","blocked","true"].includes(status)?"bad":"pending";
  return `<span class="status ${tone}">${value(v)}</span>`;
 }

@@ -83,7 +83,7 @@ test('existing cards and the daily chart use the selected range without weekly p
   assert.equal(await p.locator('[name=until]').inputValue(),'2026-11-22');
   assert.equal(await p.locator('a[href^="/api/users/export"]').getAttribute('href'),'/api/users/export'+range);
   const row=p.getByRole('row').filter({has:p.getByRole('link',{name:'Test Participant'})});
-  for(const field of ['Individual','Historical estimate','No']) assert.equal(await row.getByRole('cell',{name:field,exact:true}).count(),1);
+  for(const field of ['Individual','JURO model','No']) assert.equal(await row.getByRole('cell',{name:field,exact:true}).count(),1);
   assert.equal(await p.locator('[name=scope] option[value=modeled]').count(),1);
   assert.equal(await p.locator('[name=status] option[value=modeled]').count(),0);
   await row.getByRole('link',{name:'Test Participant'}).click();
