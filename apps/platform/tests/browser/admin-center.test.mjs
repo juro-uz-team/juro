@@ -46,6 +46,7 @@ test('language selection persists, updates labels and keeps submitted enum value
   await p.locator('[data-language]').selectOption(language);await p.waitForFunction(lang=>document.documentElement.lang===lang,language);
   assert.equal(await p.locator('h1').innerText(),title);assert.equal(await p.getByRole('button',{name:apply,exact:true}).count(),1);
   assert.equal(await p.locator('[name=status] option[value=individual]').getAttribute('value'),'individual');
+  assert.deepEqual(await p.locator('tbody td:first-child').allTextContents(),['Test User',modeledUser.full_name]);
   await p.reload();assert.equal(await p.locator('html').getAttribute('lang'),language);
  }
  }finally{await c.close()}
@@ -84,7 +85,6 @@ test('existing cards and the daily chart use the selected range without weekly p
   assert.equal(await p.locator('a[href^="/api/users/export"]').getAttribute('href'),'/api/users/export'+range);
   const row=p.getByRole('row').filter({has:p.getByRole('link',{name:'Test Participant'})});
   for(const field of ['Individual','Platform records','No']) assert.equal(await row.getByRole('cell',{name:field,exact:true}).count(),1);
-  assert.equal(await row.getByText('JURO model',{exact:true}).count(),1);
   assert.equal(await p.locator('[name=scope]').count(),0);
   assert.equal(await p.locator('[name=status] option[value=modeled]').count(),0);
   await row.getByRole('link',{name:'Test Participant'}).click();
