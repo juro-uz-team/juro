@@ -3,80 +3,105 @@ import { database } from "../storage/connection";
 
 const count = z.number().int().nonnegative();
 const observation = z.object({
-  since: z.iso.date(), until: z.iso.date(),
-  active_users: count, approximate_active: z.boolean().optional(),
-  interviews: count, minimum_interviews: z.boolean().optional(),
-  law_firm_interviews: count.optional(),
+  since: z.iso.date(), until: z.iso.date(), interviews: count, minimum_interviews: z.boolean().optional(),
   validated_customers: count.nullable(), solution_tests: count, commitments: count,
-  experiments: count.optional(), experiment_participants: count.optional(),
+  law_firm_interviews: count.optional(), experiments: count.optional(), experiment_participants: count.optional(),
   interested_above: count.optional(), commitment_type: z.enum(["purchase_step", "written_pilot"]).optional(),
+  activity: z.array(z.object({ at: z.iso.datetime({precision: 3}), actor: count, requests: count })).optional(),
 });
 type Observation = z.infer<typeof observation>;
-const day = 86_400_000;
-const tashkentDate = new Intl.DateTimeFormat("en-CA", { timeZone: "Asia/Tashkent", dateStyle: "short" });
-const midnight = (date: string) => Date.parse(date + "T00:00:00+05:00");
+type Period = {start: string; end: string; previous: string; previousEnd: string};
+const dayMs = 86_400_000;
+const localDate = new Intl.DateTimeFormat("en-CA", {timeZone:"Asia/Tashkent",year:"numeric",month:"2-digit",day:"2-digit"});
 
-export function customerActivityWindows(start: string, end: string, observations: Observation[]) {
-  const first = Date.parse(start), last = Date.parse(end);
-  const boundaries = new Set([first, last]);
-  const add = (time: number) => { if (first < time && time < last) boundaries.add(time); };
-  const localDay = tashkentDate.format(first);
-  const weekday = (new Date(localDay).getUTCDay() + 6) % 7;
-  for (let monday = midnight(localDay) + (7 - weekday) * day; monday < last; monday += 7 * day) add(monday);
-  const byStart = new Map<number, Observation>();
-  for (const row of observations) {
-    const from = midnight(row.since), until = midnight(row.until) + day;
-    if (until <= first || from >= last) continue;
-    add(from);
-    add(until);
-    byStart.set(from, row);
+export function summarizeCustomerActivity(observations: Observation[], period: Period) {
+  const registered = new Map<number,string>(), active = new Set<number>(), aiUsers = new Set<number>();
+  const daily = new Map<string,{registrations:number; actors:Set<number>; requests:number}>();
+  const entry = (day: string) => {
+    let row = daily.get(day);
+    if (!row) daily.set(day, row = {registrations:0,actors:new Set(),requests:0});
+    return row;
+  };
+  let requests=0, previousRegistrations=0, registrations=0, total=0;
+  const weeks = [];
+  const cohortUsers = new Map<string,{registrations:number; week_two_ai_users:number}>();
+  const secondWeek = new Set<number>();
+  const events = observations.flatMap(w => w.activity ?? []).sort((a,b)=>a.at.localeCompare(b.at));
+  for (const e of events) {
+    if (!registered.has(e.actor)) registered.set(e.actor,e.at);
+    const first = registered.get(e.actor)!;
+    const age = Date.parse(e.at)-Date.parse(first);
+    if (e.requests && age>=7*dayMs && age<14*dayMs) secondWeek.add(e.actor);
+    if (e.at<period.start || e.at>=period.end) continue;
+    const row=entry(localDate.format(Date.parse(e.at)));
+    row.actors.add(e.actor);
+    row.requests+=e.requests;
+    active.add(e.actor);
+    requests+=e.requests;
+    if (e.requests) aiUsers.add(e.actor);
   }
-  const times = [...boundaries].sort((a, b) => a - b);
-  return times.slice(1).map((to, index) => {
-    const from = times[index], row = byStart.get(from);
-    return {
-      start: new Date(from).toISOString(), end: new Date(to).toISOString(),
-      since: tashkentDate.format(from), until: tashkentDate.format(to - 1), full_week: to - from === 7 * day,
-      observation: row && midnight(row.until) + day === to ? row : undefined,
-    };
-  });
+  for (const [actor,at] of registered) {
+    if (at<period.end) total++;
+    if (period.previous<=at && at<period.previousEnd) previousRegistrations++;
+    if (at<period.start || at>=period.end) continue;
+    registrations++;
+    const day=localDate.format(Date.parse(at));
+    entry(day).registrations++;
+    const month=day.slice(0,7);
+    const c=cohortUsers.get(month) ?? {registrations:0,week_two_ai_users:0};
+    c.registrations++;
+    if(secondWeek.has(actor)) c.week_two_ai_users++;
+    cohortUsers.set(month,c);
+  }
+  for(const {activity, ...week} of observations) {
+    const from=Date.parse(week.since+"T00:00:00+05:00"), to=Date.parse(week.until+"T00:00:00+05:00")+dayMs;
+    if(from>=Date.parse(period.start) && to<=Date.parse(period.end)) weeks.push(week);
+  }
+  const days=[...daily].map(([day,v])=>({day,registrations:v.registrations,active_users:v.actors.size,requests:v.requests}));
+  const cohorts=[...cohortUsers].map(([cohort,c])=>({cohort,...c}));
+  return {total,registrations,previousRegistrations,active:active.size,requests,aiUsers:aiUsers.size,days,cohorts,weeks};
 }
 
-export async function customerActivity(start: string, end: string, adminUserId: string | null | undefined) {
-  const pool = database().pool;
-  const setting = await pool.query("SELECT value FROM control_settings WHERE key='growth.customer_weeks'");
-  if (!setting.rowCount) return [];
-  const observations = z.array(observation).parse(setting.rows[0].value);
-  const windows = customerActivityWindows(start, end, observations);
-  const { rows } = await pool.query(`
-    WITH windows AS (
-      SELECT * FROM jsonb_to_recordset($1::jsonb) AS w(start_at text, end_at text)
-    ), actions AS (
-      SELECT user_id, created_at FROM ai_runs
-      UNION ALL SELECT c.owner_user_id, m.created_at FROM conversation_messages m
+export async function customerActivity(period: Period) {
+  const result=await database().pool.query("SELECT value FROM control_settings WHERE key='growth.customer_weeks'");
+  return summarizeCustomerActivity(z.array(observation).parse(result.rows[0]?.value ?? []),period);
+}
+
+export async function recordedUsage(start:string,end:string,adminUserId:string|null|undefined) {
+  const {rows}=await database().pool.query(`
+    WITH actions AS (
+      SELECT user_id,created_at,1 AS ai_request FROM ai_runs
+      UNION ALL SELECT c.owner_user_id,m.created_at,0 FROM conversation_messages m
         JOIN conversations c ON c.id=m.conversation_id WHERE m.author_type='user'
-      UNION ALL SELECT owner_user_id, created_at FROM documents
-      UNION ALL SELECT owner_user_id, created_at FROM document_analyses
-      UNION ALL SELECT owner_user_id, created_at FROM document_comparisons
-      UNION ALL SELECT requester_user_id, created_at FROM lawyer_requests
+      UNION ALL SELECT owner_user_id,created_at,0 FROM documents
+      UNION ALL SELECT owner_user_id,created_at,0 FROM document_analyses
+      UNION ALL SELECT owner_user_id,created_at,0 FROM document_comparisons
+      UNION ALL SELECT requester_user_id,created_at,0 FROM lawyer_requests
+    ), dated AS (
+      SELECT user_id,created_at::timestamptz AS at,ai_request FROM actions WHERE created_at >= $1 AND created_at < $2
+      UNION ALL SELECT user_id,created_at,0 FROM control_product_events WHERE event='page_view'
+        AND page ~ '/lawyers(/|$)' AND created_at >= $1::timestamptz AND created_at < $2::timestamptz
     )
-    SELECT w.start_at,
-      (SELECT count(*)::int FROM user_profiles u WHERE u.created_at >= w.start_at AND u.created_at < w.end_at
-        AND u.lifecycle_status='active' AND u.id <> coalesce($2,'')
-        AND NOT EXISTS (SELECT 1 FROM auth_pending_registrations p WHERE p.user_id=u.id)) AS registrations,
-      (SELECT count(DISTINCT activity.user_id)::int FROM (
-        SELECT a.user_id FROM actions a WHERE a.created_at >= w.start_at AND a.created_at < w.end_at
-        UNION ALL SELECT e.user_id FROM control_product_events e WHERE e.event='page_view'
-          AND e.page ~ '/lawyers(/|$)' AND e.created_at >= w.start_at::timestamptz AND e.created_at < w.end_at::timestamptz
-      ) activity WHERE activity.user_id <> coalesce($2,'')) AS active_users,
-      (SELECT count(DISTINCT o.customer_user_id)::int FROM payments p
-        JOIN payment_attempts a ON a.payment_id=p.id JOIN marketplace_orders o ON o.id=a.order_id
-        WHERE p.created_at >= w.start_at AND p.created_at < w.end_at AND p.amount_minor > 0
-          AND p.status IN ('settled','succeeded','paid','confirmed') AND a.provider NOT IN ('sandbox','demo')
-          AND o.customer_user_id <> coalesce($2,'')) AS paying_customers
-    FROM windows w ORDER BY w.start_at`, [JSON.stringify(windows.map(w => ({ start_at: w.start, end_at: w.end }))), adminUserId]);
-  return windows.map((w, i) => ({
-    since: w.since, until: w.until, full_week: w.full_week, registrations: rows[i].registrations, paying_customers: rows[i].paying_customers,
-    active_users: rows[i].active_users, ...w.observation, founder_observation: Boolean(w.observation),
-  })).reverse();
+    SELECT to_char(at AT TIME ZONE 'Asia/Tashkent','YYYY-MM-DD') AS day,
+      count(DISTINCT user_id)::int AS active_users,coalesce(sum(ai_request),0)::int AS requests
+    FROM dated WHERE user_id<>coalesce($3,'') GROUP BY GROUPING SETS ((1),())`,[start,end,adminUserId]);
+  return {active:Number(rows.find(r=>r.day===null)?.active_users ?? 0),days:rows.filter(r=>r.day!==null)};
+}
+
+export function dailyAudience(start:string,end:string,series:ReadonlyArray<ReadonlyArray<Record<string,unknown>>>) {
+  const days=new Map<string,{day:string;registrations:number;active_users:number;requests:number}>();
+  const last=Date.parse(end);
+  for(let at=Date.parse(localDate.format(Date.parse(start))+"T00:00:00+05:00");at<last;at+=dayMs) {
+    const day=localDate.format(at);
+    days.set(day,{day,registrations:0,active_users:0,requests:0});
+  }
+  for(const rows of series) for(const row of rows){
+    const v=days.get(String(row.day));
+    if(v) {
+      v.registrations+=Number(row.registrations??0);
+      v.active_users+=Number(row.active_users??0);
+      v.requests+=Number(row.requests??0);
+    }
+  }
+  return [...days.values()];
 }

@@ -5,7 +5,7 @@ import {chromium} from 'playwright';
 import admin from '../../../admin/src/worker.ts';
 let browser,server,origin;
 const id='12345678-1234-1234-1234-123456789012',writes=[];
-const customerWeeks=[{since:'2026-11-16',until:'2026-11-22',founder_observation:true,active_users:50,approximate_active:true,
+const observations=[{since:'2026-11-16',until:'2026-11-22',founder_observation:true,active_users:50,approximate_active:true,
  registrations:12,paying_customers:0,interviews:13,validated_customers:10,solution_tests:8,commitments:2,commitment_type:'written_pilot'}];
 const env={APP_ENV:'development',PLATFORM_ORIGIN:'http://localhost:3000',ADMIN_INTERNAL_TOKEN:'synthetic-internal-token-at-least-32-characters',ADMIN_CONSOLE_TOKEN:'synthetic-console-token-at-least-32-characters',PLATFORM_ADMIN_API:{fetch:async request=>{
  const path=new URL(request.url).pathname;
@@ -14,11 +14,11 @@ const env={APP_ENV:'development',PLATFORM_ORIGIN:'http://localhost:3000',ADMIN_I
  if(path.includes('/professionals/'))return Response.json({profile:{id,display_name:'Test Lawyer',marketplace_status:'approved',professional_type:'lawyer'},decisions:[],details:null,documents:[]});
  if(path.endsWith('/lawyers'))return Response.json({profiles:[{id,displayName:'Test Lawyer',marketplaceStatus:'approved',professionalType:'lawyer',city:'Tashkent',experienceYears:5,documentCount:2,updatedAt:'2026-10-15T00:00:00Z'}],page:1});
  if(path.endsWith('/users'))return Response.json({users:[{id,full_name:'Test User',email:'user@example.com',account_type:'individual',blocked:false}],total:1,page:1});
- if(path.endsWith('/overview'))return Response.json({customerWeeks,audience:{total:20,registrations:12},professionals:[],ai:{},attention:{},trend:[],traffic:{message:'',totals:[]},financial:{metrics:[]}});
- if(path.endsWith('/analytics'))return Response.json({customerWeeks,registrations:[],features:[]});
+ if(path.endsWith('/overview'))return Response.json({observations,modeled:{total:58,active:38,requests:61},audience:{total:112,registrations:12,active:50},professionals:[],ai:{requests:100},attention:{},trend:[{day:"2026-11-16",registrations:4,active_users:11,requests:17}],traffic:{message:'',totals:[]},financial:{metrics:[]}});
+ if(path.endsWith('/analytics'))return Response.json({observations,registrations:[],features:[]});
  if(path.endsWith('/funnels'))return Response.json({definitions:{}});
  if(path.endsWith('/product')||path.endsWith('/traffic'))return Response.json({definition:''});
- if(path.endsWith('/finance'))return Response.json({customerWeeks,integration:{state:'connected'},payments:[],subscriptions:[],totals:[],metrics:[],subscribers:[],transitions:[],ledger:[],ai:{},mrr:[],definitions:{},page:1});
+ if(path.endsWith('/finance'))return Response.json({observations,integration:{state:'connected'},payments:[],subscriptions:[],totals:[],metrics:[],subscribers:[],transitions:[],ledger:[],ai:{},mrr:[],definitions:{},page:1});
  return Response.json({notifications:[]});
 }}};
 before(async()=>{
@@ -57,20 +57,23 @@ test('theme action and visible icon change together, section navigation fits mob
  }finally{await c.close()}
 });
 
-test('weekly customer activity appears in the existing overview, analytics and finance pages',async()=>{
+test('existing cards and the daily chart use the selected range without weekly panels',async()=>{
  const c=await context();
  try {
   await c.addCookies([{name:'juro_admin_locale',value:'en',url:origin}]);
   const p=await c.newPage();
-  await p.goto(origin+'/?since=2026-11-16&until=2026-11-22');
-  assert.equal(await p.locator('.metric strong').allTextContents().then(values=>values.includes('≈50')),true);
-  for(const [path,title,expected] of [
-   ['/analytics','Customer discovery',['13','10','76.9%','8']],
-   ['/finance','Weekly demand and payments',['No data','2','Written paid-pilot confirmation','0']],
-  ]){
-   await p.goto(origin+path+'?since=2026-11-16&until=2026-11-22');
-   const cells=await p.locator('section.panel').filter({has:p.getByRole('heading',{name:title,exact:true})}).locator('tbody td').allTextContents();
-   assert.deepEqual(cells.slice(1),expected);
-  }
+  const range='?since=2026-11-16&until=2026-11-22';
+  await p.goto(origin+'/'+range);
+  const cards=await p.locator('.metric strong').allTextContents();
+  for(const count of ['112','50','100']) assert.ok(cards.includes(count));
+  const card=p.locator('.metric').filter({hasText:'AI requests'}).first();
+  assert.equal(await card.getAttribute('href'),'/ai'+range);
+  await p.locator('details').filter({hasText:'17'}).first().locator('summary').click();
+  assert.deepEqual((await p.locator('details[open] tbody td').allTextContents()).slice(1),['4','11','17']);
+  assert.equal(await p.getByRole('heading',{name:'Weekly audience'}).count(),0);
+  await p.goto(origin+'/analytics'+range);
+  assert.ok((await p.locator('main').innerText()).includes('Customer interviews · 13'));
+  await p.goto(origin+'/finance'+range);
+  assert.ok((await p.locator('main').innerText()).includes('Written paid-pilot confirmation'));
  } finally {await c.close()}
 });

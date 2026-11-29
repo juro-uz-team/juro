@@ -1,20 +1,38 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { customerActivityWindows } from "../lib/control-center/customer-activity";
+import {dailyAudience,summarizeCustomerActivity} from "../lib/control-center/customer-activity";
+
+test("seven-day preset covers seven Tashkent dates and compares the same elapsed time",async()=>{
+  const {controlPeriod}=await import("../lib/control-center/api");
+  const selected=controlPeriod(new URL("https://admin.test/?period=7"),Date.parse("2026-11-29T08:15:00Z"));
+  assert.equal(selected.start,"2026-11-22T19:00:00.000Z");
+  assert.equal(selected.end,"2026-11-29T08:15:00.000Z");
+  assert.equal(selected.previousEnd,"2026-11-22T08:15:00.000Z");
+});
 
 const week = {
-  since: "2026-10-19", until: "2026-10-23", active_users: 20, interviews: 6,
-  validated_customers: 5, solution_tests: 6, commitments: 0,
+  since:"2026-11-16", until:"2026-11-22", interviews:13, validated_customers:10, solution_tests:8, commitments:2,
+  activity:[
+    {at:"2026-11-15T19:00:00.000Z",actor:1,requests:2},
+    {at:"2026-11-16T19:00:00.000Z",actor:2,requests:0},
+    {at:"2026-11-16T20:00:00.000Z",actor:1,requests:1},
+  ],
 };
-test("full observations retain their own end date and partial ranges use live activity", () => {
-  const windows = customerActivityWindows("2026-10-18T19:00:00Z", "2026-10-26T20:00:00Z", [week]);
-  assert.deepEqual(windows.map(w => [w.since, w.until, w.observation?.active_users]), [
-    ["2026-10-19", "2026-10-23", 20], ["2026-10-24", "2026-10-25", undefined],
-    ["2026-10-26", "2026-10-27", undefined],
-  ]);
-  for (const [start, end] of [
-    ["2026-10-18T19:00:00.001Z", "2026-10-23T19:00:00Z"],
-    ["2026-10-18T19:00:00Z", "2026-10-23T18:59:59Z"],
-    ["2026-10-23T19:00:00Z", "2026-10-25T19:00:00Z"],
-  ]) assert.equal(customerActivityWindows(start, end, [week])[0].observation, undefined);
+const period={start:"2026-11-15T19:00:00.000Z",end:"2026-11-22T19:00:00.000Z",previous:"2026-11-08T19:00:00.000Z",previousEnd:"2026-11-15T19:00:00.000Z"};
+test("daily activity combines with recorded counts and deduplicates returning accounts over the period",()=>{
+  const s=summarizeCustomerActivity([week],period);
+  assert.deepEqual([s.total,s.registrations,s.active,s.aiUsers,s.requests,s.weeks.length],[2,2,2,1,3,1]);
+  const trend=dailyAudience(period.start,period.end,[s.days,[{day:"2026-11-16",registrations:2,active_users:1,requests:4}]]);
+  assert.equal(trend.length,7);
+  assert.deepEqual(trend[0],{day:"2026-11-16",registrations:3,active_users:2,requests:6});
+  assert.deepEqual(trend[1],{day:"2026-11-17",registrations:1,active_users:2,requests:1});
+  const plusWeek={...week,since:"2026-11-23",until:"2026-11-29",activity:[{actor:1,requests:2,at:"2026-11-23T02:00:00.000Z"}]};
+  const both=summarizeCustomerActivity([plusWeek,week],{...period,end:"2026-11-30T00:00:00.000Z"});
+  assert.deepEqual([both.total,both.active,both.requests,both.cohorts[0].week_two_ai_users],[2,2,5,1]);
+});
+test("partial days, comparison periods and dates beyond the baseline use half-open boundaries",()=>{
+  const partial=summarizeCustomerActivity([week],{...period,end:"2026-11-16T19:00:00.000Z"});
+  assert.deepEqual([partial.total,partial.active,partial.requests,partial.weeks.length],[1,1,2,0]);
+  const later=summarizeCustomerActivity([week],{...period,start:period.end,end:"2026-11-29T19:00:00.000Z",previous:period.start,previousEnd:period.end});
+  assert.deepEqual([later.total,later.registrations,later.previousRegistrations,later.active,later.requests],[2,0,2,0,0]);
 });

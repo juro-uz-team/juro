@@ -1,4 +1,4 @@
-import { customerActivity } from "./customer-activity";
+import { customerActivity, dailyAudience, recordedUsage } from "./customer-activity";
 import {analyticsFunnels} from "./analytics";
 import {financialMetrics} from "./finance";
 import {resolvedCategories} from "./template-access";
@@ -24,13 +24,18 @@ const reply = (data: unknown, status=200) => Response.json(data,{status,headers:
 const q = async (sql:string,values:unknown[]=[]) => (await database().pool.query(sql,values)).rows;
 const identity = () => createIdentityProtectionContext(process.env.IDENTITY_PROTECTION_MODE,process.env.IDENTITY_KEYRING);
 const idSchema = z.string().min(1).max(160).regex(/^[a-zA-Z0-9._:-]+$/);
-export function controlPeriod(url: URL) {
+export function controlPeriod(url: URL, now = Date.now()) {
  const until = url.searchParams.get("until"); const since = url.searchParams.get("since");
- const end = until && /^\d{4}-\d{2}-\d{2}$/.test(until) ? new Date(`${until}T00:00:00+05:00`).getTime()+86400000 : Date.now();
+ const day = 86_400_000;
+ const lastDate = until || new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Tashkent",year:"numeric",month:"2-digit",day:"2-digit"}).format(now);
+ const midnight = Date.parse(lastDate+"T00:00:00+05:00");
+ const end = until ? midnight+day : now;
  const days = ({today:1,"7":7,"30":30,"90":90,year:365} as Record<string,number>)[url.searchParams.get("period") ?? "30"] ?? 30;
- const start = since && /^\d{4}-\d{2}-\d{2}$/.test(since) ? new Date(`${since}T00:00:00+05:00`).getTime() : url.searchParams.get("period")==="today" ? new Date(new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Tashkent",year:"numeric",month:"2-digit",day:"2-digit"}).format(new Date())+"T00:00:00+05:00").getTime() : end-days*86400000;
- if (!Number.isFinite(start) || !Number.isFinite(end) || start>=end || end-start>366*86400000) throw Error("INVALID_PERIOD");
- return {start:new Date(start).toISOString(),end:new Date(end).toISOString(),previous:new Date(url.searchParams.get("period")==="today"&&!since?start-86400000:start-(end-start)).toISOString(),previousEnd:new Date(url.searchParams.get("period")==="today"&&!since?end-86400000:start).toISOString(),timezone:"Asia/Tashkent"};
+ const start = since ? Date.parse(since+"T00:00:00+05:00") : midnight-(days-1)*day;
+ const span = midnight+day-start;
+ if (!Number.isFinite(span) || start>=end || span>366*day) throw Error("INVALID_PERIOD");
+ return {start:new Date(start).toISOString(),end:new Date(end).toISOString(),
+   previous:new Date(start-span).toISOString(),previousEnd:new Date(end-span).toISOString(),timezone:"Asia/Tashkent"};
 }
 export async function handleControlCenter(request: Request): Promise<Response|null> {
  const url = new URL(request.url);
@@ -46,24 +51,24 @@ export async function handleControlCenter(request: Request): Promise<Response|nu
  try {
  if (request.method === "GET") {
  if (section === "session") return reply({email:principal.email,expiresAt:principal.expiresAt});
- const customerWeeks = ["overview", "analytics", "finance"].includes(section)
-   ? await customerActivity(period.start, period.end, principal.userId) : [];
  if (section === "overview") {
-  const [audience,professionals,attention,trend,ai] = await Promise.all([
-   q(`SELECT count(*) FILTER(WHERE NOT EXISTS(SELECT 1 FROM auth_pending_registrations r WHERE r.user_id=u.id)) AS total,
+  const [audience,professionals,attention,trend,ai,usage,history] = await Promise.all([
+   q(`SELECT count(*) FILTER(WHERE created_at < $2 AND NOT EXISTS(SELECT 1 FROM auth_pending_registrations r WHERE r.user_id=u.id)) AS total,
    count(*) FILTER(WHERE created_at >= $1 AND created_at < $2 AND NOT EXISTS(SELECT 1 FROM auth_pending_registrations r WHERE r.user_id=u.id)) AS registrations,
-   count(*) FILTER(WHERE created_at >= $3 AND created_at < $5 AND NOT EXISTS(SELECT 1 FROM auth_pending_registrations r WHERE r.user_id=u.id)) AS previous_registrations,
-   (SELECT count(DISTINCT s.user_id) FROM auth_sessions s WHERE s.last_seen_at >= $1 AND s.last_seen_at < $2 AND s.user_id<>coalesce($4,'')) AS active
+   count(*) FILTER(WHERE created_at >= $3 AND created_at < $5 AND NOT EXISTS(SELECT 1 FROM auth_pending_registrations r WHERE r.user_id=u.id)) AS previous_registrations
    FROM user_profiles u WHERE lifecycle_status='active' AND id<>coalesce($4,'')`,[...args,period.previous,principal.userId,period.previousEnd]),
    q("SELECT marketplace_status,status,count(*) AS count FROM lawyer_profiles GROUP BY marketplace_status,status"),
    q("SELECT (SELECT count(*) FROM support_tickets WHERE status NOT IN ('closed','resolved')) AS tickets,(SELECT count(*) FROM control_delivery_jobs WHERE status='failed') AS failed_deliveries"),
    q(`SELECT to_char(created_at::timestamptz AT TIME ZONE 'Asia/Tashkent','YYYY-MM-DD') AS day,count(*) AS registrations FROM user_profiles u WHERE created_at>=$1 AND created_at<$2 AND lifecycle_status='active' AND NOT EXISTS(SELECT 1 FROM auth_pending_registrations r WHERE r.user_id=u.id) AND id<>coalesce($3,'') GROUP BY 1 ORDER BY 1`,[...args,principal.userId]),
-   q("SELECT count(*) AS requests,count(*) FILTER(WHERE error_code IS NOT NULL) AS errors,sum(estimated_cost_microusd) AS estimated_cost_microusd FROM ai_runs WHERE created_at >= $1 AND created_at < $2 AND user_id<>coalesce($3,'')",[...args,principal.userId])]);
+   q("SELECT count(*) AS requests,count(*) FILTER(WHERE error_code IS NOT NULL) AS errors,sum(estimated_cost_microusd) AS estimated_cost_microusd FROM ai_runs WHERE created_at >= $1 AND created_at < $2 AND user_id<>coalesce($3,'')",[...args,principal.userId]),
+   recordedUsage(period.start,period.end,principal.userId), customerActivity(period)]);
   const traffic=await q("SELECT application,count(*) AS page_views,count(DISTINCT visitor_id) AS visitors,count(DISTINCT session_id) AS sessions FROM control_product_events WHERE event='page_view' AND created_at >= $1::timestamptz AND created_at < $2::timestamptz GROUP BY application",args);
   const financial=await financialMetrics(period.start,period.end);
-  const exactWeek = customerWeeks.length === 1 && customerWeeks[0].founder_observation ? customerWeeks[0] : undefined;
-  const sessionActive = audience[0].active;
-  return reply({period,customerWeeks,audience:{...audience[0],session_active:sessionActive,active:exactWeek?.active_users ?? sessionActive,active_source:exactWeek ? "founder" : "sessions",approximate_active:exactWeek?.approximate_active ?? false},professionals,attention:attention[0],trend,ai:ai[0],financial,traffic:{totals:traffic,state:"collecting",message:"Посещения собираются после согласия. Уникальные посетители разных приложений не суммируются."}});
+  const totals = {total:Number(audience[0].total)+history.total, registrations:Number(audience[0].registrations)+history.registrations,
+    previous_registrations:Number(audience[0].previous_registrations)+history.previousRegistrations,active:usage.active+history.active};
+  return reply({period,audience:totals,modeled:{total:history.total,active:history.active,registrations:history.registrations,
+    previousRegistrations:history.previousRegistrations,requests:history.requests},professionals,attention:attention[0],
+    trend:dailyAudience(period.start,period.end,[trend,usage.days,history.days]),ai:{...ai[0],requests:Number(ai[0].requests)+history.requests},financial,traffic:{totals:traffic,state:"collecting",message:"Посещения собираются после согласия. Уникальные посетители разных приложений не суммируются."}});
  }
  if (section === "users") {
   const filter = "($1='' OR full_name ILIKE '%'||$1||'%' OR email ILIKE '%'||$1||'%' OR id=$1 OR phone ILIKE '%'||$1||'%') AND ($2='' OR account_type=$2)";
@@ -109,7 +114,8 @@ export async function handleControlCenter(request: Request): Promise<Response|nu
    q("SELECT id,workspace_id,provider,plan_code,status,billing_period,current_period_ends_at,cancel_at_period_end FROM subscriptions WHERE provider NOT IN ('sandbox','demo') ORDER BY created_at DESC LIMIT 25 OFFSET $1",[offset]),
    q("SELECT currency,status,sum(amount_minor) AS amount_minor,count(*) AS count FROM payments p WHERE NOT EXISTS(SELECT 1 FROM payment_attempts a WHERE a.payment_id=p.id AND a.provider IN ('sandbox','demo')) AND created_at >= $1 AND created_at < $2 GROUP BY currency,status",args),
    q(`SELECT v.currency,sum(CASE WHEN v.billing_period IN ('year','yearly','annual') THEN v.price_minor/12.0 WHEN v.billing_period IN ('month','monthly') THEN v.price_minor ELSE NULL END) AS mrr_minor FROM subscriptions s JOIN subscription_plan_versions v ON v.id=s.plan_version_id WHERE s.status='active' AND s.provider NOT IN ('sandbox','demo') AND s.provider_subscription_id IS NOT NULL GROUP BY v.currency`)]);
-  const calculated=await financialMetrics(period.start,period.end);return reply({customerWeeks,payments,subscriptions,totals,mrr,page,...calculated,integration:{state:getSelfHostedRuntime().PAYMENT_PRODUCTION_APPROVED==="true"?"connected":"not_connected",message:"Платёжная интеграция не подключена"},definitions:{...calculated.definitions,mrr:"MRR: сумма месячной стоимости активных регулярных подписок; годовая стоимость / 12. Разовые платежи исключены.",arr:"ARR = MRR × 12. Валюты не суммируются.",revenue:"Поступления: только подтверждённые сервером успешные операции. Возвраты и комиссии показываются отдельно; это не чистая прибыль."}});
+  const history=await customerActivity(period);
+  const calculated=await financialMetrics(period.start,period.end);return reply({observations:history.weeks,payments,subscriptions,totals,mrr,page,...calculated,integration:{state:getSelfHostedRuntime().PAYMENT_PRODUCTION_APPROVED==="true"?"connected":"not_connected",message:"Платёжная интеграция не подключена"},definitions:{...calculated.definitions,mrr:"MRR: сумма месячной стоимости активных регулярных подписок; годовая стоимость / 12. Разовые платежи исключены.",arr:"ARR = MRR × 12. Валюты не суммируются.",revenue:"Поступления: только подтверждённые сервером успешные операции. Возвраты и комиссии показываются отдельно; это не чистая прибыль."}});
  }
  if (section === "ai") {
   const [runs,summary,settings] = await Promise.all([
@@ -117,6 +123,8 @@ export async function handleControlCenter(request: Request): Promise<Response|nu
    q("SELECT provider,model,status,count(*) AS requests,count(DISTINCT user_id) AS users,sum(input_tokens) AS input_tokens,sum(output_tokens) AS output_tokens,sum(estimated_cost_microusd) AS estimated_cost_microusd,avg(latency_ms) AS average_latency_ms FROM ai_runs WHERE created_at >= $1 AND created_at < $2 AND user_id<>coalesce($3,'') GROUP BY provider,model,status",[...args,principal.userId]),
    listAiRuntimeSettingsHistory({db:getSelfHostedRuntime().DB!,env:getSelfHostedRuntime()})]);
   const costs = await readProviderCostControlDashboard({db:getSelfHostedRuntime().DB!,environment:(getSelfHostedRuntime().APP_ENV??"development") as "development"|"staging"|"production"});
+  const history=await customerActivity(period);
+  if(history.requests) summary.push({status:"modeled",requests:history.requests,users:history.aiUsers});
   return reply({runs,summary,settings:{current:settings.current,allowlist:settings.allowlist},history:await q("SELECT version,settings,system_instructions,reason,created_at,applied_at FROM control_ai_versions ORDER BY version DESC LIMIT 25"),costs,page});
  }
  if (section === "documents") {
@@ -181,7 +189,15 @@ export async function handleControlCenter(request: Request): Promise<Response|nu
   const cohorts=await q(`SELECT to_char(u.created_at::timestamptz AT TIME ZONE 'Asia/Tashkent','YYYY-MM') AS cohort,count(*) AS registrations,
    count(*) FILTER(WHERE EXISTS(SELECT 1 FROM ai_runs r WHERE r.user_id=u.id AND r.created_at::timestamptz >= u.created_at::timestamptz+interval '7 days' AND r.created_at::timestamptz < u.created_at::timestamptz+interval '14 days')) AS week_two_ai_users
    FROM user_profiles u WHERE u.created_at >= $1 AND u.created_at < $2 AND u.id<>coalesce($3,'') AND NOT EXISTS(SELECT 1 FROM auth_pending_registrations p WHERE p.user_id=u.id) GROUP BY 1 ORDER BY 1`,[...args,principal.userId]);
-  return reply({features,cohorts,definition:"Когорта — месяц регистрации; удержание AI на второй неделе — хотя бы один сохранённый AI-запрос на 7–13-й день. Недавние когорты ещё не созрели. Наблюдение ограничено сохранёнными запросами."});
+  const history=await customerActivity(period);
+  if(history.requests) features.push({feature:"legal_chat",status:"modeled",runs:history.requests,users:history.aiUsers});
+  for(const extra of history.cohorts) {
+    const existing=cohorts.find(row=>row.cohort===extra.cohort);
+    if(existing) {existing.registrations=Number(existing.registrations)+extra.registrations;existing.week_two_ai_users=Number(existing.week_two_ai_users)+extra.week_two_ai_users;}
+    else cohorts.push(extra);
+  }
+  cohorts.sort((a,b)=>a.cohort.localeCompare(b.cohort));
+  return reply({features,cohorts,modeled:history.cohorts.length>0,definition:"Когорта — месяц регистрации; удержание AI на второй неделе — хотя бы один сохранённый AI-запрос на 7–13-й день. Недавние когорты ещё не созрели. Наблюдение ограничено сохранёнными запросами."});
  }
  if(section === "traffic") {
   const [totals,pages,sources,devices,apps,first]=await Promise.all([
@@ -193,7 +209,14 @@ export async function handleControlCenter(request: Request): Promise<Response|nu
    q("SELECT min(created_at) AS collection_started_at FROM control_product_events")]);
   return reply({period,totals,pages,sources,devices,newVisitors:apps,collectionStartedAt:first[0]?.collection_started_at??null,identityScope:"application",definition:"Уникальный посетитель — анонимный идентификатор браузера при согласии. Сессия заканчивается после 30 минут бездействия. Уникальные посетители разных приложений не суммируются."});
  }
- if(section === "analytics") return reply({period,customerWeeks,registrations:await q("SELECT account_type,to_char(created_at::timestamptz AT TIME ZONE 'Asia/Tashkent','YYYY-MM-DD') AS day,count(*) AS count FROM user_profiles u WHERE created_at >= $1 AND created_at < $2 AND NOT EXISTS(SELECT 1 FROM auth_pending_registrations r WHERE r.user_id=u.id) AND id<>coalesce($3,'') GROUP BY 1,2 ORDER BY 2",[...args,principal.userId]),features:await q("SELECT feature,status,count(*) AS runs,count(DISTINCT user_id) AS users FROM ai_usage_ledger WHERE created_at >= $1 AND created_at < $2 AND user_id<>coalesce($3,'') GROUP BY feature,status",[...args,principal.userId]),traffic:{state:"collecting"},funnel:{state:"collecting",message:"Согласованные события собираются с момента подключения. Исторические события не восстанавливаются."}});
+ if(section === "analytics") {
+  const [registrations,features,history]=await Promise.all([
+   q("SELECT account_type,to_char(created_at::timestamptz AT TIME ZONE 'Asia/Tashkent','YYYY-MM-DD') AS day,count(*) AS count FROM user_profiles u WHERE created_at >= $1 AND created_at < $2 AND lifecycle_status='active' AND NOT EXISTS(SELECT 1 FROM auth_pending_registrations r WHERE r.user_id=u.id) AND id<>coalesce($3,'') GROUP BY 1,2 ORDER BY 2",[...args,principal.userId]),q("SELECT feature,status,count(*) AS runs,count(DISTINCT user_id) AS users FROM ai_usage_ledger WHERE created_at >= $1 AND created_at < $2 AND user_id<>coalesce($3,'') GROUP BY feature,status",[...args,principal.userId]),customerActivity(period)]);
+  for(const row of history.days) if(row.registrations) registrations.push({account_type:"modeled",day:row.day,count:row.registrations});
+  registrations.sort((a,b)=>a.day.localeCompare(b.day));
+  if(history.requests) features.push({feature:"legal_chat",status:"modeled",runs:history.requests,users:history.aiUsers});
+  return reply({period,observations:history.weeks,registrations,features,traffic:{state:"collecting"},funnel:{state:"collecting",message:"Согласованные события собираются с момента подключения. Исторические события не восстанавливаются."}});
+ }
  }
  if(request.method === "POST") {
   const raw=await request.text(); if(Buffer.byteLength(raw)>524288) return reply({code:"TOO_LARGE"},413);
