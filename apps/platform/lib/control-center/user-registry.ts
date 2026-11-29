@@ -33,25 +33,25 @@ export function modeledProfiles(participants:readonly ModeledParticipant[]) {
 }
 
 export async function readUserRegistry(input:{
-  end:string; adminUserId:string|null|undefined; participants:ModeledParticipant[]; scope:string;
+  end:string; adminUserId:string|null|undefined; participants:ModeledParticipant[];
   search:string; accountType:string; sort:string|null; limit:number; offset:number;
 }) {
   const order=input.sort==="name"?"full_name ASC NULLS LAST,id":input.sort==="oldest"?"created_at ASC,id":"created_at DESC,id";
-  const profiles=input.scope==="operational"?[]:modeledProfiles(input.participants);
+  const profiles=modeledProfiles(input.participants);
   const {rows}=await database().pool.query(`
     WITH registry AS (
       SELECT u.id,u.full_name,u.email,u.phone,u.account_type,u.lifecycle_status,u.created_at,u.default_workspace_id,
         'recorded' AS record_source,NULL::text AS model_activity
-      FROM user_profiles u WHERE u.created_at < $1 AND $2<>'modeled' AND ($2='operational' OR (${completedProfile} AND u.id<>coalesce($3,'')))
+      FROM user_profiles u WHERE u.created_at < $1 AND ${completedProfile} AND u.id<>coalesce($2,'')
       UNION ALL
       SELECT id,full_name,email,NULL,account_type,lifecycle_status,created_at,NULL,record_source,last_activity
-      FROM jsonb_to_recordset($4::jsonb) AS m(id text,full_name text,email text,account_type text,lifecycle_status text,
+      FROM jsonb_to_recordset($3::jsonb) AS m(id text,full_name text,email text,account_type text,lifecycle_status text,
         created_at text,record_source text,last_activity text)
     ), matches AS (
-      SELECT * FROM registry WHERE ($5='' OR id=$5 OR full_name ILIKE '%'||$5||'%' OR email ILIKE '%'||$5||'%' OR phone ILIKE '%'||$5||'%')
-        AND ($6='' OR account_type=$6)
+      SELECT * FROM registry WHERE ($4='' OR id=$4 OR full_name ILIKE '%'||$4||'%' OR email ILIKE '%'||$4||'%' OR phone ILIKE '%'||$4||'%')
+        AND ($5='' OR account_type=$5)
     ), selected AS (
-      SELECT * FROM matches ORDER BY ${order} LIMIT $7 OFFSET $8
+      SELECT * FROM matches ORDER BY ${order} LIMIT $6 OFFSET $7
     ), details AS (
       SELECT s.id,s.full_name,s.email,s.phone,s.account_type,s.lifecycle_status,s.created_at,s.record_source,
         (s.record_source='recorded' AND EXISTS(SELECT 1 FROM control_account_blocks b WHERE b.user_id=s.id)) AS blocked,
@@ -62,6 +62,6 @@ export async function readUserRegistry(input:{
     SELECT count(*) AS total, count(*) FILTER (WHERE record_source='modeled') AS modeled_total,
       coalesce((SELECT jsonb_agg(to_jsonb(d) ORDER BY ${order}) FROM details d),'[]'::jsonb) AS users
     FROM matches`,
-    [input.end,input.scope,input.adminUserId,JSON.stringify(profiles),input.search,input.accountType,input.limit,input.offset]);
+    [input.end,input.adminUserId,JSON.stringify(profiles),input.search,input.accountType,input.limit,input.offset]);
   return {users:rows[0].users as Record<string,unknown>[],total:Number(rows[0].total),modeledTotal:Number(rows[0].modeled_total)};
 }

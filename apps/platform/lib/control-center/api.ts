@@ -69,12 +69,10 @@ export async function handleControlCenter(request: Request): Promise<Response|nu
     trend:dailyAudience(period.start,period.end,[trend,usage.days,history.days]),ai:{...ai[0],requests:Number(ai[0].requests)+history.requests},financial,traffic:{totals:traffic,state:"collecting",message:"Посещения собираются после согласия. Уникальные посетители разных приложений не суммируются."}});
  }
  if (section === "users" || section === "users/export") {
-  const requestedScope=url.searchParams.get("scope")??"audience";
-  const scope=status==="modeled" && requestedScope!=="operational"?"modeled":requestedScope;
-  const accountType=scope==="modeled" && status==="modeled"?"":status;
-  const participants=scope==="operational"?[]:(await customerActivity(period)).participants;
+  const accountType=status==="modeled"?"":status;
+  const {participants}=await customerActivity(period);
   const exporting=section==="users/export";
-  const {users:rows,total,modeledTotal}=await readUserRegistry({end:period.end,adminUserId:principal.userId,participants,scope,
+  const {users:rows,total,modeledTotal}=await readUserRegistry({end:period.end,adminUserId:principal.userId,participants,
     search,accountType,sort:url.searchParams.get("sort"),limit:exporting?10000:25,offset:exporting?0:offset});
   if(!exporting) return reply({users:rows,total,modeledTotal,page});
   await controlAudit(principal.email,"users_exported","users",undefined,{count:rows.length});

@@ -18,7 +18,13 @@ export function value(v:unknown,translateState=true):string{
 }
 export function table(rows:Record<string,unknown>[],columns:string[],link?:{key:string;path:string;suffix?:string}):string{
  if(!rows.length)return ui('<div class="empty"><h3>Записей пока нет</h3><p>В выбранной выборке нет сохранённых данных.</p></div>');
- return ui`<div class="scroll" tabindex="0" role="region" aria-label="Таблица данных"><table><thead><tr>${columns.map(k=>`<th scope="col">${escape(labels[k]??k)}</th>`).join("")}</tr></thead><tbody>${rows.map(r=>`<tr>${columns.map(k=>`<td class="${typeof r[k]==="number"?"numeric":""}">${link&&link.key===k?`<a href="${link.path}${encodeURIComponent(String(r.id??r.articleId))}${escape(link.suffix??"")}">${value(r[k],false)}</a>`:cell(r[k],k)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+ function contents(row:Record<string,unknown>,key:string){
+  if(!link || link.key!==key)return cell(row[key],key);
+  const href=link.path+encodeURIComponent(String(row.id??row.articleId))+(link.suffix??"");
+  const source=key==="full_name" && row.record_source==="modeled" ? `<br><small>${recordSource(row.record_source)}</small>` : "";
+  return `<a href="${escape(href)}">${value(row[key],false)}</a>${source}`;
+ }
+ return ui`<div class="scroll" tabindex="0" role="region" aria-label="Таблица данных"><table><thead><tr>${columns.map(k=>`<th scope="col">${escape(labels[k]??k)}</th>`).join("")}</tr></thead><tbody>${rows.map(r=>`<tr>${columns.map(k=>`<td class="${typeof r[k]==="number"?"numeric":""}">${contents(r,k)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
 }
 export { css } from "./control-styles";
 export { themeScript } from "./control-script";

@@ -84,7 +84,8 @@ test('existing cards and the daily chart use the selected range without weekly p
   assert.equal(await p.locator('a[href^="/api/users/export"]').getAttribute('href'),'/api/users/export'+range);
   const row=p.getByRole('row').filter({has:p.getByRole('link',{name:'Test Participant'})});
   for(const field of ['Individual','Platform records','No']) assert.equal(await row.getByRole('cell',{name:field,exact:true}).count(),1);
-  assert.equal(await p.locator('[name=scope] option[value=modeled]').count(),1);
+  assert.equal(await row.getByText('JURO model',{exact:true}).count(),1);
+  assert.equal(await p.locator('[name=scope]').count(),0);
   assert.equal(await p.locator('[name=status] option[value=modeled]').count(),0);
   await row.getByRole('link',{name:'Test Participant'}).click();
   assert.equal(new URL(p.url()).searchParams.get('until'),'2026-11-22');
@@ -93,17 +94,20 @@ test('existing cards and the daily chart use the selected range without weekly p
  } finally {await c.close()}
 });
 
-test('the standard registry combines both sources and preserves filters for an unknown scope',async()=>{
+test('the registry opens the full audience and strips obsolete scopes without losing filters',async()=>{
  const c=await context();
  try {
   const p=await c.newPage();
-  await p.goto(origin+'/users?scope=unknown&until=2026-11-30&sort=name');
+  for(const scope of ['modeled','operational','audience']){
+   await p.goto(origin+'/users?scope='+scope+'&until=2026-11-30&sort=name');
+   assert.equal(p.url(),origin+'/users?until=2026-11-30&sort=name');
+  }
+  await p.goto(origin+'/users?status=modeled&until=2026-11-30&sort=name');
   assert.equal(p.url(),origin+'/users?until=2026-11-30&sort=name');
-  assert.deepEqual(await p.locator('[name=scope] option').evaluateAll(options=>options.map(option=>option.value)),['audience','modeled','operational']);
+  assert.equal(await p.locator('[name=scope]').count(),0);
   assert.equal(await p.getByRole('heading',{name:'Реестр',exact:true}).count(),1);
-  assert.equal(await p.getByRole('columnheader',{name:'Набор данных'}).count(),1);
   assert.equal(await p.getByRole('cell',{name:'Данные платформы',exact:true}).count(),2);
-  assert.ok((await p.locator('main').innerText()).includes('Найдено: 2 · Аккаунты — 1 · Смоделированные профили — 1'));
+  assert.equal(await p.getByText('Найдено: 2',{exact:true}).count(),1);
   assert.equal(await p.locator('a[href^="/api/users/export"]').getAttribute('href'),'/api/users/export?until=2026-11-30&sort=name');
  }finally{await c.close()}
 });
