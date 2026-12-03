@@ -12,8 +12,9 @@ class ExportInterrupted(Exception):
 
 
 class Shards:
-    def __init__(self, root, name, limit=64*1024*1024, reserve=10*1024**3):
+    def __init__(self, root, name, limit=64*1024*1024, reserve=10*1024**3, *, seekable=False):
         self.root, self.name, self.limit, self.reserve = root, name, limit, reserve
+        self.seekable = seekable
         self.stream = self.file = None
         self.rows = self.length = self.checked_bytes = 0
         self.receipts = []
@@ -33,7 +34,11 @@ class Shards:
             self.file = self.partial.open('w+b')
             # Export has only a fixed set of writers. Its 8-MiB window shares
             # repeated edition text without increasing acquisition-worker RAM.
-            self.stream = writer(self.file, window_log=23)
+            if self.seekable:
+                from scripts.corpus_search.source_blocks import SourceBlocks
+                self.stream = SourceBlocks(self.file)
+            else:
+                self.stream = writer(self.file, window_log=23)
             self.sha = hashlib.sha256()
             self.length = self.rows = 0
         self.stream.write(payload)

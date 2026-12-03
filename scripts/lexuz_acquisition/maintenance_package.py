@@ -135,7 +135,8 @@ def write_package(store, selected, waiting, destination, provenance=None):
         for folder in ('corpus', 'memberships', 'embedding-inputs', 'provenance'):
             (root / folder).mkdir(parents=True)
         names = ('inventory', 'prepared', 'chunks', 'taxonomy')
-        writers = {name: Shards(root / 'corpus', name) for name in names}
+        writers = {name: Shards(root / 'corpus', name, seekable=name in ('chunks', 'inventory', 'prepared'))
+                   for name in names}
         member_hash = hashlib.sha256()
         member_bytes = members = 0
         with closing(duckdb.connect(str(Path(temporary) / 'projection.duckdb'))) as db:
@@ -227,6 +228,7 @@ def write_package(store, selected, waiting, destination, provenance=None):
         pin = receipt(root, root/'package-manifest.json')['sha256']
         sys.path.insert(0, str(ROOT/'corpus_search'))
         from package import PreparedPackage
+        from source_projection import publish as publish_sources
         package = PreparedPackage(root, pin)
         # The serving decoder independently verifies the stored projections.
         for read in (package.membership_rows, package.input_rows, package.mapping_rows):
@@ -235,6 +237,7 @@ def write_package(store, selected, waiting, destination, provenance=None):
                 pass
             if not stream.verified:
                 raise ValueError('maintenance_projection_unverified')
+        publish_sources(package, root/'source-records')
         root.rename(destination)
         return pin
 

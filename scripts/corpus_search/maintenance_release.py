@@ -10,13 +10,14 @@ import sys
 sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
 
 from package import PreparedPackage, file_hash
+from package_sources import verify_decoded
 from pgvector_copy import encode_copy
 from pgvector_generation import GUARD_BODY, GUARD_NAME, identifier, inspect_generation
 from publish_membership import publish_memberships
 from publish_sparse_index import publish_sparse_index
 from source_browser import SourceBrowser, build_catalog
 from source_references import capture
-from source_projection import publish as publish_source_projection
+from source_projection import SourceProjection, publish as publish_source_projection
 from sparse_profiles import SparseProfiles, publish_sparse_profiles
 from sparse_tokenization import ProductionTokenizer, tokenize_profiles
 from vector_identity import VectorIdentityIndex, publish_vector_identities
@@ -112,7 +113,19 @@ def build_release(root, package, vectors, templates, connection, reader_role):
             str(PLATFORM/'scripts/lexuz-sparse-profile.mts')])))
         tokenized = tokenize_profiles(profiles, tokenizer.tokenize, root/'tokenization', analyzer_pin)
         sparse_pin = publish_sparse_index(root/'tokenization', tokenized, root/'sparse')
-        source_pin = publish_source_projection(package, root/'source-projection')
+        source_path = package.root/'source-records'
+        if (source_path/'manifest.json').is_file():
+            source_pin = file_hash(source_path/'manifest.json')
+            with closing(SourceProjection(source_path, source_pin, package)) as projected:
+                for (kind, part), reader in projected.parts.items():
+                    receipt = package.handoff['shards'][kind][part]
+                    if reader.manifest['files']['records.zst']['sha256'] != receipt['sha256']:
+                        # Older packages pin a different compression of the same bytes.
+                        with reader.paths[1].open('rb') as source:
+                            verify_decoded(source, receipt)
+        else:
+            source_path = root/'source-projection'
+            source_pin = publish_source_projection(package, source_path)
         build_catalog(package, root/'catalog.sqlite')
         catalog_pin = file_hash(root/'catalog.sqlite')
         with SourceBrowser(root/'catalog.sqlite', catalog_pin, package.sha256).open() as catalog:
@@ -142,7 +155,7 @@ def build_release(root, package, vectors, templates, connection, reader_role):
         source = root/'source-worker.json'
         source_worker_pin = write_json(source, {'format': 'prepared-source-worker-v1', 'artifacts': artifacts,
             'paths': {key: paths[key] for key in ('package', 'works')}, 'workers': 2, 'maxPending': 8,
-            'sourceProjection': {'path': str(root/'source-projection'), 'sha256': source_pin},
+            'sourceProjection': {'path': str(source_path), 'sha256': source_pin},
             'browserCatalog': {'path': str(root/'catalog.sqlite'), 'sha256': catalog_pin}})
         replacements = set()
         for part in range(len(package.handoff['shards']['inventory'])):

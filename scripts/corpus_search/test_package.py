@@ -58,6 +58,20 @@ class PackageTests(unittest.TestCase):
         iterator=iter(stream);next(iterator);iterator.close()
         self.assertFalse(stream.verified)
 
+    def test_archived_shard_reads_seekable_frames_only_after_full_authentication(self):
+        package = self.fixture()
+        original = self.root/'corpus/prepared.jsonl.zst'
+        lines = zstandard.ZstdDecompressor().decompress(original.read_bytes()).splitlines(keepends=True)
+        original.unlink()
+        replacement = self.root/'source-records/prepared-000000/records.zst'
+        replacement.parent.mkdir(parents=True)
+        frame = zstandard.ZstdCompressor().compress
+        replacement.write_bytes(b''.join(map(frame, lines)))
+        self.assertEqual(list(package.records('prepared', 0)), list(enumerate(map(json.loads, lines))))
+        replacement.write_bytes(frame(lines[0]) + frame(b'{}\n'))
+        with self.assertRaisesRegex(ValueError, 'reconstruction_mismatch'):
+            next(iter(package.records('prepared', 0)))
+
     def test_stream_releases_previous_document_before_decoding_the_next(self):
         package=self.fixture();original=json.loads;previous=[]
         class Document(dict):pass

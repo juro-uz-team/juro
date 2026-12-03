@@ -11,6 +11,7 @@ import pathlib
 from contextlib import contextmanager
 from types import SimpleNamespace
 from cancellation import check_cancelled, cancel_connection
+from package_sources import open_records
 
 
 @contextmanager
@@ -129,9 +130,8 @@ class PreparedPackage:
             raise ValueError('package_source_format_invalid')
         def iterate():
             import zstandard
-            path=self.checked('corpus/'+receipt['path'],receipt)
             digest=hashlib.sha256();count=0;size=0
-            with path.open('rb') as source,zstandard.ZstdDecompressor().stream_reader(source) as decompressed,io.BufferedReader(decompressed) as lines:
+            with open_records(self,kind,part,receipt) as source,zstandard.ZstdDecompressor().stream_reader(source) as decompressed,io.BufferedReader(decompressed) as lines:
                 while line:=lines.readline(max_record_bytes+1):
                     if len(line)>max_record_bytes or not line.endswith(b'\n'):
                         raise ValueError('package_source_record_bound')

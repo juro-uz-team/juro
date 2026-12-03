@@ -146,6 +146,11 @@ class MaintenanceTests(unittest.TestCase):
             candidate = dict(cumulative_works(root, journal, unresolved))
             partial_pin = write_package(None, candidate, unresolved, root / 'partial', {'build_id': 'partial'})
             partial_package = PreparedPackage(root / 'partial', partial_pin)
+            for kind in ('inventory', 'prepared', 'chunks'):
+                for number, source in enumerate(partial_package.handoff['shards'][kind]):
+                    original = partial_package.root/'corpus'/source['path']
+                    projected = partial_package.root/'source-records'/f'{kind}-{number:06d}'/'records.zst'
+                    self.assertTrue(original.samefile(projected))
             self.assertEqual(partial_package.handoff['unresolved_works'], [work])
             documents = [record for _, record in partial_package.records('prepared', 0) if record['work'] == work]
             self.assertEqual(documents[0]['units'][1]['text'], unit['text'])

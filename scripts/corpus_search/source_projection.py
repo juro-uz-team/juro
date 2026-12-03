@@ -10,7 +10,6 @@ import json
 import os
 import pathlib
 import shutil
-import struct
 import tempfile
 from array import array
 
@@ -19,14 +18,11 @@ from cancellation import check_cancelled
 from membership import sync_directory
 from package import VerifiedStream, file_hash
 from prepared import canonical
+from source_blocks import BLOCK_BYTES, BLOCK_ROWS, INDEX, MAX_RECORD_BYTES, SourceBlocks
 from works import signature
 
 KINDS=('chunks','inventory','prepared')
-BLOCK_ROWS=1024
-BLOCK_BYTES=8*1024*1024
-MAX_RECORD_BYTES=128*1024*1024
 INDEX_CAPACITY=512*1024*1024
-INDEX=struct.Struct('<QQIII32s')
 FORMAT='prepared-source-blocks-v1'
 
 
@@ -63,30 +59,22 @@ def publish_part(package,root,kind,part,*,existing_pin=None,reserve_bytes=8*1024
         with SourcePart(target,existing_pin,package,kind,part) as existing:
             return existing.pin
     staging=pathlib.Path(tempfile.mkdtemp(prefix=part_name(kind,part)+'.partial-',dir=root))
-    count=0;offset=0;block=[];block_bytes=0;first=0
-    compressor=zstandard.ZstdCompressor(level=3)
+    count=0
+    def reserve(size):
+        if shutil.disk_usage(root).free<size+reserve_bytes:
+            raise ValueError('source_projection_disk_reserve')
     with (staging/'records.zst').open('xb') as data,(staging/'rows.idx').open('xb') as index:
-        def flush():
-            nonlocal offset,block,block_bytes,first
-            if not block:return
-            raw=b''.join(block);encoded=compressor.compress(raw)
-            if shutil.disk_usage(root).free<len(encoded)+reserve_bytes:
-                raise ValueError('source_projection_disk_reserve')
-            data.write(encoded)
-            index.write(INDEX.pack(first,offset,len(encoded),len(raw),len(block),hashlib.sha256(encoded).digest()))
-            offset+=len(encoded);first+=len(block);block=[];block_bytes=0
+        blocks=SourceBlocks(data,index,reserve)
         stream=package.records(kind,part)
         for ordinal,row in stream:
             check_cancelled()
             if ordinal!=count:raise ValueError('source_projection_row_order')
             raw=canonical(row)+b'\n'
-            if len(raw)>MAX_RECORD_BYTES:raise ValueError('source_projection_record_bound')
-            if block and (len(block)>=BLOCK_ROWS or block_bytes+len(raw)>BLOCK_BYTES):flush()
-            block.append(raw);block_bytes+=len(raw);count+=1
+            blocks.write(raw);count+=1
             del row,raw
         if not stream.verified or count!=receipt['count']:
             raise ValueError('source_projection_source_unverified')
-        flush()
+        blocks.close()
         for output in (data,index):output.flush();os.fsync(output.fileno())
     check_cancelled()
     manifest={'format':FORMAT,'package_sha256':package.sha256,'kind':kind,'part':part,
@@ -94,6 +82,13 @@ def publish_part(package,root,kind,part,*,existing_pin=None,reserve_bytes=8*1024
               'block_rows':BLOCK_ROWS,'block_bytes':BLOCK_BYTES,'max_record_bytes':MAX_RECORD_BYTES,
               'files':{name:{'bytes':(staging/name).stat().st_size,'sha256':file_hash(staging/name)}
                        for name in ('records.zst','rows.idx')}}
+    if (manifest['files']['records.zst']['sha256']==receipt['sha256']
+            and root.resolve()==package.root/'source-records'):
+        # Link only inside the unpublished package. Adding links to an already
+        # served file would change its ctime and invalidate a running reader.
+        original=package.checked('corpus/'+receipt['path'],receipt)
+        os.link(original,staging/'shared.zst')
+        os.replace(staging/'shared.zst',staging/'records.zst')
     raw=canonical(manifest);write_file(staging/'manifest.json',raw)
     sync_directory(staging);os.rename(staging,target);sync_directory(root)
     return digest(raw)
