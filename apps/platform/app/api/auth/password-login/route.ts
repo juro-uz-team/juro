@@ -44,7 +44,7 @@ import {
   validateAuthTurnstile,
 } from "../../../../lib/auth/turnstile";
 import { assertSafeWrite, withApiErrors } from "../../../../lib/document-builder/auth/api";
-import { requireD1, runtimeEnv } from "../../../../lib/document-builder/storage/runtime";
+import { requireDatabase, runtimeEnv } from "../../../../lib/document-builder/storage/runtime";
 import { ensureDefaultWorkspace } from "../../../../lib/platform/workspace";
 import { lawyerLandingDestination } from "../../../../lib/platform/lawyer-entry-routing";
 import { isAccountType, isPersonalAccountType } from "../../../../lib/platform/routing";
@@ -94,7 +94,7 @@ export const POST = withApiErrors(async function POST(request: Request) {
       }),
     }, 503);
   }
-  const db = requireD1();
+  const db = requireDatabase();
   const requestIp = request.headers.get("x-juro-client-ip")?.trim() || null;
   const limit = await passwordLoginRateLimit(db, { email, requestIp });
   if (!limit.allowed) {

@@ -1,5 +1,5 @@
 import { authLocaleFromRequest } from "../../../../lib/auth/request-locale";
-import { requireD1 } from "../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../lib/document-builder/storage/runtime";
 import { knowledgeBaseQuerySchema, listKnowledgeBaseArticles } from "../../../../lib/platform/knowledge-base";
 
 export async function GET(request: Request) {
@@ -20,7 +20,7 @@ export async function GET(request: Request) {
       }[locale],
     }, { status: 400 });
   }
-  const articles = await listKnowledgeBaseArticles({ db: requireD1(), ...parsed.data });
+  const articles = await listKnowledgeBaseArticles({ db: requireDatabase(), ...parsed.data });
   return Response.json({ articles }, {
     headers: { "cache-control": "public, max-age=60, s-maxage=300, stale-while-revalidate=600" },
   });

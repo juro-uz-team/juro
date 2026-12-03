@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import { parseJson } from "../document-builder/storage/db";
 import { getPrivateObject } from "../document-builder/storage/files";
 import { filterVerifiedLexSources } from "../legal/source-trust";
@@ -53,7 +54,7 @@ export type ComparisonAccessRow = {
 };
 
 export async function comparisonForUser(
-  db: D1Database,
+  db: SqlDatabase,
   comparisonId: string,
   workspaceId: string,
   userId: string,
@@ -87,7 +88,7 @@ export async function loadExtractedDocument(
 }
 
 export async function comparisonChanges(
-  db: D1Database,
+  db: SqlDatabase,
   comparisonId: string,
 ): Promise<ComparisonChange[]> {
   const rows = await db.prepare(
@@ -136,7 +137,7 @@ export async function comparisonChanges(
 }
 
 export async function verifiedComparisonSources(
-  db: D1Database,
+  db: SqlDatabase,
   changes: ComparisonChange[],
   summary?: ComparisonSummary | null,
 ): Promise<VerifiedLegalSource[]> {

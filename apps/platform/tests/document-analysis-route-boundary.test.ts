@@ -38,8 +38,8 @@ test("secure upload routes enforce streaming, checksum, tenant, quarantine, and 
   assert.match(finalize, /FILE_SCAN_QUEUED/);
   assert.match(finalize, /INSERT OR IGNORE INTO job_outbox/);
   assert.match(pipeline, /quarantine-v2/);
-  assert.match(upload, /requireQuarantineR2\(\)/);
-  assert.match(finalize, /requireQuarantineR2\(\)/);
+  assert.match(upload, /requireQuarantineStore\(\)/);
+  assert.match(finalize, /requireQuarantineStore\(\)/);
   assert.match(finalize, /MALWARE_SCAN_QUEUE/);
   assert.match(finalize, /malware\.scan/);
   assert.doesNotMatch(`${upload}\n${finalize}`, /quarantine-bypass|analysis-direct|upload_direct_analysis_queued/);

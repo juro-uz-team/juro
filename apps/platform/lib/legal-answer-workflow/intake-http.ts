@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import { assertSafeWrite, ApiAuthError } from "../auth/safe-write";
 import { issueQuestionIntake, openQuestionIntake, finalizeQuestionIntake, QuestionIntakeError,
   questionIntakeCreateSchema, questionIntakeConsumeSchema } from "../ai/question-intake";
@@ -6,7 +7,7 @@ import { readAnswerPayload } from "./signed-http";
 import { withinSignal } from "./lifetime";
 
 type Operation = "create" | "consume" | "finalize";
-type Actor = { db: D1Database; userId: string; workspaceId: string };
+type Actor = { db: SqlDatabase; userId: string; workspaceId: string };
 const headers = { "cache-control": "private, no-store", "x-content-type-options": "nosniff", "referrer-policy": "no-referrer" };
 
 export async function handleQuestionIntakeHttp(request: Request, operation: Operation, configuration: {

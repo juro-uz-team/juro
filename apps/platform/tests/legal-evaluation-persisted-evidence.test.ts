@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../lib/storage/database";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
@@ -159,7 +160,7 @@ function seed() {
   return value;
 }
 
-async function reviewedEnvelope(d1: D1Database, sqlite: ReturnType<typeof seed>["sqlite"]): Promise<LegalEvaluationResultsEnvelope> {
+async function reviewedEnvelope(d1: SqlDatabase, sqlite: ReturnType<typeof seed>["sqlite"]): Promise<LegalEvaluationResultsEnvelope> {
   await executeAiQualityReview({
     db: d1,
     staff: staff(),

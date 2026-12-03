@@ -1,10 +1,11 @@
+import type { SqlDatabase, SqlStatement } from "../storage/database";
 import type {LegalSourceContext} from "../legal/source-context";
 
 /** Fences the exact read identity against revocation, deletion, replacement and
  * case movement in the same transaction as messages, citations and usage. */
 export function privateDocumentCitationGuards(input:{
-  db:D1Database;workspaceId:string;userId:string;conversationId:string;sources:readonly LegalSourceContext[];
-}):D1PreparedStatement[] {
+  db:SqlDatabase;workspaceId:string;userId:string;conversationId:string;sources:readonly LegalSourceContext[];
+}):SqlStatement[] {
   return input.sources.filter(source=>source.sourceType==="internal").map(source=>{
     const receipt=source.privateDocumentReceipt;
     if(!receipt||receipt.workspaceId!==input.workspaceId)throw new Error("PRIVATE_DOCUMENT_RECEIPT_INVALID");

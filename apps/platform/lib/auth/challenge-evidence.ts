@@ -154,7 +154,7 @@ async function prepareCodeEvidence(
   // In keyed modes the compatibility column remains NOT NULL for rolling
   // migrations, but it must not retain an offline-testable digest of a
   // six-digit code. Hashing the server-keyed digest preserves the column
-  // contract without exposing a verifier that can be brute-forced from D1.
+  // contract without exposing a verifier that can be brute-forced from PostgreSQL.
   const legacyHash = keyed.lookupHash
     ? await sha256(`keyed-only:${keyed.lookupHash}`)
     : await sha256(input.legacyNormalizedValue);

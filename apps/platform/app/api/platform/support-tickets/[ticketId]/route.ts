@@ -2,7 +2,7 @@ import { parseJsonRequest } from "../../../../../lib/auth/input";
 import { authLocaleFromRequest, type RequestAuthLocale } from "../../../../../lib/auth/request-locale";
 import { assertSafeWrite, requireApiUser, withApiErrors } from "../../../../../lib/document-builder/auth/api";
 import { isoNow } from "../../../../../lib/document-builder/storage/db";
-import { requireD1 } from "../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../../lib/document-builder/storage/runtime";
 import { supportTicketReplySchema } from "../../../../../lib/platform/support";
 import { workspaceForUser } from "../../../../../lib/platform/workspace";
 
@@ -24,7 +24,7 @@ export const GET = withApiErrors(async function GET(_request: Request, { params 
   const { ticketId } = await params;
   const user = await requireApiUser();
   const workspace = await workspaceForUser(user);
-  const db = requireD1();
+  const db = requireDatabase();
   const ticket = await db.prepare(
     "SELECT id,category,severity,status,subject,created_at AS createdAt,updated_at AS updatedAt,closed_at AS closedAt FROM support_tickets WHERE id=? AND workspace_id=? AND requester_user_id=?",
   ).bind(ticketId, workspace.id, user.id).first();
@@ -41,7 +41,7 @@ export const POST = withApiErrors(async function POST(request: Request, { params
   const workspace = await workspaceForUser(user);
   const parsed = await parseJsonRequest(request, supportTicketReplySchema, 8_512);
   if (!parsed.ok) return response({ code: "INVALID_INPUT", error: message(locale, "Проверьте сообщение.", "Xabarni tekshiring.", "Check your message.") }, parsed.error === "payload_too_large" ? 413 : 400);
-  const db = requireD1();
+  const db = requireDatabase();
   const ticket = await db.prepare(
     "SELECT id,status FROM support_tickets WHERE id=? AND workspace_id=? AND requester_user_id=? LIMIT 1",
   ).bind(ticketId, workspace.id, user.id).first<{ id: string; status: string }>();

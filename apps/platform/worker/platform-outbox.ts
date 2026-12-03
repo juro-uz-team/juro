@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../lib/storage/database";
 import { z } from "zod";
 import {
   ATTACHED_PLATFORM_QUEUE_BINDINGS,
@@ -11,7 +12,7 @@ import {
 } from "./platform-jobs";
 
 export type PlatformOutboxEnv = {
-  DB: D1Database;
+  DB: SqlDatabase;
   APP_ENV?: string;
   ASYNC_RUNTIME_ENABLED?: string;
   JOB_SCHEMA_VERSION?: string;

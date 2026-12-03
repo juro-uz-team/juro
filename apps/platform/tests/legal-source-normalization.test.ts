@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../lib/storage/database";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { PDFDocument, StandardFonts } from "pdf-lib";
@@ -33,7 +34,7 @@ class FakeR2Bucket {
     return object ? { key, size: object.bytes.byteLength } : null;
   }
 
-  async get(key: string): Promise<R2ObjectBody | null> {
+  async get(key: string): Promise<StoredObjectBody | null> {
     const object = this.objects.get(key);
     if (!object) return null;
     const bytes = object.bytes.slice();
@@ -63,13 +64,13 @@ class FakeR2Bucket {
       json: async <T>() => JSON.parse(new TextDecoder().decode(bytes)) as T,
       blob: async () => new Blob([bytes]),
       writeHttpMetadata() {},
-    } as R2ObjectBody;
+    } as StoredObjectBody;
   }
 
   async put(
     key: string,
     value: unknown,
-    options?: R2PutOptions,
+    options?: ObjectWriteOptions,
   ): Promise<{ key: string }> {
     this.putCalls += 1;
     let bytes: Uint8Array;
@@ -91,13 +92,13 @@ class FakeR2Bucket {
 }
 
 function envFixture(
-  d1: D1Database,
+  d1: SqlDatabase,
   bucket: FakeR2Bucket,
   advice = "false",
 ): LegalSourceAcquisitionEnv {
   return {
     DB: d1,
-    BUCKET: bucket as unknown as R2Bucket,
+    BUCKET: bucket as unknown as ObjectStore,
     APP_ENV: "development",
     LEGAL_ADVICE_INGESTION_ENABLED: advice,
   };

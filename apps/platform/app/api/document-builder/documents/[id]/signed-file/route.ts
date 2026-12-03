@@ -5,7 +5,7 @@ import { requireOwner } from "../../../../../../lib/document-builder/permissions
 import { addActivity, isoNow } from "../../../../../../lib/document-builder/storage/db";
 import { MAX_FILE_SIZE, sanitizeFileName, validateUpload, validateUploadBytes } from "../../../../../../lib/document-builder/storage/files";
 import { QuarantinedUploadError, quarantineScanAndStorePrivateObject } from "../../../../../../lib/document-builder/storage/quarantined-upload";
-import { requireD1, requireR2 } from "../../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase, requireObjectStore } from "../../../../../../lib/document-builder/storage/runtime";
 import { MULTIPART_OVERHEAD_BYTES, requiredContentLength } from "../../../../../../lib/request-body";
 
 export const dynamic = "force-dynamic";
@@ -35,8 +35,8 @@ export async function POST(request: Request, context: Context): Promise<Response
     const bytes = new Uint8Array(await file.arrayBuffer());
     const inspection = await validateUploadBytes(file, bytes);
     if (inspection) return badRequest(inspection.message, inspection.code);
-    const db = requireD1();
-    const bucket = requireR2();
+    const db = requireDatabase();
+    const bucket = requireObjectStore();
     await createDocumentVersion({
       db,
       bucket,

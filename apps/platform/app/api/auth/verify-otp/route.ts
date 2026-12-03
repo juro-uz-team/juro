@@ -46,7 +46,7 @@ import {
   assertSafeWrite,
   withApiErrors,
 } from "../../../../lib/document-builder/auth/api";
-import { requireD1 } from "../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../lib/document-builder/storage/runtime";
 import {
   prepareRegistrationAcceptanceWrite,
 } from "../../../../lib/legal/acceptance";
@@ -169,7 +169,7 @@ export const POST = withApiErrors(async function POST(request: Request) {
     en: "You need to accept the required legal documents.",
   }) }, 400);
 
-  const db = requireD1();
+  const db = requireDatabase();
   const identityContext = runtimeIdentityProtection();
   const now = new Date().toISOString();
   const verification = await consumeOtpChallenge(db, {

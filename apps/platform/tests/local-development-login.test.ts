@@ -32,7 +32,7 @@ test("local login isolates personas, preserves repeat logins, and rejects non-lo
             : args.path.endsWith("/session-management") ? "export const createLocalDevelopmentSession=async(db,{userId})=>({token:userId});"
             : args.path.endsWith("/session") ? "export const sessionCookie=t=>'session='+t; export const clearLogoutPendingCookie=()=> 'logout=; Max-Age=0';"
             : args.path.endsWith("/db") ? "export const getOrCreateUserProfile=input=>state.profile(input);"
-            : "export const requireD1=()=>state.db; export const runtimeEnv=()=>({});";
+            : "export const requireDatabase=()=>state.db; export const runtimeEnv=()=>({});";
           return { contents: `const state=globalThis[${JSON.stringify(key)}];` + contents, loader: "js" };
         });
       } }],

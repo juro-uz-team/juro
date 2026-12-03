@@ -8,7 +8,7 @@ import {
 } from "./session-persistence";
 
 /**
- * Browser-side logout must succeed even when D1 cannot confirm revocation.
+ * Browser-side logout must succeed even when PostgreSQL cannot confirm revocation.
  * Keep the cookie expiry response independent from every database operation.
  */
 export function logoutResponseHeaders(requestUrl: string | URL): Headers {

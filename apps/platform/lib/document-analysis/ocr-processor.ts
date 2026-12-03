@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import { accountingPages } from "../billing/usage";
 import type { DocumentConverter, DocumentConversion } from "../runtime/document-converter";
 import {
@@ -56,8 +57,8 @@ type StoredExtraction = {
 };
 
 export type OcrProcessorEnv = {
-  DB: D1Database;
-  BUCKET: R2Bucket;
+  DB: SqlDatabase;
+  BUCKET: ObjectStore;
   OCR?: DocumentConverter;
 };
 
@@ -87,7 +88,7 @@ export class OcrProcessingError extends Error {
 }
 
 export async function scheduleOcrProcessing(
-  db: D1Database,
+  db: SqlDatabase,
   input: {
     analysisId: string;
     fileId: string;
@@ -593,7 +594,7 @@ function ownedArrayBuffer(bytes: Uint8Array): ArrayBuffer {
 }
 
 async function loadOcrAnalysis(
-  db: D1Database,
+  db: SqlDatabase,
   analysisId: string,
   workspaceId: string,
 ): Promise<OcrAnalysisRow | null> {
@@ -611,7 +612,7 @@ async function loadOcrAnalysis(
 }
 
 async function recordOcrFailure(
-  db: D1Database,
+  db: SqlDatabase,
   row: OcrAnalysisRow,
   error: OcrProcessingError,
 ): Promise<void> {

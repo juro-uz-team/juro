@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../lib/storage/database";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
@@ -35,7 +36,7 @@ function testKeyring() {
 }
 
 async function seedTenant(
-  db: D1Database,
+  db: SqlDatabase,
   userId: string,
   workspaceIds: string[],
 ): Promise<void> {
@@ -302,7 +303,7 @@ test("memory retention is inert before additive migration 0062 exists", async ()
         },
       };
     },
-  } as unknown as D1Database;
+  } as unknown as SqlDatabase;
   assert.deepEqual(await purgeDueDeletedUserMemories({
     db,
     now: "2026-08-10T00:00:00.000Z",

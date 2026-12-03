@@ -1,5 +1,6 @@
+import type { SqlDatabase } from "../../storage/database";
 export async function acceptDocumentInvitation(
-  db: D1Database,
+  db: SqlDatabase,
   input: {
     invitationId: string;
     documentId: string;
@@ -138,7 +139,7 @@ export async function acceptDocumentInvitation(
 }
 
 export async function declineDocumentInvitation(
-  db: D1Database,
+  db: SqlDatabase,
   input: {
     invitationId: string;
     documentId: string;

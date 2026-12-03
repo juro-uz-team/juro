@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { requireApiUser, withApiErrors } from "../../../../../lib/document-builder/auth/api";
-import { requireD1 } from "../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../../lib/document-builder/storage/runtime";
 import { projectPublicLawyerDirectory } from "../../../../../lib/platform/lawyer-directory-reviews";
 
 type Context = { params: Promise<{ lawyerId: string }> };
@@ -9,7 +9,7 @@ export const GET = withApiErrors(async function GET(_request: Request, context: 
   await requireApiUser();
   const parsedId = z.string().uuid().safeParse((await context.params).lawyerId);
   if (!parsedId.success) return Response.json({ code: "NOT_FOUND" }, { status: 404 });
-  const db = requireD1();
+  const db = requireDatabase();
   const lawyer = await db.prepare(
     `SELECT id,display_name AS displayName,specialties_json AS specialtiesJson,languages_json AS languagesJson,
       experience_years AS experienceYears,price_description AS priceDescription,

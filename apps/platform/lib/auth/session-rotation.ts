@@ -1,3 +1,4 @@
+import type { SqlDatabase, SqlResult, SqlStatement } from "../storage/database";
 import { randomToken, sha256 } from "./crypto";
 import {
   batchWithSecurityEvent,
@@ -39,8 +40,8 @@ export type PreparedSessionTokenRotation = {
   assuranceLevel: "primary" | "mfa";
   expiresAt: string;
   rotatedAt: string;
-  historyStatement: D1PreparedStatement;
-  rotationStatement: D1PreparedStatement;
+  historyStatement: SqlStatement;
+  rotationStatement: SqlStatement;
   eventGuard: {
     selectSql: string;
     bindings: Array<string>;
@@ -66,7 +67,7 @@ type ReplayedToken = {
 };
 
 export async function prepareSessionTokenRotation(
-  db: D1Database,
+  db: SqlDatabase,
   input: {
     userId: string;
     sessionId: string;
@@ -173,7 +174,7 @@ export async function prepareSessionTokenRotation(
 }
 
 export async function rotatePeriodicSessionToken(
-  db: D1Database,
+  db: SqlDatabase,
   input: {
     userId: string;
     sessionId: string;
@@ -275,7 +276,7 @@ function isReplayClaimConflict(error: unknown): boolean {
 }
 
 export async function revokeReplayedSessionToken(
-  db: D1Database,
+  db: SqlDatabase,
   tokenHash: string,
   options: { now?: Date } = {},
 ): Promise<boolean> {
@@ -313,7 +314,7 @@ export async function revokeReplayedSessionToken(
   }
 
   const replayId = crypto.randomUUID();
-  let results: D1Result[];
+  let results: SqlResult[];
   try {
     results = await batchWithSecurityEvent(
       db,

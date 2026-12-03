@@ -1,10 +1,11 @@
+import type { SqlDatabase } from "../storage/database";
 import { executeSignedInAnswer } from "./signed-request";
 import { prepareSignedAnswerRequest } from "./request-adapter";
 import { requestLifetime, withinSignal } from "./lifetime";
 import { createAnswerEventStream } from "./answer-stream";
 import { rejectAnswerRequest } from "./request-boundary";
 
-type Actor = { db: D1Database; workspaceId: string; userId: string };
+type Actor = { db: SqlDatabase; workspaceId: string; userId: string };
 type Dependencies = Parameters<typeof executeSignedInAnswer>[1];
 type PreparedRequest = Awaited<ReturnType<typeof prepareSignedAnswerRequest>>;
 type Configuration = {

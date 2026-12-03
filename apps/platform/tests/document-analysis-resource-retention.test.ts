@@ -1,3 +1,4 @@
+import type { SqlDatabase, SqlStatement } from "../lib/storage/database";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
@@ -300,8 +301,8 @@ function retentionFixture() {
   const DB = sqliteD1(sqlite);
   const env: DocumentAnalysisRetentionEnv = {
     DB,
-    BUCKET: primary as unknown as R2Bucket,
-    QUARANTINE_BUCKET: quarantine as unknown as R2Bucket,
+    BUCKET: primary as unknown as ObjectStore,
+    QUARANTINE_BUCKET: quarantine as unknown as ObjectStore,
   };
   return { sqlite, primary, quarantine, env };
 }
@@ -358,10 +359,10 @@ class TestStatement {
   private bindings() { return this.values as Array<null | number | bigint | string>; }
 }
 
-function sqliteD1(sqlite: DatabaseSync, afterFirst?: (sql: string) => void): D1Database {
+function sqliteD1(sqlite: DatabaseSync, afterFirst?: (sql: string) => void): SqlDatabase {
   return {
     prepare(sql: string) { return new TestStatement(sqlite, sql, [], afterFirst); },
-    async batch(statements: D1PreparedStatement[]) {
+    async batch(statements: SqlStatement[]) {
       sqlite.exec("BEGIN IMMEDIATE");
       try {
         const results = statements.map((statement) => (statement as unknown as TestStatement).run());
@@ -372,5 +373,5 @@ function sqliteD1(sqlite: DatabaseSync, afterFirst?: (sql: string) => void): D1D
         throw error;
       }
     },
-  } as unknown as D1Database;
+  } as unknown as SqlDatabase;
 }

@@ -1,7 +1,7 @@
 import { parseJsonRequest } from "../../../../../../lib/auth/input";
 import { assertSafeWrite, requireApiUser, withApiErrors } from "../../../../../../lib/document-builder/auth/api";
 import { isoNow } from "../../../../../../lib/document-builder/storage/db";
-import { requireD1 } from "../../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../../../lib/document-builder/storage/runtime";
 import { conflictCheckDecisionSchema, localizedHandoffError } from "../../../../../../lib/platform/lawyer-request";
 
 function response(body: unknown, status = 200) {
@@ -13,7 +13,7 @@ type Context = { params: Promise<{ requestId: string }> };
 export const GET = withApiErrors(async function GET(_request: Request, context: Context) {
   const user = await requireApiUser();
   const { requestId } = await context.params;
-  const db = requireD1();
+  const db = requireDatabase();
   const result = await db.prepare(
     `SELECT r.id,r.status,r.anonymized_summary AS anonymizedSummary,r.created_at AS createdAt,
       c.id AS conflictCheckId,c.status AS conflictStatus
@@ -35,7 +35,7 @@ export const POST = withApiErrors(async function POST(request: Request, context:
   const locale = parsed.ok ? parsed.data.locale : "ru";
   if (!parsed.ok) return response({ code: "INVALID_INPUT", error: localizedHandoffError(locale, "INVALID_INPUT") }, 400);
 
-  const db = requireD1();
+  const db = requireDatabase();
   const check = await db.prepare(
     `SELECT c.id,c.lawyer_request_id AS requestId,r.workspace_id AS workspaceId
      FROM conflict_checks c

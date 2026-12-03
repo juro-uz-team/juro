@@ -75,12 +75,12 @@ for (const format of ["pdf", "docx"] as const) {
         (error: unknown) => error instanceof AnalysisExportError && error.code === "ANALYSIS_EXPORT_NOT_READY",
       );
       await executeComparisonExportJob(
-        { DB: d1, BUCKET: bucket as unknown as R2Bucket, ASSETS: new FakeAssets() as unknown as Fetcher },
+        { DB: d1, BUCKET: bucket as unknown as ObjectStore, ASSETS: new FakeAssets() as unknown as Fetcher },
         requested.record.id,
         "workspace-a",
       );
       const record = await comparisonExportForDownload(d1, { exportId: requested.record.id, workspaceId: "workspace-a", userId: "user-a" });
-      const object = await verifyComparisonExportObject(bucket as unknown as R2Bucket, record);
+      const object = await verifyComparisonExportObject(bucket as unknown as ObjectStore, record);
       const bytes = new Uint8Array(await object.arrayBuffer());
       assert.ok(bytes.byteLength > 1_000);
       if (format === "pdf") {
@@ -98,12 +98,12 @@ for (const format of ["pdf", "docx"] as const) {
         (error: unknown) => error instanceof AnalysisExportError && error.code === "ANALYSIS_EXPORT_NOT_FOUND",
       );
       assert.deepEqual(await deleteComparisonExport(
-        { DB: d1, BUCKET: bucket as unknown as R2Bucket },
+        { DB: d1, BUCKET: bucket as unknown as ObjectStore },
         { exportId: record.id, workspaceId: "workspace-a", userId: "user-a" },
       ), { status: "deleted", exportId: record.id });
       assert.equal(bucket.objects.size, 2);
       assert.deepEqual(await deleteComparisonExport(
-        { DB: d1, BUCKET: bucket as unknown as R2Bucket },
+        { DB: d1, BUCKET: bucket as unknown as ObjectStore },
         { exportId: record.id, workspaceId: "workspace-a", userId: "user-a" },
       ), { status: "already_deleted", exportId: record.id });
     } finally { sqlite.close(); }
@@ -129,7 +129,7 @@ test("English comparison exports keep report chrome, DOCX metadata and footer fu
         idempotencyKey: `comparison-en-${format}-export-0001`,
       });
       await executeComparisonExportJob(
-        { DB: d1, BUCKET: bucket as unknown as R2Bucket, ASSETS: new FakeAssets() as unknown as Fetcher },
+        { DB: d1, BUCKET: bucket as unknown as ObjectStore, ASSETS: new FakeAssets() as unknown as Fetcher },
         requested.record.id,
         "workspace-a",
       );
@@ -138,7 +138,7 @@ test("English comparison exports keep report chrome, DOCX metadata and footer fu
         workspaceId: "workspace-a",
         userId: "user-a",
       });
-      const object = await verifyComparisonExportObject(bucket as unknown as R2Bucket, record);
+      const object = await verifyComparisonExportObject(bucket as unknown as ObjectStore, record);
       const bytes = new Uint8Array(await object.arrayBuffer());
       if (format === "pdf") {
         const pdf = await PDFDocument.load(bytes);

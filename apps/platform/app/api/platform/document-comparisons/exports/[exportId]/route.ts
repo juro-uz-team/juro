@@ -1,6 +1,6 @@
 import { assertSafeWrite, requireApiUser, withApiErrors } from "../../../../../../lib/document-builder/auth/api";
 import { authLocaleFromRequest } from "../../../../../../lib/auth/request-locale";
-import { requireD1, requireR2 } from "../../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase, requireObjectStore } from "../../../../../../lib/document-builder/storage/runtime";
 import { AnalysisExportError } from "../../../../../../lib/document-analysis/exporter";
 import { deleteComparisonExport } from "../../../../../../lib/document-comparison/exporter";
 import { comparisonExportErrorMessage } from "../../../../../../lib/document-comparison/localization";
@@ -17,7 +17,7 @@ export const DELETE = withApiErrors(async function DELETE(
   const { exportId } = await context.params;
   try {
     const result = await deleteComparisonExport(
-      { DB: requireD1(), BUCKET: requireR2() },
+      { DB: requireDatabase(), BUCKET: requireObjectStore() },
       { exportId, workspaceId: workspace.id, userId: user.id },
     );
     return Response.json(result, { headers: { "cache-control": "private, no-store" } });

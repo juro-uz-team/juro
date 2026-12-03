@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../lib/storage/database";
 import {
   dependencyHealthEnvironment,
   recordDependencyHealth,
@@ -15,7 +16,7 @@ import {
  */
 export type DependencyHealthEvidenceEnv = {
   APP_ENV: string;
-  DB: D1Database;
+  DB: SqlDatabase;
 };
 
 type OperationalEvidence = {
@@ -133,7 +134,7 @@ export async function recordDependencyHealthEvidence(
 }
 
 /**
- * Measure a dedicated, content-free D1 read instead of attributing the
+ * Measure a dedicated, content-free PostgreSQL read instead of attributing the
  * duration of an entire scheduled workflow to the database dependency.
  * A slow successful read is still degraded evidence: it proves reachability,
  * but not healthy request-path latency.
@@ -186,7 +187,7 @@ export async function recordScheduledD1HealthEvidence(
 
 /**
  * A completed Builder generation has already written the final files to
- * private R2 and committed their metadata in D1. Record only that completed
+ * private object storage and committed their metadata in PostgreSQL. Record only that completed
  * technical fact, never document IDs, file names, workspace IDs or content.
  *
  * These are integration events rather than synthetic probes. The per-key

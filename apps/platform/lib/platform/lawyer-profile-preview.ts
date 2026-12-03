@@ -6,9 +6,9 @@ export type LawyerProfilePreviewEnvironment = {
 
 /**
  * Lawyer profile and moderation surfaces are available only when the explicit
- * environment flag and a real D1 binding are both present. This keeps unknown
+ * environment flag and a real PostgreSQL binding are both present. This keeps unknown
  * preview environments fail-closed while allowing an approved production
- * release to opt in through version-controlled Cloudflare configuration.
+ * release to opt in through version-controlled runtime configuration.
  */
 export function isLawyerProfileDirectoryPreviewEnabled(
   environment: LawyerProfilePreviewEnvironment,

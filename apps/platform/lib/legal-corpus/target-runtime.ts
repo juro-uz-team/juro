@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import { z } from "zod";
 import type {PreparedMembershipReader} from "./prepared-membership";
 import {readNativePublisherObservation} from "../runtime/publisher-source-normalization";
@@ -61,12 +62,12 @@ export type TargetRetrievalRuntimeEnv = {
   LEGAL_RUNTIME_BUILD_ID?: string;
   CANDIDATE_MEMBERSHIP_PROOFS_ENABLED?: string;
   LEGAL_SOURCE_OBSERVATIONS_ENABLED?: string;
-  LEGAL_OBSERVATION_DB?: D1Database;
+  LEGAL_OBSERVATION_DB?: SqlDatabase;
   LEGAL_CORPUS_SHADOW_MODE?: string;
-  LEGAL_DB?: D1Database;
+  LEGAL_DB?: SqlDatabase;
   LEGAL_EVIDENCE_BUCKET?: Pick<LegalEvidenceBucket, "get">;
   LEGAL_HISTORY_EVIDENCE_BUCKET?: Pick<LegalEvidenceBucket, "get">;
-  LEGAL_CUSTOM_ARTIFACT_BUCKET?: R2Bucket;
+  LEGAL_CUSTOM_ARTIFACT_BUCKET?: ObjectStore;
   LEGAL_CORPUS_REASONING_SERVICE?: Fetcher;
   LEGAL_CUSTOM_SEARCH_SERVICE?: Fetcher;
   LEGAL_CUSTOM_HISTORY_SEARCH_SERVICE?: Fetcher;
@@ -80,11 +81,11 @@ type RuntimeDependencies = {
   environment: z.infer<typeof environmentSchema>;
   membershipProofsEnabled?: boolean;
   sharedSourceObservationsEnabled?: boolean;
-  observationDb?: D1Database;
-  db: D1Database;
+  observationDb?: SqlDatabase;
+  db: SqlDatabase;
   evidenceBucket: Pick<LegalEvidenceBucket, "get">;
   historyEvidenceBucket?: Pick<LegalEvidenceBucket, "get">;
-  customArtifactBucket?: R2Bucket;
+  customArtifactBucket?: ObjectStore;
 };
 
 type RuntimeReleaseResolver = {
@@ -190,7 +191,7 @@ async function resolveCustomChunkIdentities(
 }
 
 export function createRuntimeCandidateCatalog(
-  db: D1Database,
+  db: SqlDatabase,
   bucket?: Pick<LegalEvidenceBucket, "get">,
   r2IdentityByRendition = new Map<string, CustomRuntimeLegalIdentity>(),
   options: {membershipProofsEnabled?: boolean;preparedMembership?:PreparedMembershipReader} = {},
@@ -205,13 +206,13 @@ export function createRuntimeCandidateCatalog(
   // candidate provenance are still checked for every packet and endpoint.
   type Membership = NonNullable<Awaited<ReturnType<typeof resolveCustomBm25RuntimeMembershipEntries>>>;
   const membershipByInventory = new Map<string, Membership>();
-  const readMembershipLookup = bucket ? createCustomMembershipLookupReader(bucket as R2Bucket) : null;
+  const readMembershipLookup = bucket ? createCustomMembershipLookupReader(bucket as ObjectStore) : null;
   const projections = new Map<string, ReturnType<typeof loadCandidateMembershipProjection>>();
   const trustedProjection = async (releaseId: string) => {
     if (!bucket) throw new TypeError("TARGET_MEMBERSHIP_PROOF_UNAVAILABLE");
     let published = projections.get(releaseId);
     if (!published) {
-      published = loadCandidateMembershipProjection({db, bucket: bucket as R2Bucket, releaseId});
+      published = loadCandidateMembershipProjection({db, bucket: bucket as ObjectStore, releaseId});
       projections.set(releaseId, published);
     }
     const projection = await published;
@@ -227,7 +228,7 @@ export function createRuntimeCandidateCatalog(
       if (packet.candidates.some(candidate => !candidate.itemKey.startsWith(prefix))) {
         throw new TypeError("TARGET_CANDIDATE_PACKET_IDENTITY_MISMATCH");
       }
-      const proofs = await readCandidateMembershipProofs({bucket: bucket as R2Bucket, projection,
+      const proofs = await readCandidateMembershipProofs({bucket: bucket as ObjectStore, projection,
         itemKeys: packet.candidates.map(candidate => candidate.itemKey.slice(prefix.length))});
       return {...packet, candidates: packet.candidates.map(candidate => ({...candidate,
         membershipProof: proofs.get(candidate.itemKey.slice(prefix.length))!}))};
@@ -312,10 +313,10 @@ export function createRuntimeCandidateCatalog(
               sourceInventorySha256: component.mappingInventorySha256,
               reference: {key: component.lookupKey, sha256: component.lookupSha256, sizeBytes: component.lookupSizeBytes},
               itemKeys: missingKeys})
-            : await resolveCustomBm25RuntimeMembershipEntries(bucket as R2Bucket, release.id,
+            : await resolveCustomBm25RuntimeMembershipEntries(bucket as ObjectStore, release.id,
             component.mappingInventorySha256, missingKeys);
         if (!compactMembership && physicalReleaseId !== release.id) {
-          compactMembership = await resolveCustomBm25RuntimeMembershipEntries(bucket as R2Bucket,
+          compactMembership = await resolveCustomBm25RuntimeMembershipEntries(bucket as ObjectStore,
             physicalReleaseId, component.mappingInventorySha256,
             missingKeys);
         }
@@ -501,7 +502,7 @@ async function requestCustomSearchBatch(service: Fetcher, environment: string,
 }
 
 export function createRuntimeCustomSearchProvider(input: {
-  db: D1Database;
+  db: SqlDatabase;
   service: Fetcher;
   capability: CustomSearchCapability;
   environment: "development" | "staging" | "production";
@@ -585,7 +586,7 @@ export function createRuntimePinnedCustomSearchProvider(input: {
   };
 }
 
-export async function resolveRuntimeTrustedLegalTitles(db: D1Database, releaseId: string): Promise<string[]> {
+export async function resolveRuntimeTrustedLegalTitles(db: SqlDatabase, releaseId: string): Promise<string[]> {
   const custom = await resolveCustomTrustedLegalTitles(db, releaseId);
   if (custom !== null) return custom;
   const result = await db.prepare(`SELECT DISTINCT instrument.canonical_title AS title

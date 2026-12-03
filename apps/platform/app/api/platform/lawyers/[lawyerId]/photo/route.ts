@@ -1,4 +1,4 @@
-import { requireD1, requireR2 } from "../../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase, requireObjectStore } from "../../../../../../lib/document-builder/storage/runtime";
 import { z } from "zod";
 import { requireApiUser, withApiErrors } from "../../../../../../lib/document-builder/auth/api";
 
@@ -9,7 +9,7 @@ export const GET = withApiErrors(async function GET(request: Request, context: C
   await requireApiUser(request);
   const profileId = z.string().uuid().safeParse((await context.params).lawyerId);
   if (!profileId.success) return missingPhoto();
-  const profile = await requireD1().prepare(
+  const profile = await requireDatabase().prepare(
     `SELECT profile_photo_key AS profilePhotoKey,profile_photo_mime AS profilePhotoMime,
       profile_photo_sha256 AS profilePhotoSha256,profile_photo_size_bytes AS profilePhotoSizeBytes
      FROM lawyer_profiles
@@ -26,7 +26,7 @@ export const GET = withApiErrors(async function GET(request: Request, context: C
     profilePhotoSizeBytes: number | null;
   }>();
   if (!profile) return missingPhoto();
-  const object = await requireR2().get(profile.profilePhotoKey);
+  const object = await requireObjectStore().get(profile.profilePhotoKey);
   if (!object || object.size !== profile.profilePhotoSizeBytes) {
     return missingPhoto();
   }

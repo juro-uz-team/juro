@@ -1,6 +1,6 @@
 import { lawyerReviewModerationListSchema } from "../../../../../lib/platform/lawyer-review-moderation";
 import { requirePlatformStaffRequest, withPlatformStaffErrors } from "../../../../../lib/auth/staff-http";
-import { requireD1 } from "../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../../lib/document-builder/storage/runtime";
 import { listLawyerReviews } from "../../../../../lib/platform/lawyer-review-moderation-service";
 
 async function getLawyerReviews(request: Request) {
@@ -11,7 +11,7 @@ async function getLawyerReviews(request: Request) {
     limit: url.searchParams.get("limit") ?? undefined,
   });
   if (!parsed.success) return Response.json({ code: "INVALID_INPUT" }, { status: 400 });
-  const reviews = await listLawyerReviews(requireD1(), parsed.data);
+  const reviews = await listLawyerReviews(requireDatabase(), parsed.data);
   return Response.json({ reviews: reviews.results }, { headers: { "cache-control": "private, no-store", pragma: "no-cache" } });
 }
 

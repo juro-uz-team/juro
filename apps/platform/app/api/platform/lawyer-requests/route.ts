@@ -2,7 +2,7 @@ import { parseJsonRequest } from "../../../../lib/auth/input";
 import { workspaceEntitlements } from "../../../../lib/billing/entitlements";
 import { assertSafeWrite, requireApiUser, withApiErrors } from "../../../../lib/document-builder/auth/api";
 import { isoNow } from "../../../../lib/document-builder/storage/db";
-import { requireD1, runtimeEnv } from "../../../../lib/document-builder/storage/runtime";
+import { requireDatabase, runtimeEnv } from "../../../../lib/document-builder/storage/runtime";
 import { lawyerRequestSchema, localizedHandoffError } from "../../../../lib/platform/lawyer-request";
 import { workspaceForContentEditor, requireSelectedWorkspace } from "../../../../lib/platform/workspace";
 import { assertOperationalFeatureEnabled, operationalEnvironment, OperationalFeatureError, operationalFeatureMessage } from "../../../../lib/operations/operational-feature-flags";
@@ -14,7 +14,7 @@ function response(body: unknown, status = 200) {
 export const GET = withApiErrors(async function GET(request: Request) {
   const user = await requireApiUser();
   const workspace = await requireSelectedWorkspace(user, request.headers.get("x-juro-workspace-id"));
-  const db = requireD1();
+  const db = requireDatabase();
   const results = await db.prepare(
     `SELECT r.id,r.case_id AS caseId,r.lawyer_profile_id AS lawyerProfileId,r.status,r.anonymized_summary AS anonymizedSummary,
       r.created_at AS createdAt,r.updated_at AS updatedAt,p.display_name AS lawyerName,
@@ -48,7 +48,7 @@ export const POST = withApiErrors(async function POST(request: Request) {
     return response({ code: "INVALID_INPUT", error: localizedHandoffError(locale, "INVALID_INPUT") }, parsed.error === "payload_too_large" ? 413 : 400);
   }
 
-  const db = requireD1();
+  const db = requireDatabase();
   try {
     await assertOperationalFeatureEnabled({ db, environment: operationalEnvironment(runtimeEnv().APP_ENV), key: "lawyer_handoff" });
   } catch (error) {

@@ -1,3 +1,4 @@
+import type { SqlDatabase, SqlStatement } from "../lib/storage/database";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
@@ -169,7 +170,7 @@ class SqliteD1Statement {
 
 function invitationDatabase(): {
   sqlite: DatabaseSync;
-  d1: D1Database;
+  d1: SqlDatabase;
 } {
   const sqlite = new DatabaseSync(":memory:");
   sqlite.exec(`
@@ -220,7 +221,7 @@ function invitationDatabase(): {
     prepare(sql: string) {
       return new SqliteD1Statement(sqlite, sql);
     },
-    async batch(statements: D1PreparedStatement[]) {
+    async batch(statements: SqlStatement[]) {
       sqlite.exec("BEGIN");
       try {
         const results = statements.map((statement) =>
@@ -233,7 +234,7 @@ function invitationDatabase(): {
         throw error;
       }
     },
-  } as unknown as D1Database;
+  } as unknown as SqlDatabase;
   return { sqlite, d1 };
 }
 

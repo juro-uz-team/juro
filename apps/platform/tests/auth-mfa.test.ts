@@ -1,3 +1,4 @@
+import type { SqlDatabase, SqlStatement } from "../lib/storage/database";
 import { projectControlCenter } from "./helpers/sqlite-d1";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
@@ -94,7 +95,7 @@ function migrationStatements(sql: string): string[] {
     .filter(Boolean);
 }
 
-function fixture(): { sqlite: DatabaseSync; d1: D1Database } {
+function fixture(): { sqlite: DatabaseSync; d1: SqlDatabase } {
   const sqlite = new DatabaseSync(":memory:");
   sqlite.exec("PRAGMA foreign_keys = ON");
   for (const entry of journal.entries) {
@@ -109,7 +110,7 @@ function fixture(): { sqlite: DatabaseSync; d1: D1Database } {
     prepare(sql: string) {
       return new SqliteStatement(sqlite, sql);
     },
-    async batch(statements: D1PreparedStatement[]) {
+    async batch(statements: SqlStatement[]) {
       sqlite.exec("BEGIN IMMEDIATE");
       try {
         const results = statements.map(statement =>
@@ -122,11 +123,11 @@ function fixture(): { sqlite: DatabaseSync; d1: D1Database } {
         throw error;
       }
     },
-  } as unknown as D1Database;
+  } as unknown as SqlDatabase;
   return { sqlite, d1 };
 }
 
-function batchBarrier(db: D1Database, participants = 2): D1Database {
+function batchBarrier(db: SqlDatabase, participants = 2): SqlDatabase {
   let arrived = 0;
   let release: (() => void) | null = null;
   const ready = new Promise<void>(resolve => {
@@ -134,13 +135,13 @@ function batchBarrier(db: D1Database, participants = 2): D1Database {
   });
   return {
     prepare: db.prepare.bind(db),
-    async batch(statements: D1PreparedStatement[]) {
+    async batch(statements: SqlStatement[]) {
       arrived += 1;
       if (arrived >= participants) release?.();
       else await ready;
       return db.batch(statements);
     },
-  } as unknown as D1Database;
+  } as unknown as SqlDatabase;
 }
 
 function encodedKey(seed: number): string {
@@ -426,7 +427,7 @@ test("token change before enrollment batch leaves no MFA side effects", async ()
     let mutated = false;
     const raced = {
       prepare: d1.prepare.bind(d1),
-      async batch(statements: D1PreparedStatement[]) {
+      async batch(statements: SqlStatement[]) {
         if (!mutated) {
           sqlite.prepare(
             "UPDATE auth_sessions SET token_hash=? WHERE id=?",
@@ -435,7 +436,7 @@ test("token change before enrollment batch leaves no MFA side effects", async ()
         }
         return d1.batch(statements);
       },
-    } as unknown as D1Database;
+    } as unknown as SqlDatabase;
     const now = new Date("2026-07-26T12:02:00.000Z");
     const code = (await totpCode(enrollment.secret, now)).code;
     await assert.rejects(

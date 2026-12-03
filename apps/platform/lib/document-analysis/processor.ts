@@ -1,3 +1,4 @@
+import type { SqlDatabase, SqlStatement } from "../storage/database";
 import { AiUnavailableError, type AiStructuredResult } from "../document-builder/ai/openai";
 import {
   assertProviderCallAllowed,
@@ -49,8 +50,8 @@ export { DOCUMENT_ANALYSIS_INLINE_TEXT_LIMIT } from "./limits";
 
 export type DocumentAnalysisProcessorEnv = {
   APP_ENV?: "development" | "staging" | "production";
-  DB: D1Database;
-  BUCKET: R2Bucket;
+  DB: SqlDatabase;
+  BUCKET: ObjectStore;
   LEGAL_CORPUS_USER_UPLOAD_AUTO_TRUST?: string;
   OPENAI_API_KEY?: string;
   OPENAI_MODEL?: string;
@@ -279,7 +280,7 @@ export type DocumentAnalysisProcessorDependencies = {
     sizeBytes: number;
   }) => Promise<ExtractedDocument>;
   retrieve: (
-    db: D1Database,
+    db: SqlDatabase,
     query: string,
     locale: "ru" | "uz",
     limit?: number,
@@ -351,22 +352,6 @@ export async function documentAnalysisProviderUsageEventId(input: {
   return `provider_usage_document_v2_${hex.slice(0, 48)}`;
 }
 
-function withSequentialAnalysisSession(
-  env: DocumentAnalysisProcessorEnv,
-): DocumentAnalysisProcessorEnv {
-  // D1 version-intent triggers read the analysis state immediately after the
-  // processor claims it. A primary-anchored session keeps that write visible to
-  // all following statements in this lifecycle, including on read-replicated
-  // deployments. The generated runtime type exposes the same prepare/batch
-  // surface required by this processor, while local test doubles may not
-  // implement sessions and safely retain their original behavior.
-  if (typeof env.DB.withSession !== "function") return env;
-  return {
-    ...env,
-    DB: env.DB.withSession("first-primary") as unknown as D1Database,
-  };
-}
-
 const defaultDependencies: DocumentAnalysisProcessorDependencies = {
   extract: extractAnalysisDocument,
   retrieve: retrieveDocumentLegalSources,
@@ -386,8 +371,7 @@ export async function executeDocumentAnalysisJob(
   dependencies: Partial<DocumentAnalysisProcessorDependencies> = {},
 ): Promise<{ status: "completed" | "already_completed" | "awaiting_confirmation"; analysisId: string }> {
   const deps = { ...defaultDependencies, ...dependencies };
-  const scopedEnv = withSequentialAnalysisSession(env);
-  const row = await loadAnalysis(scopedEnv.DB, analysisId, workspaceId);
+  const row = await loadAnalysis(env.DB, analysisId, workspaceId);
   if (!row) {
     throw new DocumentAnalysisProcessingError("DOCUMENT_ANALYSIS_NOT_FOUND", false);
   }
@@ -399,34 +383,34 @@ export async function executeDocumentAnalysisJob(
     persisted = parsePersistedAnalysis(row.summaryJson);
   } else {
     assertSafeReadyState(row);
-    const claimed = await scopedEnv.DB.prepare(
+    const claimed = await env.DB.prepare(
       "UPDATE document_analyses SET status='processing',progress_stage='extracting',error_code=NULL,updated_at=? WHERE id=? AND workspace_id=? AND status IN ('ready','retrying')",
     ).bind(new Date().toISOString(), analysisId, workspaceId).run();
     if (Number(claimed.meta.changes ?? 0) !== 1 && row.status !== "processing") {
       throw new DocumentAnalysisProcessingError("DOCUMENT_ANALYSIS_FILE_UNSAFE", false);
     }
-    const result = await analyzeObject(scopedEnv, row, deps);
+    const result = await analyzeObject(env, row, deps);
     if (!result) return { status: "awaiting_confirmation", analysisId };
     persisted = result;
-    await scopedEnv.DB.prepare(
+    await env.DB.prepare(
       "UPDATE document_analyses SET status='persisting',summary_json=?,error_code=NULL,updated_at=? WHERE id=? AND workspace_id=? AND status='processing'",
     ).bind(JSON.stringify(persisted), new Date().toISOString(), analysisId, workspaceId).run();
   }
 
   try {
     if (persisted.subscriptionAccounting) {
-      const membership = await scopedEnv.DB.prepare("SELECT 1 FROM workspace_members WHERE workspace_id=? AND user_id=? AND status='active'")
+      const membership = await env.DB.prepare("SELECT 1 FROM workspace_members WHERE workspace_id=? AND user_id=? AND status='active'")
         .bind(row.workspaceId, row.ownerUserId).first();
       if (!membership) {
-        await scopedEnv.DB.batch([
-          scopedEnv.DB.prepare("UPDATE document_analyses SET status='failed',summary_json=NULL,error_code='ACCESS_REVOKED' WHERE id=? AND workspace_id=?")
+        await env.DB.batch([
+          env.DB.prepare("UPDATE document_analyses SET status='failed',summary_json=NULL,error_code='ACCESS_REVOKED' WHERE id=? AND workspace_id=?")
             .bind(row.analysisId,row.workspaceId),
-          settleSubscriptionUsage(scopedEnv.DB,{ workspaceId:row.workspaceId,userId:row.ownerUserId,metric:"pages",operationId:row.analysisId },false),
+          settleSubscriptionUsage(env.DB,{ workspaceId:row.workspaceId,userId:row.ownerUserId,metric:"pages",operationId:row.analysisId },false),
         ]);
         throw new DocumentAnalysisProcessingError("DOCUMENT_ANALYSIS_NOT_FOUND",false);
       }
     }
-    await persistNormalizedAnalysis(scopedEnv, row, persisted);
+    await persistNormalizedAnalysis(env, row, persisted);
     return { status: "completed", analysisId };
   } catch (error) {
     if (error instanceof DocumentAnalysisProcessingError) throw error;
@@ -882,7 +866,7 @@ async function persistNormalizedAnalysis(
   await db.prepare("DELETE FROM document_risks WHERE analysis_id=?").bind(row.analysisId).run();
   let revisionCount = 0;
   for (let offset = 0; offset < persisted.result.risks.length; offset += 20) {
-    const statements: D1PreparedStatement[] = [];
+    const statements: SqlStatement[] = [];
     for (const risk of persisted.result.risks.slice(offset, offset + 20)) {
       const riskId = crypto.randomUUID();
       statements.push(db.prepare(
@@ -1095,7 +1079,7 @@ function assertSafeReadyState(row: AnalysisRow): void {
 }
 
 async function loadAnalysis(
-  db: D1Database,
+  db: SqlDatabase,
   analysisId: string,
   workspaceId: string,
 ): Promise<AnalysisRow | null> {
@@ -1175,7 +1159,7 @@ function legacyCompatibleSummary(persisted: PersistedAnalysis) {
 }
 
 async function setAnalysisState(
-  db: D1Database,
+  db: SqlDatabase,
   row: AnalysisRow,
   status: string,
   errorCode: string,

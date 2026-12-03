@@ -1,3 +1,4 @@
+import type { SqlDatabase, SqlStatement } from "../lib/storage/database";
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -11,11 +12,11 @@ test("citation persistence accepts only an exact validated span excerpt", () => 
       return {
         bind(...values: unknown[]) {
           bindings.push(values);
-          return {} as D1PreparedStatement;
+          return {} as SqlStatement;
         },
       };
     },
-  } as unknown as D1Database;
+  } as unknown as SqlDatabase;
   const source: LegalSourceContext = {
     id: "source-1",
     actTitle: "Проверенный закон",
@@ -130,11 +131,11 @@ test("citation persistence accepts a validated private locator without treating 
       return {
         bind(...values: unknown[]) {
           bindings.push(values);
-          return {} as D1PreparedStatement;
+          return {} as SqlStatement;
         },
       };
     },
-  } as unknown as D1Database;
+  } as unknown as SqlDatabase;
   const vectorId = `ud_${"d".repeat(61)}`;
   const source: LegalSourceContext = {
     id: `private:${vectorId}`,

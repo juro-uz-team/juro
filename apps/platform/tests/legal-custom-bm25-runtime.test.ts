@@ -40,7 +40,7 @@ async function streamSearchFixture() {
   const bucket=new MemoryR2();
   bucket.objects.set(runtime.documentsReference.key,runtime.documentsBytes);
   for(const artifact of built.artifacts)bucket.objects.set(artifact.key,artifact.bytes);
-  const search=(cache:CustomRuntimeCache,text="employment annual leave")=>queryCustomBm25RuntimeBatch(bucket as unknown as R2Bucket,
+  const search=(cache:CustomRuntimeCache,text="employment annual leave")=>queryCustomBm25RuntimeBatch(bucket as unknown as ObjectStore,
     runtime.descriptor,[{text,atEpoch:2,topK:10}],cache);
   return {bucket,runtime,search};
 }
@@ -135,13 +135,13 @@ test("native ordinal lookup caches compact identities only after authenticating 
   const bucket=new MemoryR2(),cache=new CustomRuntimeCache();
   for(const page of runtime.ordinalMappingPages)bucket.objects.set(page.reference.key,page.bytes);
   for(let attempt=0;attempt<2;attempt++)assert.deepEqual(await resolveCustomBm25RuntimeItemKeys(
-    bucket as unknown as R2Bucket,runtime.descriptor,[8000002,1000,8000002],cache),[keys[1],keys[0],keys[1]]);
+    bucket as unknown as ObjectStore,runtime.descriptor,[8000002,1000,8000002],cache),[keys[1],keys[0],keys[1]]);
   assert.ok([...bucket.reads.values()].every(count=>count===1));
-  await assert.rejects(resolveCustomBm25RuntimeItemKeys(bucket as unknown as R2Bucket,
+  await assert.rejects(resolveCustomBm25RuntimeItemKeys(bucket as unknown as ObjectStore,
     {...runtime.descriptor,releaseId:"release:test:different"},[1000],cache));
   const page=runtime.ordinalMappingPages[0]!;
   bucket.objects.set(page.reference.key,new Uint8Array(page.bytes.length));
-  await assert.rejects(resolveCustomBm25RuntimeItemKeys(bucket as unknown as R2Bucket,
+  await assert.rejects(resolveCustomBm25RuntimeItemKeys(bucket as unknown as ObjectStore,
     runtime.descriptor,[1000],new CustomRuntimeCache()));
 });
 
@@ -158,11 +158,11 @@ test("article matches remain identifiable without overriding lexical relevance",
   const bucket = new MemoryR2();
   bucket.objects.set(runtime.documentsReference.key, runtime.documentsBytes);
   for (const artifact of built.artifacts) bucket.objects.set(artifact.key, artifact.bytes);
-  const hits = await queryCustomBm25Runtime(bucket as unknown as R2Bucket, runtime.descriptor, {text: "employment termination grounds exceptions article 72", atEpoch: 2, topK: 3});
+  const hits = await queryCustomBm25Runtime(bucket as unknown as ObjectStore, runtime.descriptor, {text: "employment termination grounds exceptions article 72", atEpoch: 2, topK: 3});
   assert.ok(hits.every((hit,index)=>index===0 || hits[index-1]!.score >= hit.score));
   assert.equal(built.manifest.documents.find(doc => doc.ordinal === hits.find(hit=>hit.explicitArticleMatch)?.ordinal)?.itemKey, "operative");
   assert.equal(hits.filter(hit => hit.explicitArticleMatch).length, 1);
-  const topical = await queryCustomBm25Runtime(bucket as unknown as R2Bucket, runtime.descriptor, {text: "employment termination grounds exceptions 72", atEpoch: 2, topK: 3});
+  const topical = await queryCustomBm25Runtime(bucket as unknown as ObjectStore, runtime.descriptor, {text: "employment termination grounds exceptions 72", atEpoch: 2, topK: 3});
   assert.ok(topical.every(hit => !hit.explicitArticleMatch));
   const queries = [
     {text: "employment termination grounds exceptions article 72", atEpoch: 2, topK: 3},
@@ -171,9 +171,9 @@ test("article matches remain identifiable without overriding lexical relevance",
     {text: "employment", atEpoch: 0, topK: 3},
   ];
   const expected = await Promise.all(queries.map(query =>
-    queryCustomBm25Runtime(bucket as unknown as R2Bucket, runtime.descriptor, query)));
+    queryCustomBm25Runtime(bucket as unknown as ObjectStore, runtime.descriptor, query)));
   bucket.reads.clear();
-  assert.deepEqual(await queryCustomBm25RuntimeBatch(bucket as unknown as R2Bucket,
+  assert.deepEqual(await queryCustomBm25RuntimeBatch(bucket as unknown as ObjectStore,
     runtime.descriptor, queries), expected);
   assert.equal(bucket.reads.get(runtime.documentsReference.key), 1,
     "all formulations must share one fully verified document stream");
@@ -185,7 +185,7 @@ test("article matches remain identifiable without overriding lexical relevance",
   let firstReads: Map<string, number> | undefined;
   for(let attempt=0;attempt<2;attempt++) {
     assert.deepEqual(await queryCustomBm25RuntimeBatch(
-      bucket as unknown as R2Bucket,runtime.descriptor,queries,cache),expected);
+      bucket as unknown as ObjectStore,runtime.descriptor,queries,cache),expected);
     if(attempt===0)firstReads=new Map(bucket.reads);
   }
   assert.deepEqual(bucket.reads,firstReads,"warm searches reuse authenticated posting ranges as well as tables");
@@ -205,16 +205,16 @@ test("article matches remain identifiable without overriding lexical relevance",
     changed.segments[0]!.lexicons[termHash[0]!] = {...reference,sizeBytes:bytes.byteLength,
       sha256:createHash("sha256").update(bytes).digest("hex")};
     bucket.objects.set(reference.key,bytes);
-    await assert.rejects(queryCustomBm25RuntimeBatch(bucket as unknown as R2Bucket,
+    await assert.rejects(queryCustomBm25RuntimeBatch(bucket as unknown as ObjectStore,
       changed,[{text:"employment",atEpoch:2,topK:3}],cache));
   }
   bucket.objects.set(reference.key,originalLexicon);
   const corrupt = runtime.documentsBytes.slice();
   corrupt[corrupt.length - 1] ^= 1;
   bucket.objects.set(runtime.documentsReference.key, corrupt);
-  await assert.rejects(queryCustomBm25RuntimeBatch(bucket as unknown as R2Bucket,
+  await assert.rejects(queryCustomBm25RuntimeBatch(bucket as unknown as ObjectStore,
     runtime.descriptor, queries), /DOCUMENTS_CORRUPT/u);
-  await assert.rejects(queryCustomBm25RuntimeBatch(bucket as unknown as R2Bucket,
+  await assert.rejects(queryCustomBm25RuntimeBatch(bucket as unknown as ObjectStore,
     runtime.descriptor, queries,new CustomRuntimeCache()), /DOCUMENTS_CORRUPT/u);
 });
 
@@ -281,7 +281,7 @@ test("runtime BM25 projection preserves durable ordinals without loading the JSO
   bucket.objects.set(lexiconReference.key, lexiconBytes);
 
   const concurrentHits = await Promise.all([1, 2, 3].map(() => queryCustomBm25Runtime(
-    bucket as unknown as R2Bucket, runtime.descriptor, { text: "work", atEpoch: 2, topK: 5 })));
+    bucket as unknown as ObjectStore, runtime.descriptor, { text: "work", atEpoch: 2, topK: 5 })));
   assert.deepEqual(concurrentHits.map((hits) => hits.map((hit) => hit.ordinal)),
     [[1_000], [1_000], [1_000]]);
   assert.equal(bucket.reads.get(runtime.documentsReference.key), 3);
@@ -294,23 +294,23 @@ test("runtime BM25 projection preserves durable ordinals without loading the JSO
   oversizedBucket.objects.set(oversizedLexiconReference.key, oversizedLexiconBytes);
   const oversizedDescriptor = structuredClone(runtime.descriptor);
   oversizedDescriptor.segments[0]!.lexicons[termHash[0]!] = oversizedLexiconReference;
-  assert.deepEqual(await queryCustomBm25Runtime(oversizedBucket as unknown as R2Bucket,
+  assert.deepEqual(await queryCustomBm25Runtime(oversizedBucket as unknown as ObjectStore,
     oversizedDescriptor, { text: "work", atEpoch: 2, topK: 5 }), []);
   assert.equal(oversizedBucket.reads.get(runtime.documentsReference.key), undefined);
   assert.equal(runtime.documentsBytes.byteLength, 16 + 2 * 32);
   assert.equal(runtime.documentsReference.sha256,
     createHash("sha256").update(runtime.documentsBytes).digest("hex"));
   assert.deepEqual(await resolveCustomBm25RuntimeItemKeys(
-    bucket as unknown as R2Bucket, runtime.descriptor, [8_000_002, 1_000]),
+    bucket as unknown as ObjectStore, runtime.descriptor, [8_000_002, 1_000]),
   ["chunk-b", "chunk-a"]);
-  assert.equal(await resolveCustomBm25RuntimeMembership(bucket as unknown as R2Bucket,
+  assert.equal(await resolveCustomBm25RuntimeMembership(bucket as unknown as ObjectStore,
     runtime.descriptor.releaseId, runtime.membership.reference.sha256, ["chunk-a"]), true);
-  assert.equal(await resolveCustomBm25RuntimeMembership(bucket as unknown as R2Bucket,
+  assert.equal(await resolveCustomBm25RuntimeMembership(bucket as unknown as ObjectStore,
     runtime.descriptor.releaseId, runtime.membership.reference.sha256, ["chunk-missing"]), false);
-  assert.equal((await resolveCustomBm25RuntimeMembershipEntries(bucket as unknown as R2Bucket,
+  assert.equal((await resolveCustomBm25RuntimeMembershipEntries(bucket as unknown as ObjectStore,
     runtime.descriptor.releaseId, runtime.membership.reference.sha256,
     ["chunk-a"]))?.get("chunk-a")?.legalIdentitySha256, "1".padStart(64, "0"));
-  assert.equal((await resolveCustomBm25RuntimeMembershipEntries(bucket as unknown as R2Bucket,
+  assert.equal((await resolveCustomBm25RuntimeMembershipEntries(bucket as unknown as ObjectStore,
     runtime.descriptor.releaseId, runtime.membership.reference.sha256,
     ["chunk-a"]))?.get("chunk-a")?.legalIdentity?.provisionRenditionId, "rendition-0");
   assert.equal(termHash.length, 64);

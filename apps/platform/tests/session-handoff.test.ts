@@ -1,3 +1,4 @@
+import type { SqlDatabase, SqlStatement } from "../lib/storage/database";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
@@ -340,7 +341,7 @@ test("handoff rechecks source ownership and active state inside the consuming tr
     let injectedRevocation = false;
     const revokingDb = {
       prepare: d1.prepare.bind(d1),
-      async batch(statements: D1PreparedStatement[]) {
+      async batch(statements: SqlStatement[]) {
         if (!injectedRevocation) {
           injectedRevocation = true;
           sqlite.prepare(
@@ -349,7 +350,7 @@ test("handoff rechecks source ownership and active state inside the consuming tr
         }
         return d1.batch(statements);
       },
-    } as unknown as D1Database;
+    } as unknown as SqlDatabase;
     assert.equal(await consumeSessionHandoff(revokingDb, {
       ticket: handoff.ticket,
       destinationHost: "lawyer.juro.uz",

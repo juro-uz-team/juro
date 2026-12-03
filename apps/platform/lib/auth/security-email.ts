@@ -1,3 +1,4 @@
+import type { SqlDatabase, SqlStatement } from "../storage/database";
 import { sendEmailRequest } from "../runtime/email";
 import { normalizeEmail } from "./crypto";
 import {
@@ -32,7 +33,7 @@ export class SecurityEmailError extends Error {
 }
 
 export type SecurityEmailRuntimeEnv = {
-  DB: D1Database;
+  DB: SqlDatabase;
   RESEND_API_KEY?: string;
   EMAIL_FROM?: string;
   IDENTITY_KEYRING?: string;
@@ -41,7 +42,7 @@ export type SecurityEmailRuntimeEnv = {
 export type PreparedSecurityEmailJob = {
   jobId: string;
   outboxId: string;
-  statements: D1PreparedStatement[];
+  statements: SqlStatement[];
 };
 
 type SecurityEmailJobRow = {
@@ -70,7 +71,7 @@ function jobTable(row: SecurityEmailJobRow): string {
 }
 
 async function securityEmailJob(
-  db: D1Database,
+  db: SqlDatabase,
   jobId: string,
 ): Promise<SecurityEmailJobRow | null> {
   const notification = await db.prepare(
@@ -107,7 +108,7 @@ function assertGuard(guard: SecurityEventGuard): void {
 }
 
 export async function prepareEmailChangedSecurityEmail(
-  db: D1Database,
+  db: SqlDatabase,
   input: {
     keyring: IdentityKeyring;
     userId: string;
@@ -193,7 +194,7 @@ export async function prepareEmailChangedSecurityEmail(
 }
 
 export async function preparePasswordChangedSecurityEmailRetry(
-  db: D1Database,
+  db: SqlDatabase,
   input: {
     keyring: IdentityKeyring;
     userId: string;
@@ -273,7 +274,7 @@ export async function preparePasswordChangedSecurityEmailRetry(
 }
 
 export async function notifyPasswordChangedWithRetry(
-  db: D1Database,
+  db: SqlDatabase,
   input: {
     jobId: string;
     authOtpChallengeId: string;
@@ -290,7 +291,7 @@ export async function notifyPasswordChangedWithRetry(
 > {
   // The encrypted job and its outbox row already exist transactionally with
   // the credential mutation. Keep the row pending until the provider has
-  // accepted the message: a Worker interruption or a failed follow-up D1
+  // accepted the message: a Worker interruption or a failed follow-up PostgreSQL
   // write therefore still leaves a durable retry target.
   if (!input.apiKey || !input.from) {
     return { status: "queued", jobId: input.jobId };
@@ -424,7 +425,7 @@ function emailCopy(
 }
 
 async function updateFailure(
-  db: D1Database,
+  db: SqlDatabase,
   input: {
     row: SecurityEmailJobRow;
     error: SecurityEmailError;

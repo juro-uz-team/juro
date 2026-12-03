@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import { z } from "zod";
 
 import {
@@ -171,7 +172,7 @@ export type StagingHistoryComparisonEvaluationSet = {
  * release outside the exact set and reconciliation supplied by the caller.
  */
 export async function resolveStagingHistoryComparisonEvaluationSet(
-  db: D1Database,
+  db: SqlDatabase,
   untrustedInput: z.input<typeof stagingEvaluationSetInputSchema>,
 ): Promise<StagingHistoryComparisonEvaluationSet> {
   const input = stagingEvaluationSetInputSchema.parse(untrustedInput);
@@ -284,7 +285,7 @@ type SnapshotMember = {
 };
 
 async function snapshotMembers(
-  db: D1Database,
+  db: SqlDatabase,
   ids: readonly string[],
 ): Promise<SnapshotMember[]> {
   const unique = [...new Set(ids)].sort();
@@ -314,7 +315,7 @@ function newId(prefix: string, environment: string, createdAt: string): string {
   return `${prefix}:${environment}:${createdAt.replace(/[^0-9]/gu, "")}:${crypto.randomUUID()}`;
 }
 
-async function currentActivationId(db: D1Database, environment: string): Promise<string | null> {
+async function currentActivationId(db: SqlDatabase, environment: string): Promise<string | null> {
   const row = await db.prepare(`SELECT activation_set_id AS id
     FROM legal_active_activation_sets WHERE environment=?`).bind(environment).first<{ id: string }>();
   return row?.id ?? null;
@@ -362,7 +363,7 @@ const reconciliationReportSchema = z.object({
 }).passthrough();
 
 async function assertExactReconciledReleaseInventory(
-  db: D1Database,
+  db: SqlDatabase,
   input: z.infer<typeof releaseInputSchema>,
   items: z.infer<typeof releaseItemSchema>[],
   reconciliationRunId: string,
@@ -399,7 +400,7 @@ async function assertExactReconciledReleaseInventory(
 }
 
 async function snapshotProjectionItems(
-  db: D1Database,
+  db: SqlDatabase,
   corpusSnapshotId: string,
   capability: "current" | "history",
 ) {
@@ -419,7 +420,7 @@ async function snapshotProjectionItems(
 }
 
 async function assertObservationWindows(
-  db: D1Database,
+  db: SqlDatabase,
   releaseIds: readonly string[],
   environment: "development" | "staging" | "production",
   asOf: string,
@@ -442,7 +443,7 @@ async function assertObservationWindows(
   }
 }
 
-export function createReleaseLifecycle(dependencies: { db: D1Database }) {
+export function createReleaseLifecycle(dependencies: { db: SqlDatabase }) {
   const { db } = dependencies;
   return {
     async sealCustomSearchRelease(untrustedInput: {
@@ -903,7 +904,7 @@ const comparisonResolutionSchema = z.discriminatedUnion("availability", [
 ]);
 
 async function resolveActiveComparison(
-  db: D1Database,
+  db: SqlDatabase,
   environment: z.infer<typeof legalEnvironmentSchema>,
 ): Promise<z.infer<typeof comparisonResolutionSchema>> {
   const row = await db.prepare(`SELECT
@@ -953,7 +954,7 @@ async function resolveActiveComparison(
 }
 
 async function resolveActiveCapability(
-  db: D1Database,
+  db: SqlDatabase,
   environment: z.infer<typeof legalEnvironmentSchema>,
   capability: z.infer<typeof capabilitySchema>,
 ): Promise<z.infer<typeof capabilityResolutionSchema>> {
@@ -991,8 +992,8 @@ async function resolveActiveCapability(
   }
 }
 
-export type ReleaseLifecycleEnv = Pick<Env, "APP_ENV"> & {
-  LEGAL_DB?: D1Database;
+export type ReleaseLifecycleEnv = Pick<PlatformRuntimeBindings, "APP_ENV"> & {
+  LEGAL_DB?: SqlDatabase;
 };
 
 export async function handleReleaseLifecycleRequest(

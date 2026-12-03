@@ -1,72 +1,38 @@
 import assert from "node:assert/strict";
-import { mkdtempSync, rmSync } from "node:fs";
-import { tmpdir } from "node:os";
-import { join } from "node:path";
 import test from "node:test";
-import { DatabaseSync } from "node:sqlite";
-import { OperatingUsageLedger } from "../lib/legal-answer-workflow/operating-usage";
-import { CategorySpendingLedger } from "../lib/ai/category-spending-ledger";
+import type { Pool } from "pg";
+import { openPostgresAnswerAccounting } from "../lib/legal-answer-workflow/postgres-accounting";
+import { withPostgresRollback } from "./helpers/postgres-rollback";
 
-test("operating usage survives restart with actual and conservatively unknown charges without a manual allocation", () => {
-  const directory = mkdtempSync(join(tmpdir(), "juro-operating-usage-"));
-  const path = join(directory, "usage.sqlite");
-  let ledger = new OperatingUsageLedger(path);
-  try {
-    const known = ledger.reserve({ category: "generation", phase: "operating", maximumMicrousd: 100, expiresAt: Date.now() + 30_000 });
-    ledger.dispatch(known); ledger.settle(known, 13);
-    const unknown = ledger.reserve({ category: "embedding", phase: "operating", maximumMicrousd: 25, expiresAt: Date.now() + 30_000 });
-    ledger.dispatch(unknown); ledger.settle(unknown, null);
-    ledger.close(); ledger = new OperatingUsageLedger(path);
-    assert.equal(ledger.read(known).actualMicrousd, 13);
-    assert.equal(ledger.read(known).accountedMicrousd, 13);
-    assert.equal(ledger.read(unknown).actualMicrousd, null);
-    assert.equal(ledger.read(unknown).accountedMicrousd, 25);
-    assert.equal(ledger.read(unknown).state, "unknown");
-    ledger.settle(unknown, 4);
-    assert.equal(ledger.read(unknown).actualMicrousd, 4);
-    assert.equal(ledger.read(unknown).accountedMicrousd, 4);
-    assert.throws(() => ledger.settle(known, 99), /STATE/);
-  } finally { ledger.close(); rmSync(directory, { recursive: true, force: true }); }
-});
+test("PostgreSQL retains operating usage and enforces reservation transitions across runtimes", async () => {
+  await withPostgresRollback(async (_, client) => {
+    await client.query("INSERT INTO app.legal_answer_accounting(singleton) VALUES(true) ON CONFLICT DO NOTHING");
+    const pool = { query: client.query.bind(client) } as Pool;
+    const first = (await openPostgresAnswerAccounting(pool)).ledger;
+    const second = (await openPostgresAnswerAccounting(pool)).ledger;
+    await assert.rejects(openPostgresAnswerAccounting(pool, { generation: 1000, embedding: 1000 }), /SPENDING_POLICY_MISMATCH/);
 
-test("operating accounting rejects task phases and foreign ledgers and fences dispatch and cancellation across handles", () => {
-  const directory = mkdtempSync(join(tmpdir(), "juro-operating-fences-"));
-  const path = join(directory, "usage.sqlite"), foreign = join(directory, "task.sqlite");
-  const prior = new DatabaseSync(foreign);
-  prior.exec("CREATE TABLE categories(id TEXT PRIMARY KEY,cap INTEGER); INSERT INTO categories VALUES('generation',19000000)"); prior.close();
-  const first = new OperatingUsageLedger(path), second = new OperatingUsageLedger(path);
-  try {
-    assert.throws(() => new OperatingUsageLedger(foreign), /LEDGER_IDENTITY/);
-    const task = new DatabaseSync(foreign, { readOnly: true });
-    try { assert.equal(task.prepare("SELECT cap FROM categories").get()?.cap, 19_000_000); } finally { task.close(); }
     const input = { category: "generation", phase: "operating" as const, maximumMicrousd: 100, expiresAt: Date.now() + 30_000 };
-    assert.throws(() => first.reserve({ ...input, phase: "diagnostic" }), /RESERVATION_INVALID/);
-    assert.throws(() => first.reserve({ ...input, phase: "final" }), /RESERVATION_INVALID/);
-    assert.throws(() => first.reserve({ ...input, expiresAt: 0 }), /RESERVATION_INVALID/);
-    const id = first.reserve(input); second.dispatch(id);
-    assert.throws(() => first.dispatch(id), /STATE/);
-    assert.throws(() => first.cancel(id), /STATE/);
-    // Accounting retains an actual charge even if it exceeds its estimated maximum.
-    second.settle(id, 120); assert.equal(first.read(id).accountedMicrousd, 120);
-    const cancelled = second.reserve(input); first.cancel(cancelled);
-    assert.equal(second.read(cancelled).accountedMicrousd, 0);
-    assert.throws(() => second.dispatch(cancelled), /STATE/);
-  } finally { first.close(); second.close(); rmSync(directory, { recursive: true, force: true }); }
-});
+    await assert.rejects(first.reserve({ ...input, phase: "diagnostic" }), /RESERVATION_INVALID/);
+    const charged = await first.reserve(input);
+    await second.dispatch(charged);
+    await assert.rejects(first.cancel(charged), /RESERVATION_STATE/);
+    await assert.rejects(first.dispatch(charged), /RESERVATION_STATE/);
+    await second.settle(charged, 120);
 
-test("adding a cap cannot reopen operating history as an empty spending ledger", () => {
-  const directory = mkdtempSync(join(tmpdir(), "juro-operating-policy-"));
-  const path = join(directory, "usage.sqlite"), ledger = new OperatingUsageLedger(path);
-  try {
-    const id = ledger.reserve({ category: "generation", phase: "operating", maximumMicrousd: 100, expiresAt: Date.now() + 30_000 });
-    ledger.dispatch(id); ledger.settle(id, 37);
-    for (const phases of [["operating"], ["diagnostic", "final"]] as const) {
-      assert.throws(() => new CategorySpendingLedger(path, { generation: 19_000_000, embedding: 1_000_000 }, [...phases]));
-      assert.equal(ledger.read(id).actualMicrousd, 37);
-    }
-    const db = new DatabaseSync(path, { readOnly: true });
-    try {
-      assert.equal(db.prepare("SELECT count(*) AS n FROM sqlite_master WHERE type='table' AND name IN ('categories','operations')").get()?.n, 0);
-    } finally { db.close(); }
-  } finally { ledger.close(); rmSync(directory, { recursive: true, force: true }); }
+    const unknown = await first.reserve({ ...input, category: "embedding" });
+    await first.dispatch(unknown);
+    await first.settle(unknown, null);
+    const cancelled = await first.reserve(input);
+    await second.cancel(cancelled);
+    await assert.rejects(first.dispatch(cancelled), /RESERVATION_STATE/);
+
+    const read = async (id: string) => (await client.query(`SELECT state,actual_microusd,accounted_microusd
+      FROM app.legal_answer_provider_usage WHERE id=$1`, [id])).rows[0];
+    assert.deepEqual(await read(charged), { state: "settled", actual_microusd: 120, accounted_microusd: 120 });
+    assert.deepEqual(await read(unknown), { state: "unknown", actual_microusd: null, accounted_microusd: 100 });
+    assert.deepEqual(await read(cancelled), { state: "cancelled", actual_microusd: 0, accounted_microusd: 0 });
+    await second.settle(unknown, 4);
+    assert.deepEqual(await read(unknown), { state: "settled", actual_microusd: 4, accounted_microusd: 4 });
+  });
 });

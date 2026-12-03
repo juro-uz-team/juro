@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import type { LegalSourceContext } from "../legal/source-context";
 import { legalSourceLifecycleEvidenceSchema } from "./source-lifecycle";
 import { legalSourcePublicationEvidenceSchema } from "./source-publication";
@@ -16,7 +17,7 @@ const MAX_FRESHNESS_AGE_DAYS = 7;
 const MAX_CLOCK_SKEW_MS = 5 * 60 * 1_000;
 // The lexical query expands each term over six fields and up to three
 // locale-aware casing forms. Keep the combined lexical + semantic binding
-// budget deliberately small for D1, rather than relying on SQLite defaults.
+// budget deliberately small for PostgreSQL, rather than relying on SQLite defaults.
 const MAX_RETRIEVAL_LEXICAL_KEYWORDS = 4;
 const MAX_RETRIEVAL_SEMANTIC_VECTOR_IDS = 16;
 
@@ -474,7 +475,7 @@ export async function validateVerifiedLegalSourceEvidence(
 }
 
 async function retrieveCorpusFreshness(
-  db: D1Database,
+  db: SqlDatabase,
   now: Date,
 ): Promise<LegalDatabaseFreshness> {
   const runs = await db.prepare(`
@@ -494,7 +495,7 @@ async function retrieveCorpusFreshness(
 }
 
 async function loadPublishedReadingRows(
-  db: D1Database,
+  db: SqlDatabase,
   versionId: string,
 ): Promise<PublishedReadingEvidenceRow[]> {
   const rows = await db.prepare(`
@@ -515,7 +516,7 @@ async function loadPublishedReadingRows(
 }
 
 async function hasIndexedVerifiedSource(
-  db: D1Database,
+  db: SqlDatabase,
   locale: "ru" | "uz",
 ): Promise<boolean> {
   const row = await db.prepare(`
@@ -535,12 +536,12 @@ async function hasIndexedVerifiedSource(
 }
 /**
  * Hybrid lexical/semantic retrieval over only current, activated official
- * publications. Semantic matches are only deterministic Vectorize ids: every
+ * publications. Semantic matches are only deterministic vector index ids: every
  * result is reloaded and revalidated against publication/lifecycle evidence and
  * the complete immutable section/chunk set before any text enters an AI prompt.
  */
 export async function retrieveVerifiedLegalSources(
-  db: D1Database,
+  db: SqlDatabase,
   query: string,
   locale: "ru" | "uz",
   limit = 8,
@@ -708,7 +709,7 @@ export async function retrieveVerifiedLegalSources(
   ).all<VerifiedLegalSourceEvidenceRow>();
 
   // Sparse BM25 gives exact title/article and lexical evidence an independent
-  // rank. Dense Vectorize results remain source ids only, then RRF merges both
+  // rank. Dense vector index results remain source ids only, then RRF merges both
   // bounded lists before validation reloads the full source evidence.
   const candidateId = (row: VerifiedLegalSourceEvidenceRow) => `${row.versionId}:${row.chunkId}`;
   const sparseRanking = rankSparseBm25(query, rows.results.map((row) => ({
@@ -731,7 +732,7 @@ export async function retrieveVerifiedLegalSources(
     .map((row, index) => ({
       id: candidateId(row),
       value: row,
-      // The score is intentionally rank-derived: Vectorize scores are not
+      // The score is intentionally rank-derived: vector index scores are not
       // comparable with BM25 scores.
       score: 1 / (index + 1),
     }));

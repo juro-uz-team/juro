@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import { z } from "zod";
 
 import { lawyerText } from "./lawyer-localization";
@@ -43,7 +44,7 @@ export class LawyerReviewReplyError extends Error {
 }
 
 type ReplyLifecycleInput = {
-  db: D1Database;
+  db: SqlDatabase;
   now: Date;
 };
 
@@ -147,7 +148,7 @@ export async function submitLawyerReviewReply(input: ReplyLifecycleInput & {
 }
 
 export async function listLawyerReviewReplies(input: {
-  db: D1Database;
+  db: SqlDatabase;
   status: "pending" | "approved" | "rejected";
   limit: number;
 }) {

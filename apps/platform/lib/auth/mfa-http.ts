@@ -13,7 +13,7 @@ import {
 } from "./session-management";
 import { sessionTokenFromCookie } from "./session-token";
 import {
-  requireD1,
+  requireDatabase,
   runtimeEnv,
 } from "../document-builder/storage/runtime";
 import { runtimeIdentityProtection } from "./identity-runtime";
@@ -71,7 +71,7 @@ export async function localSessionForRequest(
     throw new MfaError("LOCAL_SESSION_REQUIRED");
   }
   const session = await localSessionFromCookie(
-    requireD1(),
+    requireDatabase(),
     cookie,
     {
       touch: false,

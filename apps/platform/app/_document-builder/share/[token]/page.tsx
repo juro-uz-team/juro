@@ -1,7 +1,7 @@
 import { BrandImage } from "../../../_components/BrandImage";
 import type { Metadata } from "next";
 import { sha256 } from "../../../../lib/document-builder/share-links/crypto";
-import { requireD1 } from "../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../lib/document-builder/storage/runtime";
 import { paragraphsFromFinalText } from "../../../../lib/document-builder/generation/paragraphs";
 import { PublicDocumentView } from "../../_components/PublicDocumentView";
 import { builderText } from "../../builder-localization";
@@ -34,7 +34,7 @@ export default async function SharePage({ params, searchParams }: {
   const tokenHash = await sha256(token);
   let record: ShareRecord | null = null;
   try {
-    record = await requireD1().prepare(
+    record = await requireDatabase().prepare(
       `SELECT d.title, c.final_content AS finalContent, s.expires_at AS expiresAt, s.revoked_at AS revokedAt
        FROM document_share_links s JOIN documents d ON d.id = s.document_id
        JOIN document_current_content c ON c.document_id = d.id

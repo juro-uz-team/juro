@@ -8,7 +8,7 @@ import {
   listDocumentVersions,
 } from "../../../../../../lib/document-builder/document-versions";
 import { requireOwner } from "../../../../../../lib/document-builder/permissions";
-import { requireD1, requireR2 } from "../../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase, requireObjectStore } from "../../../../../../lib/document-builder/storage/runtime";
 
 export const dynamic = "force-dynamic";
 type Context = { params: Promise<{ id: string }> };
@@ -19,7 +19,7 @@ export async function GET(_request: Request, context: Context): Promise<Response
     const { id } = await context.params;
     const access = await requireOwner(id, user.id);
     if (!access?.workspaceId) return forbidden();
-    return jsonResponse({ versions: await listDocumentVersions({ db: requireD1(), documentId: id, workspaceId: access.workspaceId, ownerUserId: user.id }) });
+    return jsonResponse({ versions: await listDocumentVersions({ db: requireDatabase(), documentId: id, workspaceId: access.workspaceId, ownerUserId: user.id }) });
   } catch (error) { return versionError(error); }
 }
 
@@ -34,7 +34,7 @@ export async function POST(request: Request, context: Context): Promise<Response
     if (!parsed.success) return badRequest("Не удалось проверить данные версии.", "INVALID_DOCUMENT_VERSION");
     const idempotency = documentVersionIdempotencyKeySchema.safeParse(request.headers.get("idempotency-key"));
     if (!idempotency.success) return badRequest("Для сохранения версии требуется корректный Idempotency-Key.", "INVALID_IDEMPOTENCY_KEY");
-    const result = await createDocumentVersion({ db: requireD1(), bucket: requireR2(), documentId: id, workspaceId: access.workspaceId, ownerUserId: user.id, revision: parsed.data.revision, idempotencyKey: idempotency.data });
+    const result = await createDocumentVersion({ db: requireDatabase(), bucket: requireObjectStore(), documentId: id, workspaceId: access.workspaceId, ownerUserId: user.id, revision: parsed.data.revision, idempotencyKey: idempotency.data });
     return jsonResponse(result, { status: result.replayed ? 200 : 201 });
   } catch (error) { return versionError(error); }
 }

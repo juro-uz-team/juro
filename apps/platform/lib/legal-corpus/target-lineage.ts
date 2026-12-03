@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import { z } from "zod";
 
 import {
@@ -71,7 +72,7 @@ export class LegalLineageError extends Error {
 }
 
 export async function recordProvisionLineage(
-  dependencies: { db: D1Database },
+  dependencies: { db: SqlDatabase },
   untrustedInput: z.input<typeof lineageInputSchema>,
 ): Promise<void> {
   const input = lineageInputSchema.parse(untrustedInput);
@@ -109,7 +110,7 @@ export async function recordProvisionLineage(
 }
 
 export async function resolveProvisionLineage(
-  dependencies: { db: D1Database },
+  dependencies: { db: SqlDatabase },
   untrustedLeftConceptIds: string[],
   untrustedRightConceptIds: string[],
 ): Promise<ProvisionLineage[]> {
@@ -146,7 +147,7 @@ const equivalenceInputSchema = z.object({
 }).strict();
 
 export async function recordOfficialExpressionEquivalence(
-  dependencies: { db: D1Database },
+  dependencies: { db: SqlDatabase },
   untrustedInput: z.input<typeof equivalenceInputSchema>,
 ): Promise<void> {
   const parsed = equivalenceInputSchema.parse(untrustedInput);

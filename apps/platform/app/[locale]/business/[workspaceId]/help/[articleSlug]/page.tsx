@@ -2,7 +2,7 @@ import { notFound } from "next/navigation";
 
 import { KnowledgeBaseArticleView } from "../../../../../_platform/KnowledgeBaseArticleView";
 import { requireChatGPTUser } from "../../../../../chatgpt-auth";
-import { requireD1 } from "../../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../../../lib/document-builder/storage/runtime";
 import { getKnowledgeBaseArticle } from "../../../../../../lib/platform/knowledge-base";
 import { isLocale, isWorkspaceId, platformBasePath } from "../../../../../../lib/platform/routing";
 
@@ -13,7 +13,7 @@ export default async function BusinessHelpArticlePage({ params }: { params: Prom
   if (!isLocale(locale) || !isWorkspaceId(workspaceId)) notFound();
   const base = platformBasePath(locale, "business", workspaceId);
   await requireChatGPTUser(`${base}/help/${articleSlug}`);
-  const article = await getKnowledgeBaseArticle({ db: requireD1(), locale, slug: articleSlug });
+  const article = await getKnowledgeBaseArticle({ db: requireDatabase(), locale, slug: articleSlug });
   if (!article) notFound();
   return <KnowledgeBaseArticleView article={article} locale={locale} backHref={`${base}/help`} articleBaseHref={`${base}/help`} feedbackEnabled />;
 }

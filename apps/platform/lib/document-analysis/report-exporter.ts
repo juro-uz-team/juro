@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import { generateDocx } from "../document-builder/generation/docx";
 import { generatePdf } from "../document-builder/generation/pdf";
 import { correctedVersionParagraphs, type AppliedRevisionForExport, type CorrectedExportVariant } from "./corrected-export";
@@ -67,7 +68,7 @@ const formatInfo = {
 } as const;
 
 export async function requestAnalysisReportExport(input: {
-  db: D1Database;
+  db: SqlDatabase;
   analysisId: string;
   workspaceId: string;
   userId: string;
@@ -224,7 +225,7 @@ export async function requestAnalysisReportExport(input: {
 }
 
 export async function executeAnalysisReportExportJob(
-  env: { DB: D1Database; BUCKET: R2Bucket; ASSETS: Fetcher },
+  env: { DB: SqlDatabase; BUCKET: ObjectStore; ASSETS: Fetcher },
   exportId: string,
   workspaceId: string,
 ): Promise<{ status: "completed" | "already_completed"; exportId: string }> {
@@ -324,7 +325,7 @@ export async function executeAnalysisReportExportJob(
 }
 
 export async function recordAnalysisReportExportFailure(
-  db: D1Database,
+  db: SqlDatabase,
   exportId: string,
   workspaceId: string,
   error: AnalysisExportError,
@@ -357,7 +358,7 @@ export async function recordAnalysisReportExportFailure(
 }
 
 export async function reportExportForDownload(
-  db: D1Database,
+  db: SqlDatabase,
   input: { exportId: string; workspaceId: string; userId: string },
 ): Promise<ReportDownloadRow> {
   const row = await db.prepare(
@@ -373,9 +374,9 @@ export async function reportExportForDownload(
 }
 
 export async function verifyReportObject(
-  bucket: R2Bucket,
+  bucket: ObjectStore,
   row: ReportDownloadRow,
-): Promise<R2ObjectBody> {
+): Promise<StoredObjectBody> {
   const object = await bucket.get(row.r2Key!);
   if (!object || object.size !== row.sizeBytes || hex(object.checksums.sha256) !== row.sha256) {
     throw new AnalysisExportError("ANALYSIS_EXPORT_OBJECT_FAILED", false, 422);
@@ -384,7 +385,7 @@ export async function verifyReportObject(
 }
 
 export async function recordAnalysisReportDownload(
-  db: D1Database,
+  db: SqlDatabase,
   row: ReportDownloadRow,
   userId: string,
 ) {
@@ -410,7 +411,7 @@ export async function recordAnalysisReportDownload(
 }
 
 export async function deleteAnalysisReportExport(
-  env: { DB: D1Database; BUCKET: R2Bucket },
+  env: { DB: SqlDatabase; BUCKET: ObjectStore },
   input: { exportId: string; workspaceId: string; userId: string },
 ): Promise<{ status: "deleted" | "already_deleted"; exportId: string }> {
   const auditId = `analysis-export-deleted:${input.exportId}`;
@@ -471,7 +472,7 @@ export async function deleteAnalysisReportExport(
 }
 
 async function sourceRow(
-  db: D1Database,
+  db: SqlDatabase,
   exportId: string,
   workspaceId: string,
 ): Promise<SourceRow | null> {
@@ -488,7 +489,7 @@ async function sourceRow(
 }
 
 async function byIdempotency(
-  db: D1Database,
+  db: SqlDatabase,
   key: string,
   workspaceId: string,
   userId: string,
@@ -501,7 +502,7 @@ async function byIdempotency(
 }
 
 async function deletionAuditExists(
-  db: D1Database,
+  db: SqlDatabase,
   auditId: string,
   input: { exportId: string; workspaceId: string; userId: string },
 ): Promise<boolean> {
@@ -530,7 +531,7 @@ function normalizedResult(summaryJson: string) {
 }
 
 async function correctedParagraphs(
-  env: { DB: D1Database; BUCKET: R2Bucket },
+  env: { DB: SqlDatabase; BUCKET: ObjectStore },
   row: SourceRow,
   language: "ru" | "uz",
 ) {
@@ -624,7 +625,7 @@ async function asset(fetcher: Fetcher, path: string): Promise<ArrayBuffer> {
   return response.arrayBuffer();
 }
 
-async function verifyCompleted(bucket: R2Bucket, row: SourceRow) {
+async function verifyCompleted(bucket: ObjectStore, row: SourceRow) {
   if (!row.r2Key || !row.sha256 || row.sizeBytes === null) {
     throw new AnalysisExportError("ANALYSIS_EXPORT_OBJECT_FAILED", false);
   }

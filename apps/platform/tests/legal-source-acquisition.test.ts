@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../lib/storage/database";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
@@ -40,13 +41,13 @@ class FakeR2Bucket {
 }
 
 function envFixture(
-  d1: D1Database,
+  d1: SqlDatabase,
   bucket: FakeR2Bucket,
   advice = "false",
 ): LegalSourceAcquisitionEnv {
   return {
     DB: d1,
-    BUCKET: bucket as unknown as R2Bucket,
+    BUCKET: bucket as unknown as ObjectStore,
     APP_ENV: "development",
     LEGAL_ADVICE_INGESTION_ENABLED: advice,
   };

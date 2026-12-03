@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { assertSafeWrite, requireApiUser, withApiErrors } from "../../../../../../lib/document-builder/auth/api";
-import { requireD1, requireR2, runtimeEnv } from "../../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase, requireObjectStore, runtimeEnv } from "../../../../../../lib/document-builder/storage/runtime";
 import {
   AnalysisRevisionError,
   applySuggestedRevisions,
@@ -26,7 +26,7 @@ export const GET = withApiErrors(async function GET(
   const workspace = await workspaceForUser(user);
   const { analysisId } = await context.params;
   try {
-    const db = requireD1();
+    const db = requireDatabase();
     const state = await listAnalysisRevisionState(db, {
       analysisId, workspaceId: workspace.id, userId: user.id,
     });
@@ -71,8 +71,8 @@ export const POST = withApiErrors(async function POST(
   try {
     const result = await applySuggestedRevisions(
       {
-        DB: requireD1(),
-        BUCKET: requireR2(),
+        DB: requireDatabase(),
+        BUCKET: requireObjectStore(),
         LEGAL_CORPUS_USER_UPLOAD_AUTO_TRUST: runtimeEnv().LEGAL_CORPUS_USER_UPLOAD_AUTO_TRUST,
       },
       {

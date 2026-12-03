@@ -5,7 +5,7 @@ import { parseJsonRequest } from "../../../../../../lib/auth/input";
 import { runtimeIdentityProtection } from "../../../../../../lib/auth/identity-runtime";
 import { assertSafeWrite, requireApiUser, withApiErrors } from "../../../../../../lib/document-builder/auth/api";
 import { isoNow } from "../../../../../../lib/document-builder/storage/db";
-import { requireD1 } from "../../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../../../lib/document-builder/storage/runtime";
 import {
   acceptWorkspaceInvitation,
   workspaceInvitationAcceptInputSchema,
@@ -71,7 +71,7 @@ export const POST = withApiErrors(async function POST(request: Request) {
   const user = await requireApiUser();
   const tokenHash = await sha256(token);
   const normalizedEmail = normalizeEmail(user.email);
-  const db = requireD1();
+  const db = requireDatabase();
   const invitation = await workspaceInvitationByTokenHash(db, tokenHash);
   const matches = invitation && await identityEvidenceMatches(
     runtimeIdentityProtection(),

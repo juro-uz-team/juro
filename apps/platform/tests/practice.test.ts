@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../lib/storage/database";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { mkdtemp, rm } from "node:fs/promises";
@@ -220,7 +221,7 @@ test(
             ],
           );
         const session = await createEmailOtpSession(
-          db as unknown as D1Database,
+          db as unknown as SqlDatabase,
           { userId: id, userAgent: "Practice integration test" },
         );
         sessions[role] = session.token;

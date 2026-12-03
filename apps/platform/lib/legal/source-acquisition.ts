@@ -1,3 +1,4 @@
+import type { SqlDatabase, SqlStatement } from "../storage/database";
 import { z } from "zod";
 import {
   LEGAL_SOURCE_FETCH_ERROR_CODES,
@@ -42,7 +43,7 @@ export class LegalSourceAcquisitionError extends Error {
 }
 
 export type LegalSourceAcquisitionEnv = Pick<
-  Env,
+  PlatformRuntimeBindings,
   "APP_ENV" | "BUCKET" | "DB"
 > & {
   LEGAL_ADVICE_INGESTION_ENABLED: string;
@@ -127,7 +128,7 @@ function acquisitionError(error: unknown): LegalSourceAcquisitionError {
 }
 
 async function requestRow(
-  db: D1Database,
+  db: SqlDatabase,
   requestId: string,
   environment: string,
 ): Promise<FetchRequestRow | null> {
@@ -144,7 +145,7 @@ async function requestRow(
 type ScheduledCorpusRunRow = { id: string };
 
 async function scheduledCorpusRunId(
-  db: D1Database,
+  db: SqlDatabase,
   requestId: string,
   environment: string,
 ): Promise<string | null> {
@@ -285,7 +286,7 @@ export async function createLegalSourceFetchRequest(
 }
 
 async function storeRawSource(
-  bucket: R2Bucket,
+  bucket: ObjectStore,
   fetched: FetchedLegalSource,
 ): Promise<string> {
   const rawObjectKey = [
@@ -313,7 +314,7 @@ async function storeRawSource(
         },
       });
       if (!stored) {
-        throw new TypeError("R2 put did not persist the legal source object.");
+        throw new TypeError("Object storage did not persist the legal source object.");
       }
     }
     return rawObjectKey;
@@ -502,7 +503,7 @@ async function persistFetchedSource(
     `${storedVersion.id}\nnew_source_version`,
   );
   const reviewId = `lsreview_${reviewStableHash.slice(0, 32)}`;
-  const finalStatements: D1PreparedStatement[] = [];
+  const finalStatements: SqlStatement[] = [];
   if (storedVersion.status === "pending_review") {
     finalStatements.push(env.DB.prepare(`
       INSERT INTO legal_review_queue (
@@ -747,7 +748,7 @@ export async function executeLegalSourceFetchRequest(
   try {
     let started = false;
     for (let offset = 0; offset < 4; offset += 1) {
-      const startStatements: D1PreparedStatement[] = [env.DB.prepare(`
+      const startStatements: SqlStatement[] = [env.DB.prepare(`
       UPDATE legal_source_fetch_requests
       SET status = 'running',
           attempt_count = attempt_count + 1,

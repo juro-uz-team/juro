@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import {
   prepareAuthOtpChallengeEvidence,
   type PreparedChallengeLookupEvidence,
@@ -58,7 +59,7 @@ function lookupPredicate(
 }
 
 export async function reserveOtpChallenge(
-  db: D1Database,
+  db: SqlDatabase,
   input: {
     identityContext: IdentityProtectionContext;
     id: string;

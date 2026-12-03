@@ -23,7 +23,7 @@ const rootSchema = z.object({schemaVersion: z.literal(1), releaseId: z.string().
 const ROOT_LIMIT = 256 * 1_024;
 const PAGE_LIMIT = 1_024 * 1_024;
 type Reference = z.infer<typeof referenceSchema>;
-type Bucket = Pick<R2Bucket, "get">;
+type Bucket = Pick<ObjectStore, "get">;
 export type LegalReferenceQuery = z.infer<typeof lookupQuerySchema>;
 
 export function legalReferenceKey(query: LegalReferenceQuery): string {

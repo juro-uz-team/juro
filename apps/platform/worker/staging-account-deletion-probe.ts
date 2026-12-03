@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../lib/storage/database";
 import {
   accountDeletionLifecycleStatement,
   accountDeletionSubjectHash,
@@ -8,8 +9,8 @@ const PROBE_ID = /^staging-probe-[a-z0-9-]{8,80}$/;
 
 type StagingDeletionProbeEnv = {
   APP_ENV: string;
-  DB: D1Database;
-  BUCKET: R2Bucket;
+  DB: SqlDatabase;
+  BUCKET: ObjectStore;
   IDENTITY_KEYRING?: string;
   STAGING_SYNTHETIC_PROBES_ENABLED?: string;
 };
@@ -42,7 +43,7 @@ export function stagingDeletionProbeObjectKey(requestId: string): string {
  * Creates a minimal synthetic account-deletion fixture inside the deployed
  * staging runtime. The real identity keyring never leaves the Worker. The
  * fixture is deliberately unreachable in production and can only be invoked
- * through an opaque cleanup job already written to the protected D1 outbox.
+ * through an opaque cleanup job already written to the protected PostgreSQL outbox.
  */
 export async function prepareStagingDeletionProbe(
   env: StagingDeletionProbeEnv,

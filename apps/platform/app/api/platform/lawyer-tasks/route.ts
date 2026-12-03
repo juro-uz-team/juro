@@ -1,7 +1,7 @@
 import { parseJsonRequest } from "../../../../lib/auth/input";
 import { assertSafeWrite, requireApiUser, withApiErrors } from "../../../../lib/document-builder/auth/api";
 import { addNotification, isoNow } from "../../../../lib/document-builder/storage/db";
-import { requireD1 } from "../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../lib/document-builder/storage/runtime";
 import { lawyerText } from "../../../../lib/platform/lawyer-localization";
 import { activeLawyerWorkspaceParticipant } from "../../../../lib/platform/lawyer-workspace-access";
 import { lawyerTaskOperationSchema, lawyerWorkspaceOperationError } from "../../../../lib/platform/lawyer-workspace-operations";
@@ -27,7 +27,7 @@ export const POST = withApiErrors(async function POST(request: Request) {
   const locale = parsed.ok ? parsed.data.locale : "ru";
   if (!parsed.ok) return response({ code: "INVALID_INPUT", error: lawyerWorkspaceOperationError(locale, "INVALID_INPUT") }, parsed.error === "payload_too_large" ? 413 : 400);
 
-  const db = requireD1();
+  const db = requireDatabase();
   const now = isoNow();
   const participant = await activeLawyerWorkspaceParticipant(db, user.id, parsed.data.requestId, now);
   if (!participant || participant.role !== "lawyer") {

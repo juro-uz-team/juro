@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import { deleteUserDocumentVectorsForAnalysis } from "./user-document-vectors";
 
 const PURGE_BATCH_LIMIT = 100;
@@ -15,10 +16,10 @@ type RetentionRow = {
 type ObjectKeyRow = { objectKey: string | null };
 
 export type DocumentAnalysisRetentionEnv = {
-  DB: D1Database;
-  BUCKET: R2Bucket;
-  QUARANTINE_BUCKET: R2Bucket;
-  USER_DOCUMENTS_INDEX?: VectorizeIndex;
+  DB: SqlDatabase;
+  BUCKET: ObjectStore;
+  QUARANTINE_BUCKET: ObjectStore;
+  USER_DOCUMENTS_INDEX?: VectorIndex;
 };
 
 export class DocumentAnalysisRetentionError extends Error {
@@ -251,7 +252,7 @@ async function purgeDocumentAnalysis(
   }
 }
 
-async function hasActiveAnalysisObjectWriter(db: D1Database, analysisId: string): Promise<boolean> {
+async function hasActiveAnalysisObjectWriter(db: SqlDatabase, analysisId: string): Promise<boolean> {
   const row = await db.prepare(
     `SELECT EXISTS(
        SELECT 1 FROM analysis_exports
@@ -270,7 +271,7 @@ async function hasActiveAnalysisObjectWriter(db: D1Database, analysisId: string)
   return Boolean(row?.active);
 }
 
-async function analysisObjectKeys(db: D1Database, analysisId: string, fileId: string): Promise<string[]> {
+async function analysisObjectKeys(db: SqlDatabase, analysisId: string, fileId: string): Promise<string[]> {
   const analysis = await db.prepare(
     "SELECT workspace_id AS workspaceId FROM document_analyses WHERE id=? LIMIT 1",
   ).bind(analysisId).first<{ workspaceId: string }>();
@@ -291,7 +292,7 @@ async function analysisObjectKeys(db: D1Database, analysisId: string, fileId: st
   return [...keys].sort();
 }
 
-async function deleteAndVerify(bucket: R2Bucket, keys: string[]): Promise<void> {
+async function deleteAndVerify(bucket: ObjectStore, keys: string[]): Promise<void> {
   for (let start = 0; start < keys.length; start += R2_DELETE_BATCH_LIMIT) {
     const batch = keys.slice(start, start + R2_DELETE_BATCH_LIMIT);
     await bucket.delete(batch);
@@ -301,7 +302,7 @@ async function deleteAndVerify(bucket: R2Bucket, keys: string[]): Promise<void> 
   }
 }
 
-async function retentionSchemaAvailable(db: D1Database): Promise<boolean> {
+async function retentionSchemaAvailable(db: SqlDatabase): Promise<boolean> {
   const row = await db.prepare(
     `SELECT count(*) AS count FROM pragma_table_info('document_analyses')
      WHERE name IN ('resource_scope','abandoned_after','deletion_requested_at','deletion_reason','purge_attempt_count','last_purge_error')`,

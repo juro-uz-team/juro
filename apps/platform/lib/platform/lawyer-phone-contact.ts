@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import {
   normalizePhoneForLookup,
   userIdentityById,
@@ -27,7 +28,7 @@ type ParticipantRow = {
 };
 
 export async function revealLawyerRequestPhone(input: {
-  db: D1Database;
+  db: SqlDatabase;
   identity: IdentityProtectionContext;
   requestId: string;
   userId: string;

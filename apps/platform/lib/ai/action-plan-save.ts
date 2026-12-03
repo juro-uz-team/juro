@@ -1,3 +1,4 @@
+import type { SqlDatabase, SqlStatement } from "../storage/database";
 import { suggestedMatterTitle } from "../platform/plan-presentation";
 import { subscriptionFailure } from "../billing/usage";
 import { z } from "zod";
@@ -28,7 +29,7 @@ export class AiActionPlanSaveError extends Error {
 }
 
 type PlanSaveScope = {
-  db: D1Database;
+  db: SqlDatabase;
   workspaceId: string;
   userId: string;
   assistantMessageId: string;
@@ -101,7 +102,7 @@ export async function saveAiActionPlanToCase(input: PlanSaveScope): Promise<Save
   const planTitle = aiText(locale,"План действий","Harakatlar rejasi","Action plan");
   const ordinal = target?.planId ? (await db.prepare("SELECT COALESCE(max(ordinal),0) AS value FROM action_plan_steps WHERE plan_id=?")
     .bind(planId).first<{value:number}>())!.value : 0;
-  const statements: D1PreparedStatement[] = [
+  const statements: SqlStatement[] = [
     // Recheck mutable permissions and source identity in the same transaction as
     // every write. A stale read must roll back the complete confirmation.
     db.prepare(`SELECT CASE WHEN EXISTS (

@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../lib/storage/database";
 import { z } from "zod";
 import { recordDependencyHealthEvidence } from "./dependency-health-evidence";
 
@@ -18,7 +19,7 @@ const resendResponseSchema = z.object({
 }).passthrough();
 
 export type StagingEmailDeliveryProbeEnv = {
-  DB: D1Database;
+  DB: SqlDatabase;
   APP_ENV: string;
   STAGING_SYNTHETIC_PROBES_ENABLED?: string;
   RESEND_API_KEY?: string;
@@ -43,7 +44,7 @@ export type StagingEmailDeliveryProbeOptions = {
 /**
  * A scheduled invocation happens every five minutes, but this probe sends at
  * most one content-free message in each UTC day. The immutable key makes
- * provider idempotency and D1 concurrency agree without retaining recipient
+ * provider idempotency and PostgreSQL concurrency agree without retaining recipient
  * data or a message body.
  */
 export function stagingEmailDeliveryProbeKey(now = new Date()): string {

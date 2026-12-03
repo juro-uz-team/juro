@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../lib/storage/database";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
@@ -65,7 +66,7 @@ const probedKeys = [
   "lawyer_area",
 ] as const satisfies readonly DependencyHealthKey[];
 
-function probeEnv(db: D1Database) {
+function probeEnv(db: SqlDatabase) {
   return {
     APP_ENV: "production",
     PRODUCTION_SYNTHETIC_PROBES_ENABLED: "true",
@@ -97,7 +98,7 @@ function builderBucket() {
         },
       } : null;
     },
-  } as unknown as R2Bucket;
+  } as unknown as ObjectStore;
   return { bucket, objects };
 }
 

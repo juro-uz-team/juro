@@ -14,13 +14,13 @@ type CustomTemporalFilter = {
 };
 
 export function buildCustomVectorizeFilter(input: CustomTemporalFilter): NonNullable<
-  VectorizeQueryOptions["filter"]
+  VectorQueryOptions["filter"]
 > {
   // The index itself is release-scoped. Keep release_id in returned metadata
   // for fail-closed identity checks, but do not pretend it is one of the four
-  // declared Vectorize metadata indexes.
+  // declared vector index metadata indexes.
   z.string().min(1).max(200).parse(input.releaseId);
-  const filter: VectorizeVectorMetadataFilter = {
+  const filter: VectorFilter = {
     valid_from_epoch: { $lte: z.number().int().parse(input.atEpoch) },
     valid_to_epoch: { $gt: input.atEpoch },
   };
@@ -43,7 +43,7 @@ const denseMetadataSchema = z.object({
 }).passthrough();
 
 export type CustomVectorSearchIndex = {
-  query(vector: number[], options: VectorizeQueryOptions): Promise<VectorizeMatches>;
+  query(vector: number[], options: VectorQueryOptions): Promise<VectorMatches>;
 };
 
 export async function queryCustomDenseLane(
@@ -51,7 +51,7 @@ export async function queryCustomDenseLane(
   input: {
     releaseId: string;
     vector: readonly number[];
-    filter: NonNullable<VectorizeQueryOptions["filter"]>;
+    filter: NonNullable<VectorQueryOptions["filter"]>;
     topK: number;
   },
 ): Promise<Array<{ itemKey: string; vectorId: string; score: number }>> {
@@ -91,7 +91,7 @@ export type CustomCatalogCandidate = {
 };
 
 /**
- * D1-backed ownership seam. A second catalog can implement this contract once
+ * PostgreSQL-backed ownership seam. A second catalog can implement this contract once
  * measured legal-catalog size reaches the documented 7 GB sharding threshold.
  */
 export interface CustomLegalCatalog {

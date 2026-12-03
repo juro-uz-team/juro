@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../lib/storage/database";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
@@ -71,7 +72,7 @@ test("matching text retains verified document citations without adding change ci
     locale: "ru", sourceType: "lex", status: "verified", verificationState: "verified",
     verifiedAt: "2026-01-01T00:00:00Z", lastCheckedAt: "2026-01-01T00:00:00Z", contentSha256: "a".repeat(64),
   };
-  const db = { prepare() { assert.fail("Document citations should be present in the saved report"); } } as unknown as D1Database;
+  const db = { prepare() { assert.fail("Document citations should be present in the saved report"); } } as unknown as SqlDatabase;
   const sources = [source, { ...source, id: "unverified", verificationState: "pending" }];
   assert.equal(summary.totalChanges, 0);
   assert.deepEqual(await verifiedComparisonSources(db, changes, { ...summary, sources }), []);

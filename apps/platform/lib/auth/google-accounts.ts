@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import type { GoogleProof } from "./google-oauth";
 import { sha256 } from "./crypto";
 import {
@@ -35,17 +36,17 @@ type GoogleAccountRow = UserIdentityRow & {
   lawyerMarketplaceStatus: string | null;
 };
 
-export async function googleAccountUserId(db: D1Database, subjectHash: string) {
+export async function googleAccountUserId(db: SqlDatabase, subjectHash: string) {
   const account = await db.prepare("SELECT user_id AS id FROM auth_google_accounts WHERE subject_hash=?")
     .bind(subjectHash).first<{ id: string }>();
   return account?.id ?? null;
 }
 
-export function existingGoogleEmailUserId(db: D1Database, email: string) {
+export function existingGoogleEmailUserId(db: SqlDatabase, email: string) {
   return userIdByEmail(db, runtimeIdentityProtection(), email);
 }
 
-export async function storeGoogleProof(db: D1Database, proof: GoogleProof) {
+export async function storeGoogleProof(db: SqlDatabase, proof: GoogleProof) {
   await db.batch([
     db.prepare("DELETE FROM auth_google_proofs WHERE expires_at<=?").bind(new Date().toISOString()),
     db.prepare("INSERT INTO auth_google_proofs (token_hash,expires_at) VALUES (?,?)")
@@ -53,13 +54,13 @@ export async function storeGoogleProof(db: D1Database, proof: GoogleProof) {
   ]);
 }
 
-export async function consumeGoogleProof(db: D1Database, token: string) {
+export async function consumeGoogleProof(db: SqlDatabase, token: string) {
   const result = await db.prepare("DELETE FROM auth_google_proofs WHERE token_hash=? AND expires_at>?")
     .bind(await sha256(token), new Date().toISOString()).run();
   return Number(result.meta.changes) === 1;
 }
 
-export async function createGoogleAccount(db: D1Database, proof: GoogleProof, accountType: GoogleProof["request"]["accountType"], name: string) {
+export async function createGoogleAccount(db: SqlDatabase, proof: GoogleProof, accountType: GoogleProof["request"]["accountType"], name: string) {
   const userId = crypto.randomUUID();
   const now = new Date().toISOString();
   const identity = await prepareUserIdentityWrite(runtimeIdentityProtection(), { userId, email: proof.email, phone: null });
@@ -87,7 +88,7 @@ export async function createGoogleAccount(db: D1Database, proof: GoogleProof, ac
   return userId;
 }
 
-export async function googleLinkSession(db: D1Database, request: Request, proof: GoogleProof) {
+export async function googleLinkSession(db: SqlDatabase, request: Request, proof: GoogleProof) {
   const session = await localSessionFromCookie(db, request.headers.get("cookie"), {
     touch: false, identity: runtimeIdentityProtection(),
   });
@@ -95,7 +96,7 @@ export async function googleLinkSession(db: D1Database, request: Request, proof:
   return session && userId && session.userId === userId ? session : null;
 }
 
-export async function linkGoogleAccount(db: D1Database, subjectHash: string, userId: string, sessionId: string) {
+export async function linkGoogleAccount(db: SqlDatabase, subjectHash: string, userId: string, sessionId: string) {
   const now = new Date().toISOString();
   const result = await db.prepare(`INSERT INTO auth_google_accounts (subject_hash,user_id,linked_at)
     SELECT ?,u.id,? FROM user_profiles u
@@ -110,7 +111,7 @@ export async function linkGoogleAccount(db: D1Database, subjectHash: string, use
   return Number(result.meta.changes) === 1 || await googleAccountUserId(db, subjectHash) === userId;
 }
 
-export async function googleSessionResponse(db: D1Database, request: Request, proof: GoogleProof, userId: string) {
+export async function googleSessionResponse(db: SqlDatabase, request: Request, proof: GoogleProof, userId: string) {
   const profile = await db.prepare(`SELECT u.id,${USER_IDENTITY_SELECT},u.account_type AS accountType,
     u.email_verified_at AS emailVerifiedAt,u.theme_preference AS themePreference,
     u.onboarding_completed_at AS onboardingCompletedAt,lp.status AS lawyerProfileStatus,

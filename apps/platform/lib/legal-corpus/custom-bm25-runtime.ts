@@ -284,7 +284,7 @@ export async function buildCustomBm25RuntimeArtifacts(input: {
 }
 
 export async function putCustomBm25RuntimeArtifacts(
-  bucket: R2Bucket,
+  bucket: ObjectStore,
   artifacts: Awaited<ReturnType<typeof buildCustomBm25RuntimeArtifacts>>,
 ): Promise<{ descriptor: ImmutableCustomArtifactWrite; documents: ImmutableCustomArtifactWrite;
   ordinalMappings: ImmutableCustomArtifactWrite[]; membership: ImmutableCustomArtifactWrite;
@@ -314,7 +314,7 @@ export async function putCustomBm25RuntimeArtifacts(
 }
 
 export async function resolveCustomBm25RuntimeMembership(
-  bucket: R2Bucket,
+  bucket: ObjectStore,
   releaseId: string,
   mappingInventorySha256: string,
   itemKeys: readonly string[],
@@ -329,7 +329,7 @@ export async function resolveCustomBm25RuntimeMembership(
 }
 
 export async function resolveCustomBm25RuntimeMembershipEntries(
-  bucket: R2Bucket,
+  bucket: ObjectStore,
   releaseId: string,
   mappingInventorySha256: string,
   itemKeys: readonly string[],
@@ -392,7 +392,7 @@ export async function resolveCustomBm25RuntimeMembershipEntries(
 }
 
 export async function resolveCustomBm25RuntimeItemKeys(
-  bucket: R2Bucket,
+  bucket: ObjectStore,
   rawDescriptor: CustomBm25RuntimeDescriptor,
   ordinals: readonly number[],
   cache?:CustomRuntimeCache,
@@ -477,7 +477,7 @@ function findBinaryOrdinal(bytes:Uint8Array,ordinal:number,header:number,stride:
 
 const documentLoads=new WeakMap<CustomRuntimeCache,Map<string,Promise<void>>>();
 
-async function readRuntimeDocuments(bucket: R2Bucket, reference: RuntimeDocumentReference,
+async function readRuntimeDocuments(bucket: ObjectStore, reference: RuntimeDocumentReference,
   requested: ReadonlySet<number>,cache?:CustomRuntimeCache): Promise<Map<number, RuntimeDocument>> {
   if(!cache||reference.sizeBytes>64*1024*1024||!cache.canRetain(reference.sizeBytes))return loadRuntimeDocuments(bucket,reference,requested,cache);
   const identity=`documents:${reference.key}:${reference.sha256}:${reference.sizeBytes}`;
@@ -493,7 +493,7 @@ async function readRuntimeDocuments(bucket: R2Bucket, reference: RuntimeDocument
   try{return await loading;}finally{pending.delete(identity);}
 }
 
-async function loadRuntimeDocuments(bucket: R2Bucket, reference: RuntimeDocumentReference,
+async function loadRuntimeDocuments(bucket: ObjectStore, reference: RuntimeDocumentReference,
   requested: ReadonlySet<number>,cache?:CustomRuntimeCache): Promise<Map<number, RuntimeDocument>> {
   const identity=`documents:${reference.key}:${reference.sha256}:${reference.sizeBytes}`;
   const cached=cache?.get(identity);
@@ -594,7 +594,7 @@ const postingBlockSchema = z.object({
 type ScoringPostingBlock = Pick<z.infer<typeof postingBlockSchema>,
   "termHash" | "documentFrequency" | "blockMaximum" | "postings">;
 
-async function readPostingBlock(bucket: R2Bucket, termHash: string,
+async function readPostingBlock(bucket: ObjectStore, termHash: string,
   locator: z.infer<typeof postingLocatorSchema>, cache?: CustomRuntimeCache): Promise<ScoringPostingBlock> {
   indexedRetrievalSignal();
   const identity=`postings-v1:${locator.key}:${locator.offset}:${locator.length}:${locator.sha256}:${termHash}`;
@@ -632,7 +632,7 @@ async function readPostingBlock(bucket: R2Bucket, termHash: string,
   return block;
 }
 
-async function readJson<T>(bucket: R2Bucket, reference: {
+async function readJson<T>(bucket: ObjectStore, reference: {
   key: string; sizeBytes: number; sha256: string;
 }): Promise<T> {
   const bytes = await readVerifiedCustomArtifactRange(bucket, {
@@ -645,7 +645,7 @@ function bytesIndexOf(haystack: Uint8Array, needle: Uint8Array, start = 0): numb
   return Buffer.from(haystack.buffer,haystack.byteOffset,haystack.byteLength).indexOf(needle,start);
 }
 
-async function resolvePostingLocators(bucket: R2Bucket, reference: RuntimeDocumentReference,
+async function resolvePostingLocators(bucket: ObjectStore, reference: RuntimeDocumentReference,
   termHashes: readonly string[],cache?:CustomRuntimeCache) {
   const identity=`lexicon:${reference.key}:${reference.sha256}:${reference.sizeBytes}`;
   const cached=cache?.get(identity);
@@ -679,7 +679,7 @@ async function resolvePostingLocators(bucket: R2Bucket, reference: RuntimeDocume
 }
 
 export async function queryCustomBm25RuntimeBatch(
-  bucket: R2Bucket,
+  bucket: ObjectStore,
   rawDescriptor: CustomBm25RuntimeDescriptor,
   inputs: Array<{ text: string; atEpoch: number; topK: number }>,
   cache?:CustomRuntimeCache,
@@ -796,7 +796,7 @@ async function mapArtifactReads<T, R>(items: readonly T[], read: (item: T) => Pr
 }
 
 export async function queryCustomBm25Runtime(
-  bucket: R2Bucket,
+  bucket: ObjectStore,
   descriptor: CustomBm25RuntimeDescriptor,
   input: { text: string; atEpoch: number; topK: number },
 ): Promise<Array<{ ordinal: number; score: number; explicitArticleMatch?: true }>> {

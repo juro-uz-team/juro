@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import { z } from "zod";
 import {indexedRetrievalSignal} from "../runtime/indexed-retrieval";
 import type {CustomRuntimeCache} from "./custom-runtime-cache";
@@ -104,12 +105,12 @@ export type CustomSearchEnv = {
   OPENAI_API_KEY: string;
   EMBEDDING_FETCH?: typeof fetch;
   DENSE: CustomVectorSearchIndex;
-  ARTIFACTS: R2Bucket;
+  ARTIFACTS: ObjectStore;
   RUNTIME_CACHE?: CustomRuntimeCache;
   SPARSE_TRAVERSAL_CONCURRENCY?: 1 | 2;
   PREPARED_ORDINALS?: PreparedOrdinalReader;
-  CATALOG_DB: D1Database;
-  BUDGET_DB?: D1Database;
+  CATALOG_DB: SqlDatabase;
+  BUDGET_DB?: SqlDatabase;
   /** Live requests record usage; qualification keeps an explicit spending cap. */
   CUSTOM_QUERY_BUDGET_MODE?: "metered" | "capped";
   CUSTOM_SEARCH_CAPABILITY: "current" | "history";

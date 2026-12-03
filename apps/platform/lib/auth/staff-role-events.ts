@@ -1,3 +1,4 @@
+import type { SqlDatabase, SqlResult, SqlStatement } from "../storage/database";
 import { sha256 } from "./crypto";
 import type { PlatformStaffRole } from "./staff-access";
 
@@ -30,7 +31,7 @@ export type PlatformStaffRoleEventRecord = {
 };
 
 async function chainHead(
-  db: D1Database,
+  db: SqlDatabase,
   actorUserId: string,
 ): Promise<string> {
   const row = await db.prepare(
@@ -72,7 +73,7 @@ async function eventHash(
 }
 
 export async function createPlatformStaffRoleEventRecord(
-  db: D1Database,
+  db: SqlDatabase,
   input: PlatformStaffRoleEventInput,
 ): Promise<PlatformStaffRoleEventRecord> {
   const id = input.id ?? crypto.randomUUID();
@@ -85,10 +86,10 @@ export async function createPlatformStaffRoleEventRecord(
 }
 
 function eventStatement(
-  db: D1Database,
+  db: SqlDatabase,
   input: PlatformStaffRoleEventInput,
   record: PlatformStaffRoleEventRecord,
-): D1PreparedStatement {
+): SqlStatement {
   return db.prepare(
     `INSERT INTO platform_staff_role_events (
        id,actor_user_id,actor_session_id,actor_assignment_id,
@@ -124,12 +125,12 @@ function isChainConflict(error: unknown): boolean {
 }
 
 export async function batchWithPlatformStaffRoleEvent(
-  db: D1Database,
+  db: SqlDatabase,
   input: PlatformStaffRoleEventInput,
   statements: (
     record: PlatformStaffRoleEventRecord,
-  ) => D1PreparedStatement[],
-): Promise<D1Result[]> {
+  ) => SqlStatement[],
+): Promise<SqlResult[]> {
   let lastError: unknown;
   for (let attempt = 0; attempt < MAX_CHAIN_RETRIES; attempt += 1) {
     const record = await createPlatformStaffRoleEventRecord(db, input);

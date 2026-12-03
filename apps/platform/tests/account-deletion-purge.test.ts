@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../lib/storage/database";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
@@ -354,12 +355,12 @@ function seedContent(
 }
 
 function purgeEnv(
-  d1: D1Database,
+  d1: SqlDatabase,
   bucket: FakeR2Bucket,
 ): Parameters<typeof executeAccountDeletionPurge>[0] {
   return {
     DB: d1,
-    BUCKET: bucket as unknown as R2Bucket,
+    BUCKET: bucket as unknown as ObjectStore,
     ACCOUNT_DELETION_PURGE_ENABLED: "true",
     IDENTITY_KEYRING: RAW_IDENTITY_KEYRING,
   };
@@ -679,7 +680,7 @@ test("synthetic deletion probe fails closed outside explicitly enabled staging",
       prepareStagingDeletionProbe({
         APP_ENV: "production",
         DB: d1,
-        BUCKET: bucket as unknown as R2Bucket,
+        BUCKET: bucket as unknown as ObjectStore,
         IDENTITY_KEYRING: RAW_IDENTITY_KEYRING,
         STAGING_SYNTHETIC_PROBES_ENABLED: "true",
       }, requestId, NOW),
@@ -990,8 +991,8 @@ test("account deletion purges dedicated quarantine objects from the quarantine b
     quarantine.objects.add(quarantineKey);
     const result = await executeAccountDeletionPurge({
       DB: d1,
-      BUCKET: primary as unknown as R2Bucket,
-      QUARANTINE_BUCKET: quarantine as unknown as R2Bucket,
+      BUCKET: primary as unknown as ObjectStore,
+      QUARANTINE_BUCKET: quarantine as unknown as ObjectStore,
       ACCOUNT_DELETION_PURGE_ENABLED: "true",
       IDENTITY_KEYRING: RAW_IDENTITY_KEYRING,
     }, REQUEST_ID, { now: () => new Date(NOW) });

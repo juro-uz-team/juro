@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
@@ -21,7 +22,7 @@ import type { IdentityKeyring } from "../auth/keyring";
 import type { AnswerPeriod } from "../billing/entitlements";
 
 type SignedRequest = {
-  db: D1Database; workspaceId: string; userId: string; conversationId: string | null;
+  db: SqlDatabase; workspaceId: string; userId: string; conversationId: string | null;
   question: string; language: LegalRequest["language"]; format: LegalRequest["format"]; mode: LegalRequest["mode"];
   legalContextDate?: string;
   voiceRecordingId?: string;
@@ -40,7 +41,7 @@ type SignedDependencies = {
   model: string; legalDatabaseAsOf: string; sourceVersionHash: string;
   monthlyLimit?: number | null;
   answerPeriod?: AnswerPeriod;
-  validateVoice?(input: { db: D1Database; workspaceId: string; userId: string;
+  validateVoice?(input: { db: SqlDatabase; workspaceId: string; userId: string;
     recordingId: string; question: string; signal: AbortSignal }): Promise<VerifiedAnswerVoice>;
   privateObjects: ProvisionObjects;
   createExecution(input: { request: LegalRequest; runId: string; model: string }): Promise<Execution>;

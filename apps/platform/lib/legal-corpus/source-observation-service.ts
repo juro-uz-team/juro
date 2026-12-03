@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import {z} from "zod";
 import {observeCurrentLexDocument} from "../legal/lex-document-status";
 import {createSharedLexDocumentObservationReader} from "../legal/shared-source-observation";
@@ -11,7 +12,7 @@ const MARKER = "source-observation-v1";
 const responseSchema = z.object({version: z.literal(1), observation: sourceObservationSchema}).strict();
 
 export async function handleSourceObservationRequest(request: Request, env: {
-  APP_ENV: string; LEGAL_DB?: D1Database; LEGAL_SOURCE_OBSERVATIONS_ENABLED?: string;
+  APP_ENV: string; LEGAL_DB?: SqlDatabase; LEGAL_SOURCE_OBSERVATIONS_ENABLED?: string;
 }, dependencies?: {observe: (url: string) => Promise<SourceObservation>}): Promise<Response> {
   const environment = legalEnvironmentSchema.safeParse(env.APP_ENV);
   if (!environment.success || !acceptsPrivateServiceRequest(request, {environment: environment.data,

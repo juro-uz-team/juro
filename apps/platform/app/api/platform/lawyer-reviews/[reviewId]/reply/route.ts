@@ -1,6 +1,6 @@
 import { parseJsonRequest } from "../../../../../../lib/auth/input";
 import { assertSafeWrite, requireApiUser, withApiErrors } from "../../../../../../lib/document-builder/auth/api";
-import { requireD1 } from "../../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../../../lib/document-builder/storage/runtime";
 import {
   LawyerReviewReplyError,
   lawyerReviewReplyIdSchema,
@@ -26,7 +26,7 @@ export const POST = withApiErrors(async function POST(request: Request, context:
   if (!reviewId.success) return response({ code: "REVIEW_UNAVAILABLE", error: localizedLawyerReviewReplyError(locale, "REVIEW_UNAVAILABLE") }, 404);
   try {
     const reply = await submitLawyerReviewReply({
-      db: requireD1(), actorUserId: user.id, reviewId: reviewId.data,
+      db: requireDatabase(), actorUserId: user.id, reviewId: reviewId.data,
       body: parsed.data.body, clientRequestId: parsed.data.clientRequestId, now: new Date(),
     });
     return response({ ok: true, reply }, reply.replayed ? 200 : 201);

@@ -4,7 +4,7 @@ import {
 } from "../../../../lib/auth/session";
 import { consumeSessionHandoff } from "../../../../lib/auth/session-handoff";
 import { readBoundedRequestBody } from "../../../../lib/auth/input";
-import { requireD1 } from "../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../lib/document-builder/storage/runtime";
 import { isLocale, type PlatformLocale } from "../../../../lib/platform/routing";
 
 function requestLocale(request: Request): PlatformLocale {
@@ -55,7 +55,7 @@ export async function POST(request: Request): Promise<Response> {
   }
   const ticket = new URLSearchParams(body.text).get("ticket") ?? "";
   try {
-    const result = await consumeSessionHandoff(requireD1(), {
+    const result = await consumeSessionHandoff(requireDatabase(), {
       ticket,
       destinationHost: url.hostname,
       origin: request.headers.get("origin"),

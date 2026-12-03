@@ -1,3 +1,4 @@
+import type { SqlDatabase, SqlStatement } from "../storage/database";
 import { randomToken, sha256 } from "./crypto";
 import {
   identityLookupHmac,
@@ -57,7 +58,7 @@ async function continuityId(userId: string, tokenHmac: string) {
 }
 
 async function matchingContinuity(
-  db: D1Database,
+  db: SqlDatabase,
   userId: string,
   evidence: Awaited<ReturnType<typeof tokenEvidence>>,
 ) {
@@ -84,7 +85,7 @@ async function matchingContinuity(
 }
 
 export async function prepareDeviceContinuity(
-  db: D1Database,
+  db: SqlDatabase,
   keyring: IdentityKeyring | null,
   input: {
     userId: string;
@@ -130,10 +131,10 @@ function assertGuard(guard: DeviceContinuityGuard) {
 }
 
 export function deviceContinuityStatements(
-  db: D1Database,
+  db: SqlDatabase,
   prepared: PreparedDeviceContinuity,
   guard: DeviceContinuityGuard = { selectSql: "SELECT 1", bindings: [] },
-): D1PreparedStatement[] {
+): SqlStatement[] {
   assertGuard(guard);
   return [
     db.prepare(

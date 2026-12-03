@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../lib/storage/database";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {createHash} from "node:crypto";
@@ -50,7 +51,7 @@ test("reference discovery preserves all matching members and isolates revisions 
     reads.push(key);
     const value = objects.get(key);
     return value ? {size: value.byteLength, async arrayBuffer() {return value.slice().buffer;}} : null;
-  }} as unknown as R2Bucket;
+  }} as unknown as ObjectStore;
   const metadataPage = bytes({schemaVersion: 1, kind: "production-current-body-free-metadata-page",
     sourceRootSha256: "d".repeat(64), acceptedInputManifestSha256: "e".repeat(64), sourcePlanManifestSha256: "f".repeat(64),
     start: 0, items: members.map((member, index) => ({sourceOrdinal: index, sourceId: `source:${index}`,
@@ -101,7 +102,7 @@ test("reference discovery preserves all matching members and isolates revisions 
     db: {prepare() {return {bind(value: string) {assert.equal(value, releaseId); return {async first() {return {
       sourceInventorySha256, memberCount: 5, descriptorKey: `search-releases/${releaseId}/runtime/descriptor-${"a".repeat(64)}.json`,
       lookupKey: built.reference.key, lookupSha256: built.reference.sha256, lookupSizeBytes: built.reference.sizeBytes,
-    };}};}};}} as unknown as D1Database,
+    };}};}};}} as unknown as SqlDatabase,
     revalidate: async (packet, endpoint, pinned) => {
       validations++;
       assert.equal(pinned.id, releaseId);

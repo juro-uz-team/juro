@@ -1,7 +1,7 @@
 import { personalDetailsSchema, personalDetailColumns } from "../../../../lib/platform/personal-details";
 import { assertSafeWrite, requireApiUser, withApiErrors } from "../../../../lib/document-builder/auth/api";
 import { isoNow } from "../../../../lib/document-builder/storage/db";
-import { requireD1 } from "../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../lib/document-builder/storage/runtime";
 import {
   prepareUserIdentityWrite,
   resolveUserIdentity,
@@ -34,7 +34,7 @@ function localized(
 export const GET = withApiErrors(async function GET(request: Request) {
   const user = await requireApiUser(request);
   const workspace = await workspaceForUser(user);
-  const db = requireD1();
+  const db = requireDatabase();
   const [profile, workspaceRow, consents, acceptances, deletionRequest] =
     await db.batch([
     db.prepare(
@@ -162,7 +162,7 @@ export const PATCH = withApiErrors(async function PATCH(request: Request) {
     uz: "Shaxsiy ma’lumotlarni tekshiring: ism — 80, manzil — 500 belgigacha. Tug‘ilgan sana haqiqiy va kelajakda bo‘lmasligi kerak.",
     en: "Check your personal details: names allow 80 characters and address 500. Date of birth must be valid and not in the future.",
   }) }, 400);
-  const db = requireD1();
+  const db = requireDatabase();
   const storedNames = details.data.firstName ? await db.prepare(
     "SELECT last_name AS lastName,middle_name AS middleName FROM user_profiles WHERE id=?",
   ).bind(user.id).first<{ lastName: string | null; middleName: string | null }>() : null;

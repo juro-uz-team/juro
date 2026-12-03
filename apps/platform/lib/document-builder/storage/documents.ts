@@ -2,7 +2,7 @@ import { renderReceipt, suggestedDocumentTitle } from "../templates/receipt";
 import { assertTemplatePlan } from "../template-access";
 import type { ReceiptAnswers, StoredDocument, UserProfile } from "../types";
 import { ensureTemplateSeed, isoNow } from "./db";
-import { requireD1 } from "./runtime";
+import { requireDatabase } from "./runtime";
 import { workspaceForContentEditor } from "../../platform/workspace";
 
 export interface CreateDocumentInput {
@@ -15,7 +15,7 @@ export interface CreateDocumentInput {
 }
 
 export async function createStoredDocument(user: UserProfile, input: CreateDocumentInput, workspaceId?: string | null): Promise<StoredDocument> {
-  const db = requireD1();
+  const db = requireDatabase();
   const workspace = await workspaceForContentEditor(user, workspaceId);
   await assertTemplatePlan("0602001", input.answers.language === "uz-cyrl" ? "uz" : input.answers.language, workspace.id, db);
   await ensureTemplateSeed();

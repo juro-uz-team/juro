@@ -1,5 +1,5 @@
 import {
-  requireD1,
+  requireDatabase,
 } from "../document-builder/storage/runtime";
 import { ApiAuthError } from "./safe-write";
 import {
@@ -29,7 +29,7 @@ export async function requirePlatformStaffRequest(
     now: options.now,
   });
   return requirePlatformStaffAccess(
-    requireD1(),
+    requireDatabase(),
     session,
     capability,
     options,

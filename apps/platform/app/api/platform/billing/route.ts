@@ -10,7 +10,7 @@ import {
   requireApiUser,
   withApiErrors,
 } from "../../../../lib/document-builder/auth/api";
-import { requireD1, runtimeEnv } from "../../../../lib/document-builder/storage/runtime";
+import { requireDatabase, runtimeEnv } from "../../../../lib/document-builder/storage/runtime";
 import { requireSelectedWorkspace } from "../../../../lib/platform/workspace";
 import { canManageTeam } from "../../../../lib/platform/permissions";
 import { companyMemberUsage, workspaceUsage } from "../../../../lib/billing/usage";
@@ -27,7 +27,7 @@ function response(body: unknown, status = 200) {
 export const GET = withApiErrors(async function GET(request: Request) {
   const user = await requireApiUser();
   const workspace = await requireSelectedWorkspace(user, request.headers.get("x-juro-workspace-id"));
-  const db = requireD1();
+  const db = requireDatabase();
   const [records, entitlements] = await Promise.all([
     db.batch([
       db.prepare(

@@ -21,7 +21,7 @@ import {
   assertSafeWrite,
   withApiErrors,
 } from "../../../../../lib/document-builder/auth/api";
-import { requireD1 } from "../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../../lib/document-builder/storage/runtime";
 import { localizedRequestFormatError } from "../../../../../lib/auth/request-locale";
 
 export const GET = withApiErrors(async function GET(request: Request) {
@@ -57,7 +57,7 @@ export const GET = withApiErrors(async function GET(request: Request) {
   return jsonNoStore({
     available: true,
     canManage: true,
-    ...await mfaStatus(requireD1(), session.userId),
+    ...await mfaStatus(requireDatabase(), session.userId),
   });
 });
 
@@ -80,7 +80,7 @@ export const DELETE = withApiErrors(async function DELETE(request: Request) {
     const session = await localSessionForRequest(request);
     const currentToken = sessionTokenFromCookie(request.headers.get("cookie"));
     if (!currentToken) throw new MfaError("LOCAL_SESSION_REQUIRED");
-    const result = await disableMfa(requireD1(), identityKeyring(), {
+    const result = await disableMfa(requireDatabase(), identityKeyring(), {
       userId: session.userId,
       sessionId: session.sessionId,
       currentToken,

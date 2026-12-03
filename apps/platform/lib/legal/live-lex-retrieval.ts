@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import type { LegalSourceContext } from "../legal/source-context";
 import {
   retrieveDirectLegalSources,
@@ -8,8 +9,8 @@ import type { LegalDatabaseFreshness } from "./verified-retrieval";
 
 /**
  * The only runtime legal retrieval contract for user-facing AI and document
- * analysis.  It intentionally contains no D1 corpus, publication, review or
- * Vectorize dependency: the evidence is fetched from the canonical HTTPS
+ * analysis.  It intentionally contains no PostgreSQL corpus, publication, review or
+ * vector index dependency: the evidence is fetched from the canonical HTTPS
  * Lex.uz page for this request and discarded after the answer is produced.
  */
 export type LiveLexRetrieval = Pick<DirectLegalRetrieval,
@@ -53,7 +54,7 @@ export async function retrieveLiveLexSources(input: {
 
 /** Compatibility adapter for background document analysis dependency injection. */
 export async function retrieveLiveLexSourcesForDocument(
-  _db: D1Database,
+  _db: SqlDatabase,
   query: string,
   locale: "ru" | "uz",
   limit?: number,

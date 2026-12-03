@@ -1,7 +1,8 @@
+import type { SqlDatabase } from "../../../../../../../lib/storage/database";
 import { sha256 } from "../../../../../../../lib/auth/crypto";
 import { parseJsonRequest } from "../../../../../../../lib/auth/input";
 import { assertSafeWrite, requireApiUser, withApiErrors } from "../../../../../../../lib/document-builder/auth/api";
-import { requireD1 } from "../../../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../../../../lib/document-builder/storage/runtime";
 import { workspaceForUser, workspaceForUserById } from "../../../../../../../lib/platform/workspace";
 import { z } from "zod";
 
@@ -20,7 +21,7 @@ const unavailable = () => Response.json({ code: "PROPOSAL_UNAVAILABLE" }, { stat
 const unique = (error: unknown) => /UNIQUE constraint failed/i.test(error instanceof Error ? error.message : String(error));
 
 async function existingAcceptance(
-  db: D1Database,
+  db: SqlDatabase,
   input: { proposalId: string; caseId: string; workspaceId: string; userId: string },
 ): Promise<ExistingAcceptance | null> {
   return db.prepare(`SELECT a.id,a.agreement_version AS agreementVersion
@@ -44,7 +45,7 @@ export const POST = withApiErrors(async (request: Request, context: Ctx) => {
     : await workspaceForUser(user);
   if (!workspace) return Response.json({ code: "WORKSPACE_UNAVAILABLE" }, { status: 404 });
 
-  const db = requireD1();
+  const db = requireDatabase();
   const scope = { proposalId, caseId, workspaceId: workspace.id, userId: user.id };
   const existing = await existingAcceptance(db, scope);
   if (existing) {

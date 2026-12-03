@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { authLocaleFromRequest } from "../../../../../../lib/auth/request-locale";
 import { assertSafeWrite, requireApiUser, withApiErrors } from "../../../../../../lib/document-builder/auth/api";
-import { requireD1 } from "../../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../../../lib/document-builder/storage/runtime";
 import { AnalysisExportError } from "../../../../../../lib/document-analysis/exporter";
 import { requestComparisonExport } from "../../../../../../lib/document-comparison/exporter";
 import {
@@ -25,7 +25,7 @@ export const GET = withApiErrors(async function GET(
   const user = await requireApiUser();
   const workspace = await workspaceForUser(user);
   const { comparisonId } = await context.params;
-  const db = requireD1();
+  const db = requireDatabase();
   const comparison = await comparisonForUser(db, comparisonId, workspace.id, user.id);
   if (!comparison) {
     return response({
@@ -67,7 +67,7 @@ export const POST = withApiErrors(async function POST(
   const user = await requireApiUser();
   const workspace = await workspaceForContentEditor(user);
   const { comparisonId } = await context.params;
-  const db = requireD1();
+  const db = requireDatabase();
   const comparison = await comparisonForUser(db, comparisonId, workspace.id, user.id);
   if (!comparison) {
     return response({

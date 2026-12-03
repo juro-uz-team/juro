@@ -1,3 +1,4 @@
+import type { SqlDatabase, SqlStatement } from "../storage/database";
 import type { LegalSourceContext } from "../legal/source-context";
 import { parsePrivateDocumentLocator } from "../document-analysis/private-document-locator";
 import { canonicalSecondaryInternetUrl } from "./secondary-internet-url";
@@ -23,7 +24,7 @@ export type LegalCitationAccessMode = "direct" | "approved_package" | "mixed";
  * neither path supplies raw HTML or a complete legal document here.
  */
 export function legalCitationStatements(input: {
-  db: D1Database;
+  db: SqlDatabase;
   sources: readonly LegalSourceContext[];
   citations: readonly ReturnedCitation[];
   aiRunId?: string;
@@ -32,7 +33,7 @@ export function legalCitationStatements(input: {
   messageId?: string | null;
   now: string;
   sourceAccessMode: LegalCitationAccessMode;
-}): D1PreparedStatement[] {
+}): SqlStatement[] {
   if ((!input.aiRunId && !input.guestRunId) || (input.aiRunId && input.guestRunId)) {
     throw new TypeError("A direct citation must belong to exactly one AI run.");
   }

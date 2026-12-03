@@ -169,7 +169,7 @@ test("analysis JSON export is atomic, tenant-scoped, idempotent and integrity ch
         && error.code === "ANALYSIS_EXPORT_NOT_READY",
     );
 
-    const env = { DB: d1, BUCKET: bucket as unknown as R2Bucket };
+    const env = { DB: d1, BUCKET: bucket as unknown as ObjectStore };
     assert.deepEqual(await executeAnalysisExportJob(env, created.record.id, "workspace-a"), {
       status: "completed",
       exportId: created.record.id,
@@ -187,7 +187,7 @@ test("analysis JSON export is atomic, tenant-scoped, idempotent and integrity ch
       workspaceId: "workspace-a",
       userId: "user-a",
     });
-    const object = await verifyExportObject(bucket as unknown as R2Bucket, own);
+    const object = await verifyExportObject(bucket as unknown as ObjectStore, own);
     const payload = JSON.parse(await object.text()) as { schemaVersion: number; analysisId: string; result: DocumentAnalysisResult };
     assert.equal(payload.schemaVersion, 1);
     assert.equal(payload.analysisId, "analysis-a");
@@ -202,7 +202,7 @@ test("analysis JSON export is atomic, tenant-scoped, idempotent and integrity ch
     );
     await bucket.tamper(own.r2Key!);
     await assert.rejects(
-      verifyExportObject(bucket as unknown as R2Bucket, own),
+      verifyExportObject(bucket as unknown as ObjectStore, own),
       (error: unknown) => error instanceof AnalysisExportError
         && error.code === "ANALYSIS_EXPORT_OBJECT_FAILED",
     );
@@ -224,7 +224,7 @@ test("analysis export deletion is tenant-scoped, R2-first, retryable and idempot
       idempotencyKey: "analysis-export-delete-0001",
     });
     await executeAnalysisExportJob(
-      { DB: d1, BUCKET: bucket as unknown as R2Bucket },
+      { DB: d1, BUCKET: bucket as unknown as ObjectStore },
       requested.record.id,
       "workspace-a",
     );
@@ -235,7 +235,7 @@ test("analysis export deletion is tenant-scoped, R2-first, retryable and idempot
     });
     await assert.rejects(
       deleteAnalysisExport(
-        { DB: d1, BUCKET: bucket as unknown as R2Bucket },
+        { DB: d1, BUCKET: bucket as unknown as ObjectStore },
         { exportId: own.id, workspaceId: "workspace-b", userId: "user-b" },
       ),
       (error: unknown) => error instanceof AnalysisExportError
@@ -246,7 +246,7 @@ test("analysis export deletion is tenant-scoped, R2-first, retryable and idempot
     bucket.failDelete = true;
     await assert.rejects(
       deleteAnalysisExport(
-        { DB: d1, BUCKET: bucket as unknown as R2Bucket },
+        { DB: d1, BUCKET: bucket as unknown as ObjectStore },
         { exportId: own.id, workspaceId: "workspace-a", userId: "user-a" },
       ),
       (error: unknown) => error instanceof AnalysisExportError
@@ -257,14 +257,14 @@ test("analysis export deletion is tenant-scoped, R2-first, retryable and idempot
 
     bucket.failDelete = false;
     assert.deepEqual(await deleteAnalysisExport(
-      { DB: d1, BUCKET: bucket as unknown as R2Bucket },
+      { DB: d1, BUCKET: bucket as unknown as ObjectStore },
       { exportId: own.id, workspaceId: "workspace-a", userId: "user-a" },
     ), { status: "deleted", exportId: own.id });
     assert.equal(bucket.objects.has(own.r2Key!), false);
     assert.equal((sqlite.prepare("SELECT count(*) AS total FROM analysis_exports WHERE id=?").get(own.id) as { total: number }).total, 0);
     assert.equal(auditCount(sqlite, "export_deleted"), 1);
     assert.deepEqual(await deleteAnalysisExport(
-      { DB: d1, BUCKET: bucket as unknown as R2Bucket },
+      { DB: d1, BUCKET: bucket as unknown as ObjectStore },
       { exportId: own.id, workspaceId: "workspace-a", userId: "user-a" },
     ), { status: "already_deleted", exportId: own.id });
     assert.equal(auditCount(sqlite, "export_deleted"), 1);
@@ -356,7 +356,7 @@ test("document export queue completes the private R2 artifact and acknowledges e
     } satisfies MessageBatch<JobEnvelope>;
     const env = {
       DB: d1,
-      BUCKET: bucket as unknown as R2Bucket,
+      BUCKET: bucket as unknown as ObjectStore,
       APP_ENV: "development",
       ASYNC_RUNTIME_ENABLED: "true",
       CRON_ENABLED: "false",
@@ -396,7 +396,7 @@ test("invalid normalized analysis fails closed and records safe audit evidence",
     let failure: AnalysisExportError | null = null;
     try {
       await executeAnalysisExportJob(
-        { DB: d1, BUCKET: bucket as unknown as R2Bucket },
+        { DB: d1, BUCKET: bucket as unknown as ObjectStore },
         requested.record.id,
         "workspace-a",
       );

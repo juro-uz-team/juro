@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import type { PlatformLocale } from "./routing";
 
 export type LawyerWorkspaceParticipant = {
@@ -26,7 +27,7 @@ type ParticipantRow = Omit<LawyerWorkspaceParticipant, "role"> & {
  * lawyer's own default workspace must never be trusted for client case access.
  */
 export async function activeLawyerWorkspaceParticipant(
-  db: D1Database,
+  db: SqlDatabase,
   userId: string,
   requestId: string,
   now = new Date().toISOString(),
@@ -66,7 +67,7 @@ export async function activeLawyerWorkspaceParticipant(
 }
 
 export async function hasActiveLawyerDocumentGrant(
-  db: D1Database,
+  db: SqlDatabase,
   input: {
     caseId: string;
     workspaceId: string;
@@ -93,7 +94,7 @@ export async function hasActiveLawyerDocumentGrant(
  * on the current approved profile and active case grant.
  */
 export async function lawyerMessageAttachmentRecipientRole(
-  db: D1Database,
+  db: SqlDatabase,
   input: {
     documentId: string;
     recipientUserId: string;

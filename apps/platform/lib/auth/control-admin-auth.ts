@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import { createHmac, randomInt, timingSafeEqual } from "node:crypto";
 import { database } from "../storage/connection";
 import { randomToken, sha256 } from "./crypto";
@@ -87,7 +88,7 @@ export async function controlPrincipal(token: string | null) {
  const row = result.rows[0];
  if (!row) return null;
  const context = createIdentityProtectionContext(process.env.IDENTITY_PROTECTION_MODE,process.env.IDENTITY_KEYRING);
- const userId = await userIdByEmail(database() as unknown as D1Database,context,row.email);
+ const userId = await userIdByEmail(database() as unknown as SqlDatabase,context,row.email);
  return {sessionId:row.id as string, email:row.email as string, userId, expiresAt:new Date(row.expires_at).toISOString(), roles:["super_admin"] as const};
 }
 export async function revokeControlSession(token: string) {

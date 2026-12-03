@@ -1,7 +1,8 @@
+import type { SqlDatabase } from "../../../../../../lib/storage/database";
 import { z } from "zod";
 import { assertSafeWrite, requireApiUser, withApiErrors } from "../../../../../../lib/document-builder/auth/api";
 import { isoNow } from "../../../../../../lib/document-builder/storage/db";
-import { requireD1 } from "../../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../../../lib/document-builder/storage/runtime";
 
 type Context = { params: Promise<{ analysisId: string }> };
 
@@ -20,7 +21,7 @@ function validAnalysisId(value: string) {
   return /^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/iu.test(value);
 }
 
-async function accessibleAnalysis(db: D1Database, analysisId: string, userId: string) {
+async function accessibleAnalysis(db: SqlDatabase, analysisId: string, userId: string) {
   return db.prepare(
     `SELECT a.id,a.workspace_id AS workspaceId,a.case_id AS caseId
        FROM document_analyses a
@@ -40,7 +41,7 @@ export const GET = withApiErrors(async function GET(_request: Request, context: 
   const user = await requireApiUser();
   const { analysisId } = await context.params;
   if (!validAnalysisId(analysisId)) return response({ code: "ANALYSIS_UNAVAILABLE" }, 404);
-  const db = requireD1();
+  const db = requireDatabase();
   const analysis = await accessibleAnalysis(db, analysisId, user.id);
   if (!analysis) return response({ code: "ANALYSIS_UNAVAILABLE" }, 404);
   const records = await db.prepare(
@@ -60,7 +61,7 @@ export const POST = withApiErrors(async function POST(request: Request, context:
   const parsed = inputSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return response({ code: "INVALID_INPUT", error: "Комментарий может содержать до 2000 символов." }, 400);
 
-  const db = requireD1();
+  const db = requireDatabase();
   const now = isoNow();
   const target = await db.prepare(
     `SELECT a.id AS analysisId,a.workspace_id AS workspaceId,a.case_id AS caseId,v.id AS documentVersionId

@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import { z } from "zod";
 import type { BranchSelection } from "./branches";
 import { withinSignal } from "./lifetime";
@@ -16,7 +17,7 @@ const payloadSchema = z.object({
 
 /** Translate the retained UI wire contract using authenticated actor context, never payload ownership fields. */
 export async function prepareSignedAnswerRequest(input: {
-  payload: unknown; db: D1Database; workspaceId: string; userId: string; signal: AbortSignal;
+  payload: unknown; db: SqlDatabase; workspaceId: string; userId: string; signal: AbortSignal;
 }) {
   input.signal.throwIfAborted();
   const payload = payloadSchema.parse(input.payload);

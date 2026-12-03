@@ -3,7 +3,7 @@ import { z } from "zod";
 import { database } from "../../storage/connection";
 import { DOCUMENT_REGISTRY, getDocumentByCode } from "./catalog";
 import type { DocumentDefinition } from "./types";
-import { requireD1 } from "../storage/runtime";
+import { requireDatabase } from "../storage/runtime";
 const localized=z.object({ru:z.string().min(1).max(10000),uz:z.string().min(1).max(10000),"uz-cyrl":z.string().optional(),en:z.string().optional()});
 const condition=z.object({field:z.string().max(100),operator:z.enum(["equals","not-equals","includes","truthy","falsy","filled","empty"]),value:z.union([z.string(),z.number(),z.boolean()]).optional()});
 export function validateTemplate(input:unknown):DocumentDefinition {
@@ -15,7 +15,7 @@ export function validateTemplate(input:unknown):DocumentDefinition {
  for(const step of definition.questionnaire)fields(step.fields);
  return withStandardCollaboration(definition as unknown as DocumentDefinition);
 }
-export async function resolvedDocument(code: string, version?: string, db = requireD1()): Promise<DocumentDefinition | undefined> {
+export async function resolvedDocument(code: string, version?: string, db = requireDatabase()): Promise<DocumentDefinition | undefined> {
   const row = await db.prepare(`SELECT definition FROM control_template_versions WHERE code=? AND published_at IS NOT NULL ${version ? "AND version=?" : ""} ORDER BY published_at DESC, version DESC LIMIT 1`)
     .bind(...(version ? [code, version] : [code])).first<{ definition: DocumentDefinition | string }>();
   const definition = typeof row?.definition === "string" ? JSON.parse(row.definition) as DocumentDefinition : row?.definition ?? getDocumentByCode(code);

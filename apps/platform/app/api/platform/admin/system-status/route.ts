@@ -2,7 +2,7 @@ import { z } from "zod";
 import { parseJsonRequest } from "../../../../../lib/auth/input";
 import { assertSafeWrite } from "../../../../../lib/auth/safe-write";
 import { requirePlatformStaffRequest, withPlatformStaffErrors } from "../../../../../lib/auth/staff-http";
-import { requireD1, runtimeEnv } from "../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase, runtimeEnv } from "../../../../../lib/document-builder/storage/runtime";
 import { dependencyHealthEnvironment } from "../../../../../lib/operations/dependency-health";
 import {
   appendStatusIncidentUpdate,
@@ -26,7 +26,7 @@ function json(body: unknown, status = 200): Response {
 async function getSystemStatus(request: Request): Promise<Response> {
   await requirePlatformStaffRequest(request, "staff.operations.manage", { freshMfaWithinMs: 15 * 60 * 1_000 });
   return json(await readStatusIncidentAdminDashboard({
-    db: requireD1(),
+    db: requireDatabase(),
     environment: dependencyHealthEnvironment(runtimeEnv().APP_ENV),
   }));
 }
@@ -41,13 +41,13 @@ async function postSystemStatus(request: Request): Promise<Response> {
   try {
     if (parsed.data.action === "create") {
       return json(await createStatusIncident({
-        db: requireD1(),
+        db: requireDatabase(),
         actorUserId: staff.userId,
         value: parsed.data.value,
       }), 201);
     }
     return json(await appendStatusIncidentUpdate({
-      db: requireD1(),
+      db: requireDatabase(),
       actorUserId: staff.userId,
       value: parsed.data.value,
     }));

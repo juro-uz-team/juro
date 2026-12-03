@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import type {Pool} from "pg";
 import type {PostgresDatabase} from "../storage/postgres";
 import {PreparedEvidenceStore} from "../storage/prepared-evidence-objects";
@@ -40,7 +41,7 @@ export async function createAcceptedPreparedCorpusRuntime(input:{pool:Pool;objec
     // separate eight-million-byte admission limit.
     const sourceOptions={adviceEnabled:false,crawlDelayMode:"proceed" as const,maxBytes:16*1024*1024};
     return {release:selected.release,numeric:input.transport[capability],
-      embedding:{apiKey:input.apiKey,budgetDatabase:input.budgetDatabase as unknown as D1Database,budgetMode:"metered" as const},
+      embedding:{apiKey:input.apiKey,budgetDatabase:input.budgetDatabase as unknown as SqlDatabase,budgetMode:"metered" as const},
       fetch:(url:string,signal?:AbortSignal)=>fetchLegalSource(url,{...sourceOptions,
         fetchImpl:(request,init)=>fetchImpl(request,{...init,...(signal?{signal:AbortSignal.any([signal,...(init?.signal?[init.signal]:[])])}:{})})}),
       capture:{bucket:bucket(selected.evidenceStore.namespace),store:selected.evidenceStore,

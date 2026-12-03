@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import { z } from "zod";
 
 export const legalFactUpdateSchema = z.object({ factId: z.string().uuid(), status: z.enum(["confirmed", "rejected"]) }).strict();
@@ -7,7 +8,7 @@ export class LegalFactUnavailable extends Error {
 
 /** User confirmation changes saved case context, never the authority of a legal source. */
 export async function updateLegalFact(input: {
-  db: D1Database; workspaceId: string; userId: string; factId: string; status: "confirmed" | "rejected";
+  db: SqlDatabase; workspaceId: string; userId: string; factId: string; status: "confirmed" | "rejected";
 }) {
   const fields = legalFactUpdateSchema.parse({ factId: input.factId, status: input.status });
   const now = new Date().toISOString();

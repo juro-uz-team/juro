@@ -120,7 +120,7 @@ test("URL import route and RU/UZ/EN UI expose no credential forwarding or fake s
   assert.match(route, /workspaceForContentEditor/);
   assert.match(route, /parseJsonRequest\(request, publicDocumentUrlIntentSchema, 4_096\)/);
   assert.match(route, /ANALYSIS_QUEUED/);
-  assert.doesNotMatch(route, /requireQuarantineR2|quarantined|MALWARE_SCAN|FILE_SCAN_/);
+  assert.doesNotMatch(route, /requireQuarantineStore|quarantined|MALWARE_SCAN|FILE_SCAN_/);
   assert.match(ui, /publicUrlImportEnabled && <div className="review-source-switch"/);
   assert.match(ui, /inputKind === "url" \? importUrl : upload/);
   assert.match(copy, /Контролируемая beta-функция временно недоступна/);
@@ -144,8 +144,8 @@ class MemoryBucket {
       const bytes = new Uint8Array(await new Response(value as BodyInit | null).arrayBuffer());
       this.objects.set(key, bytes);
       const sha256 = await crypto.subtle.digest("SHA-256", bytes);
-      return { key, size: bytes.byteLength, checksums: { sha256 } } as R2Object;
+      return { key, size: bytes.byteLength, checksums: { sha256 } } as StoredObject;
     },
     delete: async (key: string) => { this.objects.delete(key); },
-  } as unknown as R2Bucket;
+  } as unknown as ObjectStore;
 }

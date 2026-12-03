@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import { z } from "zod";
 import type { PlatformStaffAccess } from "../auth/staff-access";
 import { aiFeedbackTypeSchema } from "./feedback";
@@ -176,7 +177,7 @@ function canonicalEvent(event: Omit<StoredAccessEvent, "eventHash"> | StoredAcce
   }]);
 }
 
-async function storedEvents(db: D1Database, actorUserId?: string): Promise<StoredAccessEvent[]> {
+async function storedEvents(db: SqlDatabase, actorUserId?: string): Promise<StoredAccessEvent[]> {
   const where = actorUserId ? "WHERE actor_user_id=?" : "";
   const result = await db.prepare(
     `SELECT id,actor_user_id AS actorUserId,actor_session_id AS actorSessionId,
@@ -194,7 +195,7 @@ async function storedEvents(db: D1Database, actorUserId?: string): Promise<Store
   return result.results;
 }
 
-async function resolutionContents(db: D1Database): Promise<Map<string, ResolutionContent>> {
+async function resolutionContents(db: SqlDatabase): Promise<Map<string, ResolutionContent>> {
   const result = await db.prepare(
     `SELECT event.id AS eventId,content.feedback_id AS feedbackId,
       content.reviewer_user_id AS reviewerUserId,
@@ -211,7 +212,7 @@ async function resolutionContents(db: D1Database): Promise<Map<string, Resolutio
 }
 
 export async function verifyAiQualityReviewHistory(
-  db: D1Database,
+  db: SqlDatabase,
   actorUserId?: string,
 ): Promise<{ valid: boolean; checked: number }> {
   const events = await storedEvents(db, actorUserId);
@@ -257,7 +258,7 @@ function parseStructuredOutput(value: string | null): unknown {
   try { return JSON.parse(value) as unknown; } catch { return null; }
 }
 
-async function detail(db: D1Database, feedbackId: string): Promise<AiQualityReviewDetail> {
+async function detail(db: SqlDatabase, feedbackId: string): Promise<AiQualityReviewDetail> {
   const row = await db.prepare(
     `SELECT feedback.id AS feedbackId,feedback.feedback_type AS feedbackType,
       feedback.comment AS feedbackComment,feedback.updated_at AS feedbackUpdatedAt,
@@ -283,7 +284,7 @@ async function detail(db: D1Database, feedbackId: string): Promise<AiQualityRevi
 }
 
 async function queueRows(
-  db: D1Database,
+  db: SqlDatabase,
   filters: z.output<typeof filtersSchema>,
 ): Promise<AiQualityQueueRow[]> {
   const where: string[] = [];
@@ -322,7 +323,7 @@ async function queueRows(
 }
 
 async function appendEvent(input: {
-  db: D1Database;
+  db: SqlDatabase;
   staff: PlatformStaffAccess;
   action: AccessAction;
   feedbackId: string | null;
@@ -432,7 +433,7 @@ async function appendEvent(input: {
 }
 
 export async function executeAiQualityReview(input: {
-  db: D1Database;
+  db: SqlDatabase;
   staff: PlatformStaffAccess;
   request: AiQualityReviewRequest;
   now?: Date;
@@ -483,7 +484,7 @@ export async function executeAiQualityReview(input: {
 }
 
 export async function recordAiQualityEvaluationEvidenceExport(input: {
-  db: D1Database;
+  db: SqlDatabase;
   staff: PlatformStaffAccess;
   evaluationRunId: string;
   applicationCommit: string;

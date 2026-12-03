@@ -12,9 +12,7 @@ process.on("SIGINT", () => controller.abort());
 try {
     await runSourceObserverLoop({
       signal: controller.signal,
-      // The PostgreSQL adapter implements the query API; D1's unused dump API
-      // is intentionally absent from the self-hosted storage boundary.
-      refresh: () => refreshPublicSourceObservations({db: database("legal") as unknown as D1Database,
+      refresh: () => refreshPublicSourceObservations({db: database("legal"),
         readPublisher: (url, options) => readNativePublisherObservation(url, {...options,
           signal: AbortSignal.any([controller.signal, AbortSignal.timeout(15_000)])})}),
       reportError: error => console.error("Publisher observation refresh failed",

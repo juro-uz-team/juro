@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import { z } from "zod";
 import { savedCitationDetails } from "./citation-details";
 import { withinSignal } from "./lifetime";
@@ -5,7 +6,7 @@ import { parsePrivateDocumentLocator } from "../document-analysis/private-docume
 import { openPrivateSavedCitation } from "./private-citation";
 import { openSavedCitation } from "./citation-storage";
 
-type Actor = { db: D1Database; workspaceId: string; userId: string };
+type Actor = { db: SqlDatabase; workspaceId: string; userId: string };
 const identifier = z.string().min(1).max(240);
 const querySchema = z.object({ sourceId: identifier.optional(), sourceUrl: z.url().max(2048), article: z.string().max(1000).optional(),
   format: z.literal("pdf").optional() }).strict();

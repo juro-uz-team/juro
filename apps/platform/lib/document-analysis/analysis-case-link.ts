@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import { z } from "zod";
 
 export const analysisCaseLinkInputSchema = z.object({
@@ -40,7 +41,7 @@ export type AnalysisCaseLinkResult = {
 };
 
 export async function changeAnalysisCaseLink(input: {
-  db: D1Database;
+  db: SqlDatabase;
   workspaceId: string;
   userId: string;
   analysisId: string;
@@ -140,7 +141,7 @@ export async function analysisCaseLinkRequestHash(analysisId: string, caseId: st
 }
 
 async function projection(
-  db: D1Database,
+  db: SqlDatabase,
   analysisId: string,
   workspaceId: string,
   userId: string,
@@ -153,7 +154,7 @@ async function projection(
 }
 
 async function findEvent(
-  db: D1Database,
+  db: SqlDatabase,
   workspaceId: string,
   userId: string,
   idempotencyKey: string,

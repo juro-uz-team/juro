@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../lib/storage/database";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { PostgresDatabase } from "../lib/storage/postgres";
@@ -82,8 +83,8 @@ test("repeated failed authentication accumulates PostgreSQL rate limits atomical
   const key = await sha256(`password-login:email:${email}`);
   const input = {email,requestIp:null,now:new Date()};
   try {
-    for (let attempt=0;attempt<3;attempt++) await recordPasswordLoginFailure(db as unknown as D1Database,input);
-    assert.equal((await passwordLoginRateLimit(db as unknown as D1Database,input)).allowed,false);
+    for (let attempt=0;attempt<3;attempt++) await recordPasswordLoginFailure(db as unknown as SqlDatabase,input);
+    assert.equal((await passwordLoginRateLimit(db as unknown as SqlDatabase,input)).allowed,false);
     assert.equal(await db.prepare("SELECT failure_count FROM auth_password_rate_limits WHERE scope_key=?").bind(key).first("failure_count"),3);
   } finally {
     await db.prepare("DELETE FROM auth_password_rate_limits WHERE scope_key=?").bind(key).run();
@@ -97,7 +98,7 @@ test("provider accounting persists both attempts and accumulates their token tot
   const model = `synthetic-${crypto.randomUUID()}`;
   const now = new Date().toISOString();
   try {
-    for (let attempt=0;attempt<2;attempt++) await recordProviderUsage({db:db as unknown as D1Database,
+    for (let attempt=0;attempt<2;attempt++) await recordProviderUsage({db:db as unknown as SqlDatabase,
       environment:"development",workspaceId:null,userId:null,feature:"test_accounting",operation:"generate",provider:"openai",
       model,inputTokens:10,outputTokens:2,status:"succeeded",startedAt:now,completedAt:now});
     assert.deepEqual(await db.prepare("SELECT request_count,input_tokens,output_tokens FROM ai_cost_daily_aggregates WHERE model=?").bind(model).first(),

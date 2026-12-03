@@ -1,3 +1,4 @@
+import type { SqlDatabase, SqlStatement } from "../storage/database";
 import { normalizeEmail } from "./crypto";
 import type { PreparedDeviceContinuity } from "./device-continuity";
 import {
@@ -23,7 +24,7 @@ export type PreparedSecurityNotificationJob = {
   jobId: string;
   outboxId: string;
   eventType: LoginSecurityNotificationEvent;
-  statements: (guard: SecurityEventGuard) => D1PreparedStatement[];
+  statements: (guard: SecurityEventGuard) => SqlStatement[];
 };
 
 function comparableRegionChanged(
@@ -63,7 +64,7 @@ function boundedDeviceName(value: string): string {
 }
 
 export async function prepareLoginSecurityNotification(
-  db: D1Database,
+  db: SqlDatabase,
   input: {
     config: LoginSecurityNotificationConfig;
     userId: string;

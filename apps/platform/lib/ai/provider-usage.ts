@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import { z } from "zod";
 import {
   evaluateProviderCostControl,
@@ -18,7 +19,7 @@ type PriceRow = {
 };
 
 export type ProviderUsageInput = {
-  db: D1Database;
+  db: SqlDatabase;
   environment: "development" | "staging" | "production";
   workspaceId: string | null;
   userId: string | null;
@@ -141,7 +142,7 @@ function safeProviderRequestId(value: string | null | undefined): string | null 
 }
 
 async function activePrice(
-  db: D1Database,
+  db: SqlDatabase,
   provider: ProviderName,
   model: string,
   operation: string,
@@ -341,7 +342,7 @@ function priceSourceAllowed(provider: ProviderName, value: string | null | undef
 }
 
 export async function createAiModelPriceVersion(input: {
-  db: D1Database;
+  db: SqlDatabase;
   actorUserId: string;
   value: z.input<typeof priceMutationSchema>;
   now?: Date;
@@ -381,7 +382,7 @@ export async function createAiModelPriceVersion(input: {
 }
 
 export async function readAiCostDashboard(input: {
-  db: D1Database;
+  db: SqlDatabase;
   environment: "development" | "staging" | "production";
   days?: number;
   now?: Date;

@@ -1,4 +1,4 @@
-import { requireD1 } from "../document-builder/storage/runtime";
+import { requireDatabase } from "../document-builder/storage/runtime";
 import { assertSafeWrite } from "./safe-write";
 import { logoutResponseHeaders } from "./logout-response";
 import {
@@ -8,14 +8,14 @@ import {
 import { sessionTokenFromCookie } from "./session-token";
 
 type LogoutDependencies = {
-  database: typeof requireD1;
+  database: typeof requireDatabase;
   sessionFromCookie: typeof localSessionFromCookie;
   revokeSession: typeof revokeOneSession;
   reportFailure: (error: unknown) => void;
 };
 
 const defaultDependencies: LogoutDependencies = {
-  database: requireD1,
+  database: requireDatabase,
   sessionFromCookie: localSessionFromCookie,
   revokeSession: revokeOneSession,
   reportFailure(error) {
@@ -88,7 +88,7 @@ export async function handleLogout(
   const headers = logoutResponseHeaders(request.url);
   const raw = request.headers.get("cookie") ?? "";
   // An already signed-out browser has no server session to revoke. Avoid
-  // turning an idempotent logout into a 503 merely because D1 is unavailable
+  // turning an idempotent logout into a 503 merely because PostgreSQL is unavailable
   // (or its runtime binding cannot be resolved) when no bearer exists.
   if (!sessionTokenFromCookie(raw)) {
     if (navigation) {

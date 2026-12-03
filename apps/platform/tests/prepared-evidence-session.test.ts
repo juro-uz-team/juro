@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../lib/storage/database";
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
 import {createServer} from "node:http";
@@ -195,7 +196,7 @@ test("native gateway composes budgeted embeddings and numeric transport with com
   await new Promise<void>(resolve=>server.listen(0,"127.0.0.1",resolve));
   t.after(()=>new Promise<void>((resolve,reject)=>server.close(error=>error?reject(error):resolve())));
   const address=server.address();assert.ok(address&&typeof address!=="string");
-  const budgetDatabase={prepare(){return {bind(){return {async run(){calls.push("budget");return {success:true};}};}};}} as unknown as D1Database;
+  const budgetDatabase={prepare(){return {bind(){return {async run(){calls.push("budget");return {success:true};}};}};}} as unknown as SqlDatabase;
   const runtime=createPreparedNativeResearchRuntime({release,capture:f.input,fetch:f.input.fetch,
     numeric:{url:`http://127.0.0.1:${address.port}`,token:"test-token-".repeat(5),workerSha256:"a".repeat(64)},
     embedding:{apiKey:"test-only-key",budgetDatabase,budgetMode:"metered",fetch:async(_url,init)=>{

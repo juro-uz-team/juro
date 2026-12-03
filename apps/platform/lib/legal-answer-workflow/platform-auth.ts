@@ -1,5 +1,5 @@
 import { requireApiUser } from "../document-builder/auth/api";
-import { requireD1 } from "../document-builder/storage/runtime";
+import { requireDatabase } from "../document-builder/storage/runtime";
 import { workspaceForUser, workspaceForUserById } from "../platform/workspace";
 import { isWorkspaceId } from "../platform/routing";
 import { withinSignal } from "./lifetime";
@@ -13,7 +13,7 @@ export async function authenticateSignedAnswer(request: Request, signal: AbortSi
     : workspaceForUserById(user.id, selected, { activate: false }));
   if (!workspace) throw new Error("WORKSPACE_ACCESS_DENIED");
   signal.throwIfAborted();
-  return { db: requireD1(), workspaceId: workspace.id, userId: user.id };
+  return { db: requireDatabase(), workspaceId: workspace.id, userId: user.id };
 }
 
 /** Compatibility boundary for retained saved-content actions. */

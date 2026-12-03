@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../lib/storage/database";
 import assert from "node:assert/strict";
 import {pbkdf2Sync,randomBytes} from "node:crypto";
 import {DatabaseSync} from "node:sqlite";
@@ -18,7 +19,7 @@ test("known production password hashes verify without accepting other weak work 
 test("legacy upgrade preserves password age and cannot overwrite a concurrent password reset",async()=>{
   const sqlite=new DatabaseSync(":memory:");
   sqlite.exec("CREATE TABLE user_password_credentials (user_id text PRIMARY KEY,algorithm text,iterations integer,salt_base64url text,hash_base64url text,password_changed_at text,updated_at text)");
-  const db={prepare(sql:string){return {bind(...values:unknown[]){return {async run(){return {meta:{changes:sqlite.prepare(sql).run(...values as (string|number)[]).changes}};}};}};}} as unknown as D1Database;
+  const db={prepare(sql:string){return {bind(...values:unknown[]){return {async run(){return {meta:{changes:sqlite.prepare(sql).run(...values as (string|number)[]).changes}};}};}};}} as unknown as SqlDatabase;
   const password="A preserved production passphrase",credential=legacy(password);
   const insert=()=>sqlite.prepare("INSERT INTO user_password_credentials VALUES(?,?,?,?,?,?,?)").run(credential.userId,credential.algorithm,credential.iterations,credential.saltBase64url,credential.hashBase64url,credential.passwordChangedAt,credential.passwordChangedAt);
   try {

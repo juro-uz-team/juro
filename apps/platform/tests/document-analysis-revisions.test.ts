@@ -76,7 +76,7 @@ test("analysis revisions are tenant-scoped, reviewable, idempotent and create im
     seedTenant(sqlite, "user-b", "workspace-b", "analysis-b", "file-b");
     const source = "Срок определяется дополнительно. Оплата производится после подписания акта.";
     const sourceVersion = await storeInitialAnalysisDocumentVersion(
-      { DB: d1, BUCKET: bucket as unknown as R2Bucket },
+      { DB: d1, BUCKET: bucket as unknown as ObjectStore },
       { analysisId: "analysis-a", workspaceId: "workspace-a", ownerUserId: "user-a", fileName: "contract.pdf", text: source },
     );
     assert.equal(sourceVersion.version, 1);
@@ -107,7 +107,7 @@ test("analysis revisions are tenant-scoped, reviewable, idempotent and create im
       analysisId: "analysis-a", workspaceId: "workspace-a", userId: "user-a", mode: "selected" as const,
       revisionIds: [revisionId], idempotencyKey: "analysis-revision-integration-0001",
     };
-    const applied = await applySuggestedRevisions({ DB: d1, BUCKET: bucket as unknown as R2Bucket }, input);
+    const applied = await applySuggestedRevisions({ DB: d1, BUCKET: bucket as unknown as ObjectStore }, input);
     assert.equal(applied.version.version, 2);
     assert.equal(applied.partial, false);
     const correctedKey = (sqlite.prepare(
@@ -124,7 +124,7 @@ test("analysis revisions are tenant-scoped, reviewable, idempotent and create im
       () => sqlite.prepare("UPDATE analysis_document_versions SET file_name='changed.md' WHERE id=?").run(applied.version.id),
       /analysis_document_version_immutable/,
     );
-    const replay = await applySuggestedRevisions({ DB: d1, BUCKET: bucket as unknown as R2Bucket }, input);
+    const replay = await applySuggestedRevisions({ DB: d1, BUCKET: bucket as unknown as ObjectStore }, input);
     assert.equal(replay.replay, true);
     assert.equal(replay.version.id, applied.version.id);
     assert.equal((sqlite.prepare("SELECT count(*) AS count FROM analysis_document_versions WHERE analysis_id='analysis-a'").get() as { count: number }).count, 2);
@@ -163,7 +163,7 @@ test("stale unattached analysis version objects are fenced, deleted, and audited
 
     const result = await reconcileAnalysisVersionObjectWrites({
       db: d1,
-      bucket: bucket as unknown as R2Bucket,
+      bucket: bucket as unknown as ObjectStore,
       now: reconciliationNow,
       graceMs: 60_000,
     });
@@ -190,7 +190,7 @@ test("concurrent correction writers leave one attached version and a reclaimable
   try {
     seedTenant(sqlite, "user-a", "workspace-a", "analysis-a", "file-a");
     await storeInitialAnalysisDocumentVersion(
-      { DB: d1, BUCKET: bucket as unknown as R2Bucket },
+      { DB: d1, BUCKET: bucket as unknown as ObjectStore },
       { analysisId: "analysis-a", workspaceId: "workspace-a", ownerUserId: "user-a", fileName: "contract.pdf", text: "Срок определяется дополнительно." },
     );
     sqlite.prepare("UPDATE document_analyses SET status='completed',summary_json='{}',result_sha256=? WHERE id='analysis-a'").run("a".repeat(64));
@@ -205,11 +205,11 @@ test("concurrent correction writers leave one attached version and a reclaimable
     const synchronized = batchBarrier(d1, 2);
     const outcomes = await Promise.allSettled([
       applySuggestedRevisions(
-        { DB: synchronized, BUCKET: bucket as unknown as R2Bucket },
+        { DB: synchronized, BUCKET: bucket as unknown as ObjectStore },
         { analysisId: "analysis-a", workspaceId: "workspace-a", userId: "user-a", mode: "selected", revisionIds: [revisionId], idempotencyKey: "analysis-race-writer-one-0001" },
       ),
       applySuggestedRevisions(
-        { DB: synchronized, BUCKET: bucket as unknown as R2Bucket },
+        { DB: synchronized, BUCKET: bucket as unknown as ObjectStore },
         { analysisId: "analysis-a", workspaceId: "workspace-a", userId: "user-a", mode: "selected", revisionIds: [revisionId], idempotencyKey: "analysis-race-writer-two-0001" },
       ),
     ]);
@@ -231,7 +231,7 @@ test("concurrent correction writers leave one attached version and a reclaimable
     ).get() as { updatedAt: string }).updatedAt;
     const result = await reconcileAnalysisVersionObjectWrites({
       db: d1,
-      bucket: bucket as unknown as R2Bucket,
+      bucket: bucket as unknown as ObjectStore,
       now: new Date(Date.parse(latestUpdate) + 60 * 60 * 1_000).toISOString(),
       graceMs: 60_000,
     });
@@ -252,7 +252,7 @@ test("ambiguous excerpts fail closed without a corrected version", async () => {
   try {
     seedTenant(sqlite, "user-a", "workspace-a", "analysis-a", "file-a");
     await storeInitialAnalysisDocumentVersion(
-      { DB: d1, BUCKET: bucket as unknown as R2Bucket },
+      { DB: d1, BUCKET: bucket as unknown as ObjectStore },
       { analysisId: "analysis-a", workspaceId: "workspace-a", ownerUserId: "user-a", fileName: "contract.pdf", text: "Штраф начисляется. Штраф начисляется." },
     );
     sqlite.prepare("UPDATE document_analyses SET status='completed',summary_json='{}',result_sha256=? WHERE id='analysis-a'").run("a".repeat(64));
@@ -262,7 +262,7 @@ test("ambiguous excerpts fail closed without a corrected version", async () => {
     });
     await assert.rejects(
       applySuggestedRevisions(
-        { DB: d1, BUCKET: bucket as unknown as R2Bucket },
+        { DB: d1, BUCKET: bucket as unknown as ObjectStore },
         { analysisId: "analysis-a", workspaceId: "workspace-a", userId: "user-a", mode: "all", revisionIds: [], idempotencyKey: "analysis-revision-ambiguous-0001" },
       ),
       (error: unknown) => error instanceof AnalysisRevisionError && error.code === "ANALYSIS_REVISION_NO_APPLICABLE_CHANGES",

@@ -1,3 +1,4 @@
+import type { SqlDatabase, SqlStatement } from "../storage/database";
 import { z } from "zod";
 
 import {
@@ -71,11 +72,11 @@ export class LegalTemporalError extends Error {
 }
 
 export async function recordProvisionTemporalEvidence(
-  dependencies: { db: D1Database },
+  dependencies: { db: SqlDatabase },
   untrustedInput: TemporalEvidenceInput,
 ): Promise<void> {
   const input = temporalEvidenceSchema.parse(untrustedInput);
-  const statements: D1PreparedStatement[] = [
+  const statements: SqlStatement[] = [
     dependencies.db.prepare(`INSERT OR IGNORE INTO legal_text_revision_validity
       (text_revision_id,valid_from,valid_to,recorded_at) VALUES (?,?,?,?)`).bind(
       input.textRevisionId,
@@ -267,7 +268,7 @@ const providerMetadataSchema = z.object({
 }).strict();
 
 export async function assertSearchReleaseMetadataParity(
-  dependencies: { db: D1Database },
+  dependencies: { db: SqlDatabase },
   searchReleaseId: string,
   untrustedProviderMetadata: z.input<typeof providerMetadataSchema>[],
 ) {

@@ -13,8 +13,8 @@ import { apiError, badRequest, forbidden, jsonResponse, notFound } from "../../.
 import { getDocumentAccess, hasDocumentPermission, loadStoredDocument } from "../../../../../../lib/document-builder/permissions";
 import type { ParticipantRole } from "../../../../../../lib/document-builder/registry";
 import { addActivity, addNotification, isoNow } from "../../../../../../lib/document-builder/storage/db";
-import { requireD1 } from "../../../../../../lib/document-builder/storage/runtime";
-import { requireR2 } from "../../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../../../lib/document-builder/storage/runtime";
+import { requireObjectStore } from "../../../../../../lib/document-builder/storage/runtime";
 import {
   applyProjectedDocumentContentVersion,
   createDocumentVersion,
@@ -35,11 +35,11 @@ async function canEditSharedDraft(access: NonNullable<Awaited<ReturnType<typeof 
     const definition = await resolvedDocument(document.templateCode, document.templateVersion ?? undefined);
     if (definition && (!definition.collaboration.enabled || !definition.collaboration.allowDirectEditing)) return false;
   }
-  return !(await workspaceEntitlements(requireD1(), workspaceId)).readOnly;
+  return !(await workspaceEntitlements(requireDatabase(), workspaceId)).readOnly;
 }
 
 async function snapshot(documentId: string): Promise<Record<string, unknown>> {
-  const db = requireD1();
+  const db = requireDatabase();
   const identityContext = runtimeIdentityProtection();
   const [collaborators, comments, proposals, activity] = await Promise.all([
     db.prepare(
@@ -178,7 +178,7 @@ export async function POST(request: Request, context: Context): Promise<Response
     if (!document) return notFound();
     const body = await request.json() as Record<string, unknown>;
     const action = typeof body.action === "string" ? body.action : "";
-    const db = requireD1();
+    const db = requireDatabase();
     const now = isoNow();
 
     if (action === "edit_draft") {
@@ -411,7 +411,7 @@ export async function POST(request: Request, context: Context): Promise<Response
         const nextText = current.finalContent.replace(proposal.oldText, () => proposal.newText);
         await applyProjectedDocumentContentVersion({
           db,
-          bucket: requireR2(),
+          bucket: requireObjectStore(),
           documentId: id,
           workspaceId: access.workspaceId,
           ownerUserId: document.ownerUserId,
@@ -457,7 +457,7 @@ export async function POST(request: Request, context: Context): Promise<Response
       if (access.role !== "collaborator" || !hasDocumentPermission(access, "approve_document")) return forbidden();
       if (!access.workspaceId) return forbidden();
       await createDocumentVersion({
-        db, bucket: requireR2(), documentId: id, workspaceId: access.workspaceId,
+        db, bucket: requireObjectStore(), documentId: id, workspaceId: access.workspaceId,
         ownerUserId: document.ownerUserId, revision: document.revision, source: "approval",
         idempotencyKey: `builder-auto-collaborator-approval-${id}-${document.revision}-${user.id}`,
       });

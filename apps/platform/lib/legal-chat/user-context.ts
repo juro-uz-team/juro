@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import {LegalContextCapacityError} from "./context-capacity";
 import type {IdentityKeyring} from "../auth/keyring";
 import {listUserMemories,UserMemoryError,type UserMemory} from "../ai/user-memory";
@@ -10,7 +11,7 @@ export type LegalUserContext={
 
 /** User-owned context is distinct from official evidence. Active scope and
  * deletion state are enforced before any private memory reaches the model. */
-export async function readLegalUserContext(input:{db:D1Database;workspaceId:string;userId:string;conversationId:string|null;keyring:IdentityKeyring|null}):Promise<LegalUserContext>{
+export async function readLegalUserContext(input:{db:SqlDatabase;workspaceId:string;userId:string;conversationId:string|null;keyring:IdentityKeyring|null}):Promise<LegalUserContext>{
   const facts=input.conversationId?await input.db.prepare(`SELECT f.statement,f.status FROM confirmed_facts f
     JOIN conversations c ON c.id=f.conversation_id WHERE c.id=? AND c.workspace_id=? AND c.owner_user_id=?
       AND f.status IN ('confirmed','rejected') ORDER BY f.updated_at DESC,f.id DESC LIMIT 101`)

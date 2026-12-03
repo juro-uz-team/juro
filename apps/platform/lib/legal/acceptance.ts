@@ -1,3 +1,4 @@
+import type { SqlDatabase, SqlStatement } from "../storage/database";
 import {
   MARKETING_CONSENT_VERSION,
   policyRegistry,
@@ -13,12 +14,12 @@ type RegistrationAcceptanceInput = {
 } & ({ otpChallengeId: string } | { googleProofId: string });
 
 export type RegistrationAcceptanceWrite = {
-  statements: D1PreparedStatement[];
+  statements: SqlStatement[];
   mandatoryPolicyIds: string[];
 };
 
 export async function prepareRegistrationAcceptanceWrite(
-  db: D1Database,
+  db: SqlDatabase,
   input: RegistrationAcceptanceInput,
 ): Promise<RegistrationAcceptanceWrite> {
   const [registry, mandatory] = await Promise.all([
@@ -106,7 +107,7 @@ export async function prepareRegistrationAcceptanceWrite(
 }
 
 export async function recordRegistrationAcceptances(
-  db: D1Database,
+  db: SqlDatabase,
   input: Extract<RegistrationAcceptanceInput, { otpChallengeId: string }>,
 ): Promise<void> {
   const write = await prepareRegistrationAcceptanceWrite(db, input);

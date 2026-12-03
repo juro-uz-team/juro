@@ -2,7 +2,7 @@ import { assertSafeWrite, requireApiUser } from "../../../../../../lib/document-
 import { apiError, badRequest, forbidden, jsonResponse } from "../../../../../../lib/document-builder/auth/responses";
 import { addHours, randomToken, sha256, sixDigitCode } from "../../../../../../lib/document-builder/share-links/crypto";
 import { isoNow } from "../../../../../../lib/document-builder/storage/db";
-import { requireD1 } from "../../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../../../lib/document-builder/storage/runtime";
 import { workspaceForUser } from "../../../../../../lib/platform/workspace";
 
 export const dynamic = "force-dynamic";
@@ -13,7 +13,7 @@ export async function GET(request: Request, context: Context): Promise<Response>
     const user = await requireApiUser();
     const workspace = await workspaceForUser(user);
     const { id } = await context.params;
-    const db = requireD1();
+    const db = requireDatabase();
     const file = await db.prepare("SELECT id, archived_at AS archivedAt FROM document_files WHERE id = ? AND owner_user_id = ? AND workspace_id = ? AND kind = 'standalone_signed_pdf' LIMIT 1")
       .bind(id, user.id, workspace.id).first<{ id: string; archivedAt: string | null }>();
     if (!file) return forbidden();
@@ -52,7 +52,7 @@ export async function POST(request: Request, context: Context): Promise<Response
     const workspace = await workspaceForUser(user);
     const { id } = await context.params;
     const body = await request.json() as { action?: string };
-    const db = requireD1();
+    const db = requireDatabase();
     const file = await db.prepare("SELECT id, archived_at AS archivedAt FROM document_files WHERE id = ? AND owner_user_id = ? AND workspace_id = ? AND kind = 'standalone_signed_pdf' LIMIT 1")
       .bind(id, user.id, workspace.id).first<{ id: string; archivedAt: string | null }>();
     if (!file) return forbidden();

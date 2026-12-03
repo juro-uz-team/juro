@@ -1,6 +1,6 @@
 import type { DocumentRecord, ReceiptAnswers, StoredDocument } from "../types";
 import { parseJson } from "../storage/db";
-import { requireD1 } from "../storage/runtime";
+import { requireDatabase } from "../storage/runtime";
 import type { DocumentPermission, ParticipantRole } from "../registry";
 import { ensureDefaultWorkspace } from "../../platform/workspace";
 import {
@@ -93,7 +93,7 @@ function mapDocument(row: DocumentRow): DocumentRecord & { ownerUserId: string }
 }
 
 export async function getDocumentAccess(documentId: string, userId: string): Promise<DocumentAccess | null> {
-  const db = requireD1();
+  const db = requireDatabase();
   const row = await db.prepare(
     `SELECT d.id, d.owner_user_id AS ownerUserId, d.workspace_id AS workspaceId, d.case_id AS caseId,
       d.template_id AS templateId, d.template_code AS templateCode,
@@ -196,7 +196,7 @@ export async function requireDocumentPermission(documentId: string, userId: stri
 export async function loadStoredDocument(documentId: string, userId: string): Promise<StoredDocument | null> {
   const access = await getDocumentAccess(documentId, userId);
   if (!access?.canView) return null;
-  const db = requireD1();
+  const db = requireDatabase();
   const row = await db.prepare(
     `SELECT d.id, d.owner_user_id AS ownerUserId, d.template_id AS templateId, d.template_code AS templateCode,
       d.template_version AS templateVersion, d.language, d.participant_mode AS participantMode,

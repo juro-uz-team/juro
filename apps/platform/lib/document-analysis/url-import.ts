@@ -97,7 +97,7 @@ export async function assertPublicUrlTarget(url: URL, resolver: PublicDocumentRe
 }
 
 export async function fetchPublicDocumentForAnalysis(input: {
-  bucket: R2Bucket;
+  bucket: ObjectStore;
   workspaceId: string;
   userId: string;
   url: string;
@@ -146,7 +146,7 @@ export async function fetchPublicDocumentForAnalysis(input: {
   }
   const fileName = remoteFileName(current, response.headers.get("content-disposition"), extension);
   const temporaryKey = `url-import-v1/${input.workspaceId}/${crypto.randomUUID()}`;
-  let stored: R2Object | null;
+  let stored: StoredObject | null;
   try {
     stored = await input.bucket.put(temporaryKey, response.body, {
       onlyIf: new Headers({ "if-none-match": "*" }),

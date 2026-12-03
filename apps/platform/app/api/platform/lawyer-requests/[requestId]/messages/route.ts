@@ -5,7 +5,7 @@ import {
   withApiErrors,
 } from "../../../../../../lib/document-builder/auth/api";
 import { isoNow } from "../../../../../../lib/document-builder/storage/db";
-import { requireD1 } from "../../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../../../lib/document-builder/storage/runtime";
 import { lawyerText } from "../../../../../../lib/platform/lawyer-localization";
 import {
   lawyerRequestMessageError,
@@ -38,7 +38,7 @@ async function participantForRequest(
   ownWorkspaceId: string,
   requestId: string,
 ): Promise<Participant | null> {
-  const db = requireD1();
+  const db = requireDatabase();
   const client = await db.prepare(
     `SELECT r.workspace_id AS workspaceId,r.case_id AS caseId,
       r.requester_user_id AS clientUserId,p.user_id AS lawyerUserId,
@@ -90,7 +90,7 @@ export const GET = withApiErrors(async function GET(
   if (!participant) {
     return response({ code: "REQUEST_UNAVAILABLE" }, 404);
   }
-  const db = requireD1();
+  const db = requireDatabase();
   const [messages, unread, documents] = await Promise.all([
     db.prepare(
       `SELECT m.id,m.author_role AS authorRole,m.body,m.read_at AS readAt,
@@ -155,7 +155,7 @@ export const POST = withApiErrors(async function POST(
       error: lawyerRequestMessageError(locale, "REQUEST_UNAVAILABLE"),
     }, 404);
   }
-  const db = requireD1();
+  const db = requireDatabase();
   const now = isoNow();
   if (participant.intakeOnly && parsed.data.action !== "mark_read" && parsed.data.documentId) {
     return response({ code: "DOCUMENT_UNAVAILABLE", error: lawyerRequestMessageError(locale, "DOCUMENT_UNAVAILABLE") }, 403);

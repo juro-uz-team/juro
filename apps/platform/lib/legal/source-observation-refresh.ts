@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import {readLexPublisherObservation} from "./lex-document-status";
 import {createD1SourceObservationStore} from "./source-observation-store";
 import {isFreshSourceObservation, sourceObservationSchema, type SourceObservation} from "./source-observation";
@@ -5,7 +6,7 @@ import {createSharedSourceObservationRefresh} from "./shared-source-observation"
 
 export const SOURCE_OBSERVATION_REFRESH_CRON = "* * * * *";
 
-export async function reserveSourceObservationCrawlWindow(db: D1Database, delayMs: number, now: number): Promise<boolean> {
+export async function reserveSourceObservationCrawlWindow(db: SqlDatabase, delayMs: number, now: number): Promise<boolean> {
   if (!Number.isSafeInteger(delayMs) || delayMs < 1 || !Number.isFinite(now)) return false;
   const result = await db.prepare(`INSERT INTO legal_source_observation_crawl_windows(host,available_at)
     VALUES ('lex.uz',?) ON CONFLICT(host) DO UPDATE SET available_at=excluded.available_at
@@ -17,7 +18,7 @@ export async function reserveSourceObservationCrawlWindow(db: D1Database, delayM
 /** Work is selected from the public accepted-inventory registry, never from
  * private questions. Missing or stale observations still need on-demand recovery. */
 export async function refreshPublicSourceObservations(input: {
-  db: D1Database; now?: () => number; observe?: (url: string) => Promise<SourceObservation>;
+  db: SqlDatabase; now?: () => number; observe?: (url: string) => Promise<SourceObservation>;
   readPublisher?: (url:string,options:{wait:(delayMs:number)=>Promise<void>;previous?:SourceObservation})=>Promise<SourceObservation>;
 }) {
   const now = input.now ?? Date.now;

@@ -143,7 +143,7 @@ function equalBytes(left: Uint8Array, right: Uint8Array): boolean {
 }
 
 async function roundTripR2(
-  bucket: R2Bucket,
+  bucket: ObjectStore,
   objectKey: string,
   payload: Uint8Array,
 ): Promise<void> {
@@ -176,7 +176,7 @@ async function roundTripR2(
   }
 }
 
-async function runPrivateR2Probe(env: PlatformJobEnv): Promise<ProbeOutcome> {
+async function runPrivateStorageProbe(env: PlatformJobEnv): Promise<ProbeOutcome> {
   if (!(await probeDue(env, "private_r2", R2_PROBE_INTERVAL_MS))) return "skipped";
   const startedAt = Date.now();
   try {
@@ -825,7 +825,7 @@ export async function runLocalDependencyProbes(env: PlatformJobEnv) {
   // These checks use the supplied native adapters and fixed disposable fixtures.
   // Keep provider inference and outbound email out of this execution path.
   return {
-    privateR2: await runPrivateR2Probe(env),
+    privateR2: await runPrivateStorageProbe(env),
     documentBuilder: await runDocumentBuilderProbe(env),
     malwareScanner: await runMalwareScannerProbe(env),
     lawyerArea: await runLawyerAreaProbe(env),
@@ -837,7 +837,7 @@ export async function runProductionDependencyProbes(
   hooks: ProductionDependencyProbeHooks = {},
 ): Promise<ProductionDependencyProbeSummary | null> {
   if (!productionDependencyProbesEnabled(env)) return null;
-  const privateR2 = await runPrivateR2Probe(env);
+  const privateR2 = await runPrivateStorageProbe(env);
   const documentBuilder = await runDocumentBuilderProbe(env);
   const malwareScanner = await runMalwareScannerProbe(env);
   const openai = await runOneProviderProbe(env, "openai", hooks.openai);

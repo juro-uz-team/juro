@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import { createHash } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { parsePrivateDocumentLocator } from "../document-analysis/private-document-locator";
@@ -6,7 +7,7 @@ import { withinSignal } from "./lifetime";
 import { savedSourceIdentityMatches } from "./saved-source-identity";
 
 export async function openPrivateSavedCitation(input: {
-  db: D1Database; workspaceId: string; userId: string; messageId: string; sourceUrl: string; sourceId?: string;
+  db: SqlDatabase; workspaceId: string; userId: string; messageId: string; sourceUrl: string; sourceId?: string;
   signal: AbortSignal; objects: Parameters<typeof readAuthorizedPrivateDocument>[0]["objects"];
 }) {
   const vectorId = parsePrivateDocumentLocator(input.sourceUrl);

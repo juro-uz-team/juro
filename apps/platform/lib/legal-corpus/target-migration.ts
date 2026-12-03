@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import { z } from "zod";
 
 import {
@@ -1152,7 +1153,7 @@ export async function prepareCorpusMigrationProjections(
 }
 
 export async function reconcileCorpusMigration(
-  dependencies: { db: D1Database },
+  dependencies: { db: SqlDatabase },
   untrustedInventory: CorpusMigrationInventory,
   options: {
     failAfterPhase?: "canonicalized";

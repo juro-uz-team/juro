@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../lib/storage/database";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {createHash} from "node:crypto";
@@ -80,7 +81,7 @@ test("proof projection authenticates the accepted source inventory before publis
   const bucket = {async get(key: string) {
     const value = objects.get(key);
     return value ? {size: value.length, async arrayBuffer() {return value.slice().buffer;}} : null;
-  }} as unknown as R2Bucket;
+  }} as unknown as ObjectStore;
   const built = await buildCandidateMembershipProjection({bucket, releaseId, inventoryReleaseId: releaseId,
     sourceInventorySha256: inventoryHash, expectedMemberCount: 3,
     write: async (reference, value) => {writes.push(reference.key); objects.set(reference.key, value);}});
@@ -118,12 +119,12 @@ test("search proofs survive fusion and authenticate the packet without membershi
     const body = member ? new TextEncoder().encode(JSON.stringify(tree.proofFor(member.itemKey))) : bytes;
     if (!member) {assert.equal(key, "trusted-projection"); reads++;}
     return {size: body.length, async arrayBuffer() {return body.slice().buffer;}};
-  }} as unknown as R2Bucket;
+  }} as unknown as ObjectStore;
   const db = {prepare(sql: string) {assert.match(sql, /FROM legal_candidate_membership_projections/u);
     return {bind(id: string) {assert.equal(id, releaseId); return {async first() {return {
       key: "trusted-projection", sha256: createHash("sha256").update(bytes).digest("hex"), sizeBytes: bytes.length,
       sourceInventorySha256, memberCount: members.length,
-    };}};}};}} as unknown as D1Database;
+    };}};}};}} as unknown as SqlDatabase;
   const release = parsePinnedCandidateRelease({id: releaseId, environment: "development", capability: "current",
     instances: [{id: "instance", shardId: "shard"}], configuration: {identity: "config",
       embeddingModel: "openai/text-embedding-3-large", dimensions: 1536, keywordTokenizer: "porter",

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { withApiErrors, assertSafeWrite } from "../../../../../lib/document-builder/auth/api";
-import { requireD1 } from "../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../../lib/document-builder/storage/runtime";
 import { jsonNoStore, mfaErrorResponse } from "../../../../../lib/auth/mfa-http";
 import { parseJsonRequest } from "../../../../../lib/auth/input";
 import { authReturnDestination } from "../../../../../lib/auth/return-path";
@@ -35,7 +35,7 @@ export const POST = withApiErrors(async function POST(request: Request) {
   if (!proof) return rejected("GOOGLE_EXPIRED", 401, true);
   const parsed = await parseJsonRequest(request, completion, 8192);
   if (!parsed.ok || proof.kind !== parsed.data.kind) return rejected("GOOGLE_INVALID_REQUEST", 400);
-  const db = requireD1();
+  const db = requireDatabase();
   const body = parsed.data;
   const linkSession = body.kind === "link" ? await googleLinkSession(db, request, proof) : null;
   if (body.kind === "link" && !linkSession) return rejected("GOOGLE_LINK_ACCOUNT_REQUIRED", 403);

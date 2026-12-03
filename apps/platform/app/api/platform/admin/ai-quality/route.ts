@@ -1,7 +1,7 @@
 import { parseJsonRequest } from "../../../../../lib/auth/input";
 import { assertSafeWrite } from "../../../../../lib/auth/safe-write";
 import { requirePlatformStaffRequest, withPlatformStaffErrors } from "../../../../../lib/auth/staff-http";
-import { requireD1 } from "../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../../lib/document-builder/storage/runtime";
 import {
   aiQualityReviewRequestSchema,
   AiQualityReviewError,
@@ -26,7 +26,7 @@ async function postAiQuality(request: Request): Promise<Response> {
     }, parsed.error === "payload_too_large" ? 413 : 400);
   }
   try {
-    return json(await executeAiQualityReview({ db: requireD1(), staff, request: parsed.data }));
+    return json(await executeAiQualityReview({ db: requireDatabase(), staff, request: parsed.data }));
   } catch (error) {
     if (!(error instanceof AiQualityReviewError)) throw error;
     if (error.code === "AI_QUALITY_REVIEW_INVALID") return json({ code: error.code }, 400);

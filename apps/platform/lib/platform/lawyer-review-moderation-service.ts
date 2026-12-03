@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import { hasLikelyPersonalData } from "./lawyer-review-moderation";
 
 export type LawyerReviewModerationDecision = "approved" | "rejected";
@@ -29,7 +30,7 @@ async function sha256(value: string): Promise<string> {
  * a competing query or a broader user-data projection.
  */
 export async function listLawyerReviews(
-  db: D1Database,
+  db: SqlDatabase,
   input: { status: LawyerReviewModerationStatus; limit: number },
 ) {
   return db.prepare(
@@ -47,11 +48,11 @@ export async function listLawyerReviews(
 
 /**
  * Keep the terminal status transition, PII guard and workspace audit together
- * for both admin surfaces. The D1 moderation trigger remains the authority
+ * for both admin surfaces. The PostgreSQL moderation trigger remains the authority
  * that applies the public review state.
  */
 export async function moderateLawyerReview(
-  db: D1Database,
+  db: SqlDatabase,
   input: {
     reviewId: string;
     moderatorUserId: string;

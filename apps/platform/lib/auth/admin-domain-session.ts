@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import { validAdminOrigin } from "./admin-origin";
 import { randomToken, sha256 } from "./crypto";
 
@@ -45,7 +46,7 @@ function rolesFromAssignments(rows: Array<{ role: string }>): AdminDomainRole[] 
 }
 
 async function currentRoles(
-  db: D1Database,
+  db: SqlDatabase,
   input: { userId: string; sourceSessionId: string; now: Date },
 ): Promise<AdminDomainRole[]> {
   const nowIso = iso(input.now);
@@ -91,7 +92,7 @@ function ticketToken(value: unknown): string | null {
 }
 
 export async function consumeAdminDomainHandoff(
-  db: D1Database,
+  db: SqlDatabase,
   input: {
     ticket: unknown;
     environment: unknown;
@@ -178,7 +179,7 @@ export async function consumeAdminDomainHandoff(
 }
 
 export async function requireAdminDomainSession(
-  db: D1Database,
+  db: SqlDatabase,
   input: { token: unknown; environment: unknown; now?: Date },
 ): Promise<AdminDomainPrincipal> {
   const token = ticketToken(input.token);
@@ -224,7 +225,7 @@ export async function requireAdminDomainSession(
  * session; a staff member may continue using the ordinary platform surface.
  */
 export async function revokeAdminDomainSession(
-  db: D1Database,
+  db: SqlDatabase,
   input: { token: unknown; environment: unknown; now?: Date },
 ): Promise<void> {
   const principal = await requireAdminDomainSession(db, input);
@@ -257,7 +258,7 @@ export function adminRoleAllows(
 }
 
 export async function appendAdminDomainAudit(
-  db: D1Database,
+  db: SqlDatabase,
   input: {
     environment: AdminDomainEnvironment;
     principal: AdminDomainPrincipal;

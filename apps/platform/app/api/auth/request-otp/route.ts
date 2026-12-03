@@ -1,3 +1,4 @@
+import type { SqlStatement } from "../../../../lib/storage/database";
 import { normalizeEmail, randomOtp, randomToken } from "../../../../lib/auth/crypto";
 import {
   prepareUserIdentityWrite,
@@ -36,7 +37,7 @@ import {
   assertSafeWrite,
   withApiErrors,
 } from "../../../../lib/document-builder/auth/api";
-import { requireD1, runtimeEnv } from "../../../../lib/document-builder/storage/runtime";
+import { requireDatabase, runtimeEnv } from "../../../../lib/document-builder/storage/runtime";
 
 const EMAIL_RE = /^[^\s@]+@[^\s@]+\.[^\s@]+$/;
 
@@ -87,7 +88,7 @@ export const POST = withApiErrors(async function POST(request: Request) {
     en: "Check the email address.",
   }) }, 400);
 
-  const db = requireD1();
+  const db = requireDatabase();
   const identityContext = runtimeIdentityProtection();
   const connectingIp = request.headers.get("x-juro-client-ip")?.trim() || null;
   const turnstile = await validateAuthTurnstile({
@@ -314,7 +315,7 @@ export const POST = withApiErrors(async function POST(request: Request) {
             WHERE id=? AND email_verified_at IS NULL`,
           bindings: [userId],
         };
-        const statements: D1PreparedStatement[] = [];
+        const statements: SqlStatement[] = [];
         if (existing) {
           statements.push(db.prepare(
             `UPDATE user_profiles

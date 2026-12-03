@@ -1,7 +1,7 @@
 import { parseJsonRequest } from "../../../../../../lib/auth/input";
 import { assertSafeWrite, requireApiUser, withApiErrors } from "../../../../../../lib/document-builder/auth/api";
 import { isoNow } from "../../../../../../lib/document-builder/storage/db";
-import { requireD1 } from "../../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../../../lib/document-builder/storage/runtime";
 import { lawyerOfferCreateSchema, lawyerOfferError, lawyerOfferResponseSchema } from "../../../../../../lib/platform/lawyer-offer";
 import { workspaceForUser } from "../../../../../../lib/platform/workspace";
 
@@ -17,7 +17,7 @@ export const GET = withApiErrors(async function GET(_request: Request, context: 
   const user = await requireApiUser();
   const workspace = await workspaceForUser(user);
   const { requestId } = await context.params;
-  const db = requireD1();
+  const db = requireDatabase();
   const ownerOffer = await db.prepare(
     `SELECT o.id,o.version,o.status,o.scope_description AS scopeDescription,o.price_description AS priceDescription,o.duration_description AS durationDescription,o.created_at AS createdAt,o.updated_at AS updatedAt,o.responded_at AS respondedAt
      FROM lawyer_offers o JOIN lawyer_requests r ON r.id=o.lawyer_request_id
@@ -45,7 +45,7 @@ export const POST = withApiErrors(async function POST(request: Request, context:
   const locale = parsed.ok ? parsed.data.locale : "ru";
   if (!parsed.ok) return response({ code: "INVALID_INPUT", error: lawyerOfferError(locale, "INVALID_INPUT") }, parsed.error === "payload_too_large" ? 413 : 400);
 
-  const db = requireD1();
+  const db = requireDatabase();
   const handoff = await db.prepare(
     `SELECT r.id,r.workspace_id AS workspaceId
      FROM lawyer_requests r
@@ -79,7 +79,7 @@ export const PATCH = withApiErrors(async function PATCH(request: Request, contex
   const locale = parsed.ok ? parsed.data.locale : "ru";
   if (!parsed.ok) return response({ code: "INVALID_INPUT", error: lawyerOfferError(locale, "INVALID_INPUT") }, 400);
 
-  const db = requireD1();
+  const db = requireDatabase();
   const offer = await db.prepare(
     `SELECT o.id,o.lawyer_request_id AS requestId
      FROM lawyer_offers o JOIN lawyer_requests r ON r.id=o.lawyer_request_id

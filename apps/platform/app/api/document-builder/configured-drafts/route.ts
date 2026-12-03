@@ -18,8 +18,8 @@ export async function POST(request: Request): Promise<Response> {
     if (!definition || definition.status !== "published") return badRequest("Шаблон недоступен или ещё находится на проверке.", "TEMPLATE_UNAVAILABLE");
     const workspace = await workspaceForContentEditor(user, request.headers.get("x-juro-workspace-id"));
     if (parsed.data.caseId) {
-      const { requireD1 } = await import("../../../../lib/document-builder/storage/runtime");
-      const owned = await requireD1().prepare("SELECT c.id FROM cases c LEFT JOIN action_plans p ON p.case_id=c.id LEFT JOIN action_plan_steps s ON s.plan_id=p.id AND s.id=? WHERE c.id=? AND c.workspace_id=? AND case_visible_to(c.id,?) AND (? IS NULL OR s.id IS NOT NULL) LIMIT 1")
+      const { requireDatabase } = await import("../../../../lib/document-builder/storage/runtime");
+      const owned = await requireDatabase().prepare("SELECT c.id FROM cases c LEFT JOIN action_plans p ON p.case_id=c.id LEFT JOIN action_plan_steps s ON s.plan_id=p.id AND s.id=? WHERE c.id=? AND c.workspace_id=? AND case_visible_to(c.id,?) AND (? IS NULL OR s.id IS NOT NULL) LIMIT 1")
         .bind(parsed.data.planStepId ?? null, parsed.data.caseId, workspace.id, user.id, parsed.data.planStepId ?? null).first();
       if (!owned) return badRequest("Дело или шаг недоступны.", "CASE_ACCESS_DENIED");
     }

@@ -3,7 +3,7 @@ import { apiError, badRequest, forbidden, jsonResponse } from "../../../../../..
 import { requireOwner } from "../../../../../../lib/document-builder/permissions";
 import { addDays, randomToken, sha256 } from "../../../../../../lib/document-builder/share-links/crypto";
 import { isoNow } from "../../../../../../lib/document-builder/storage/db";
-import { requireD1 } from "../../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../../../lib/document-builder/storage/runtime";
 
 export const dynamic = "force-dynamic";
 type Context = { params: Promise<{ id: string }> };
@@ -16,7 +16,7 @@ export async function POST(request: Request, context: Context): Promise<Response
     const access = await requireOwner(id, user.id);
     if (!access) return forbidden();
     const body = await request.json() as { action?: string };
-    const db = requireD1();
+    const db = requireDatabase();
     const now = isoNow();
     if (body.action === "revoke") {
       await db.prepare("UPDATE document_share_links SET revoked_at = ? WHERE document_id = ? AND owner_user_id = ? AND revoked_at IS NULL")

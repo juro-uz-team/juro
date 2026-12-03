@@ -1,7 +1,7 @@
 import { parseJsonRequest } from "../../../../../../lib/auth/input";
 import { assertSafeWrite, requireApiUser, withApiErrors } from "../../../../../../lib/document-builder/auth/api";
 import { isoNow } from "../../../../../../lib/document-builder/storage/db";
-import { requireD1 } from "../../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../../../lib/document-builder/storage/runtime";
 import { lawyerText } from "../../../../../../lib/platform/lawyer-localization";
 import { lawyerReviewSchema } from "../../../../../../lib/platform/lawyer-review";
 import { workspaceForUser } from "../../../../../../lib/platform/workspace";
@@ -16,7 +16,7 @@ export const POST = withApiErrors(async function POST(request: Request, context:
   const parsed = await parseJsonRequest(request, lawyerReviewSchema, 4_096);
   if (!parsed.ok) return Response.json({ code: "INVALID_INPUT" }, { status: 400 });
 
-  const db = requireD1();
+  const db = requireDatabase();
   const row = await db.prepare(
     "SELECT lawyer_profile_id AS lawyerProfileId FROM lawyer_requests WHERE id=? AND workspace_id=? AND requester_user_id=? AND status='completed'",
   ).bind(requestId, workspace.id, user.id).first<{ lawyerProfileId: string | null }>();

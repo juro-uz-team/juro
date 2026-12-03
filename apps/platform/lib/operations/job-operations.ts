@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import { z } from "zod";
 import type { OperationalEnvironment } from "./operational-feature-flags";
 
@@ -49,7 +50,7 @@ const recoverableTerminalErrorCodes = new Set([
   "OCR_PERSISTENCE_FAILED",
   // A worker can transiently lose the race to claim an export that is still
   // being finalized. Its durable terminal record must remain redrivable
-  // through the same staff-audited path as R2 write failures.
+  // through the same staff-audited path as object storage write failures.
   "DOCUMENT_EXPORT_NOT_READY",
   "DOCUMENT_EXPORT_OBJECT_FAILED",
   "EMAIL_CONFIGURATION_UNAVAILABLE",
@@ -146,7 +147,7 @@ async function sha256Hex(value: string): Promise<string> {
 }
 
 async function storedRedriveEvents(
-  db: D1Database,
+  db: SqlDatabase,
   environment: OperationalEnvironment,
   sourceJobId?: string,
 ): Promise<StoredRedriveEvent[]> {
@@ -167,7 +168,7 @@ async function storedRedriveEvents(
 }
 
 export async function verifyOperationalJobRedriveHistory(
-  db: D1Database,
+  db: SqlDatabase,
   environment: OperationalEnvironment,
   sourceJobId?: string,
 ): Promise<{ valid: boolean; checked: number }> {
@@ -207,7 +208,7 @@ export async function verifyOperationalJobRedriveHistory(
 }
 
 async function jobById(
-  db: D1Database,
+  db: SqlDatabase,
   environment: OperationalEnvironment,
   jobId: string,
 ): Promise<StoredJobRow | null> {
@@ -227,7 +228,7 @@ async function jobById(
 }
 
 export async function readOperationalJobsDashboard(input: {
-  db: D1Database;
+  db: SqlDatabase;
   environment: OperationalEnvironment;
   filters?: z.input<typeof operationalJobFiltersSchema>;
   now?: Date;
@@ -312,7 +313,7 @@ export async function readOperationalJobsDashboard(input: {
 }
 
 export async function requestOperationalJobRedrive(input: {
-  db: D1Database;
+  db: SqlDatabase;
   environment: OperationalEnvironment;
   actorUserId: string;
   value: z.input<typeof requestJobRedriveSchema>;

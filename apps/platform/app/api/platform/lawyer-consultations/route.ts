@@ -4,7 +4,7 @@ import {
   requireApiUser,
   withApiErrors,
 } from "../../../../lib/document-builder/auth/api";
-import { requireD1 } from "../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../lib/document-builder/storage/runtime";
 import { lawyerText } from "../../../../lib/platform/lawyer-localization";
 import type { PlatformLocale } from "../../../../lib/platform/routing";
 
@@ -55,7 +55,7 @@ function response(body: unknown, status = 200) {
 
 async function handoffForRequest(requestId: string): Promise<Handoff | null> {
   const now = new Date().toISOString();
-  return requireD1()
+  return requireDatabase()
     .prepare(
       `SELECT r.workspace_id AS workspaceId,r.case_id AS caseId,r.requester_user_id AS clientUserId,
       p.id AS lawyerProfileId,p.user_id AS lawyerUserId,p.status AS profileStatus,
@@ -86,7 +86,7 @@ export const GET = withApiErrors(async function GET(request: Request) {
       400,
     );
   }
-  const account = await requireD1()
+  const account = await requireDatabase()
     .prepare(
       "SELECT account_type AS accountType FROM user_profiles WHERE id=? LIMIT 1",
     )
@@ -94,13 +94,13 @@ export const GET = withApiErrors(async function GET(request: Request) {
     .first<{ accountType: string }>();
   const isLawyer = account?.accountType === "lawyer";
   if (isLawyer) {
-    const operational = await requireD1().prepare(
+    const operational = await requireDatabase().prepare(
       `SELECT id FROM lawyer_profiles WHERE user_id=?
         AND status='public_approved' AND marketplace_status='public_approved' LIMIT 1`,
     ).bind(user.id).first();
     if (!operational) return response({ code: "OPERATIONAL_LAWYER_REQUIRED" }, 403);
   }
-  const rows = await requireD1()
+  const rows = await requireDatabase()
     .prepare(
       `SELECT c.id,c.lawyer_request_id AS requestId,c.case_id AS caseId,c.starts_at AS startsAt,
       c.ends_at AS endsAt,c.timezone,c.format,c.status,
@@ -170,7 +170,7 @@ export const POST = withApiErrors(async function POST(request: Request) {
   }
 
   const now = new Date().toISOString();
-  const db = requireD1();
+  const db = requireDatabase();
   const existing = await db
     .prepare(
       "SELECT id,status FROM lawyer_consultations WHERE lawyer_request_id=? LIMIT 1",

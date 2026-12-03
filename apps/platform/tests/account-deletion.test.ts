@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../lib/storage/database";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
@@ -97,7 +98,7 @@ async function fixture() {
 }
 
 async function reserve(
-  d1: D1Database,
+  d1: SqlDatabase,
   sessionId: string,
   options: {
     id?: string;
@@ -136,7 +137,7 @@ function activeChallengeId(
 }
 
 async function confirm(
-  d1: D1Database,
+  d1: SqlDatabase,
   sessionId: string,
   challengeId: string,
   options: {

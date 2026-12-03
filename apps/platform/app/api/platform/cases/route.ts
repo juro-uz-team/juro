@@ -1,5 +1,5 @@
 import { assertSafeWrite, requireApiUser, withApiErrors } from "../../../../lib/document-builder/auth/api";
-import { requireD1 } from "../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../lib/document-builder/storage/runtime";
 import { isoNow, parseJson } from "../../../../lib/document-builder/storage/db";
 import { parseJsonRequest } from "../../../../lib/auth/input";
 import { caseCreateInputSchema, caseScenarioMatchesAccount, caseScenarioSteps } from "../../../../lib/platform/case-create";
@@ -8,7 +8,7 @@ import { workspaceForContentEditor, requireSelectedWorkspace } from "../../../..
 function response(body: unknown, status=200){return Response.json(body,{status,headers:{"cache-control":"private, no-store"}});}
 
 export const GET = withApiErrors(async function GET(request:Request){
-  const user=await requireApiUser(); const db=requireD1();
+  const user=await requireApiUser(); const db=requireDatabase();
   const workspace=await requireSelectedWorkspace(user, request.headers.get("x-juro-workspace-id"));
   const caseId=new URL(request.url).searchParams.get("caseId");
   const caseScope=caseId ? " AND c.id=?" : "";
@@ -31,7 +31,7 @@ export const POST = withApiErrors(async function POST(request:Request){
   const steps=caseScenarioSteps(legalArea,locale).map((stepTitle,ordinal)=>({id:crypto.randomUUID(),title:stepTitle,ordinal:ordinal+1,status:"not_started"}));
   const planTitle=`${{ ru: "План", uz: "Reja", en: "Plan" }[locale]}: ${title}`;
   const initialSnapshot=JSON.stringify({version:1,title:planTitle,status:"in_progress",progressPercent:0,steps});
-  const db=requireD1();
+  const db=requireDatabase();
   const workspace=await workspaceForContentEditor(user, request.headers.get("x-juro-workspace-id"));
   const accountType=workspace.type==="business"?"business":parsed.data.accountType==="business"?"individual":parsed.data.accountType;
   if(!caseScenarioMatchesAccount(legalArea,accountType))return response({error:"INVALID_CASE_SCENARIO"},400);

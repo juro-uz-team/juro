@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import { z } from "zod";
 import { workspaceEntitlements } from "../billing/entitlements";
 import { resolvedDocument } from "../document-builder/registry/published";
@@ -92,7 +93,7 @@ type ExistingHandoff = {
   selectionSha256: string;
 };
 
-type SuggestedScope={db:D1Database;workspaceId:string;userId:string;assistantMessageId:string;locale:AiOutputLocale};
+type SuggestedScope={db:SqlDatabase;workspaceId:string;userId:string;assistantMessageId:string;locale:AiOutputLocale};
 
 async function storedSuggestion(input:SuggestedScope):Promise<StoredSuggestedDocumentMessage>{
   if (input.locale === "en") throw new AiSuggestedDocumentError("AI_SUGGESTED_DOCUMENT_UNAVAILABLE");

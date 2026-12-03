@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../lib/storage/database";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
@@ -52,10 +53,10 @@ function seededBilling() {
 }
 
 test("payment foundation is fail-closed in production and sandbox never enables there", () => {
-  assert.deepEqual(paymentFoundationStatus({ APP_ENV: "production", DB: {} as D1Database, PAYMENT_FOUNDATION_ENABLED: "true", PAYMENT_SANDBOX_ENABLED: "true", PAYMENT_PRODUCTION_APPROVED: "false" }), {
+  assert.deepEqual(paymentFoundationStatus({ APP_ENV: "production", DB: {} as SqlDatabase, PAYMENT_FOUNDATION_ENABLED: "true", PAYMENT_SANDBOX_ENABLED: "true", PAYMENT_PRODUCTION_APPROVED: "false" }), {
     enabled: false, sandboxEnabled: false, productionApproved: false, reason: "production_approval_required",
   });
-  assert.deepEqual(paymentFoundationStatus({ APP_ENV: "staging", DB: {} as D1Database, PAYMENT_FOUNDATION_ENABLED: "true", PAYMENT_SANDBOX_ENABLED: "true", PAYMENT_PRODUCTION_APPROVED: "false" }), {
+  assert.deepEqual(paymentFoundationStatus({ APP_ENV: "staging", DB: {} as SqlDatabase, PAYMENT_FOUNDATION_ENABLED: "true", PAYMENT_SANDBOX_ENABLED: "true", PAYMENT_PRODUCTION_APPROVED: "false" }), {
     enabled: true, sandboxEnabled: true, productionApproved: false, reason: "ready",
   });
 });

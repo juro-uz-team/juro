@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../lib/storage/database";
 import assert from "node:assert/strict";
 import {createHash} from "node:crypto";
 import test from "node:test";
@@ -117,7 +118,7 @@ test("finishing or cancelling retrieval aborts unused publisher prefetch and rel
   const db={prepare(sql:string){return {bind(...values:(string|number)[]){return {
     async first(){indexedRetrievalSignal();return sqlite.prepare(sql).get(...values)??null;},
     async run(){indexedRetrievalSignal();return {meta:{changes:sqlite.prepare(sql).run(...values).changes}};},
-  };}};}} as unknown as D1Database;
+  };}};}} as unknown as SqlDatabase;
   try {
     for(const file of ["0032_public_source_observations","0033_publisher_status_observations"])
       sqlite.exec(readFileSync(`legal-drizzle/${file}.sql`,"utf8"));

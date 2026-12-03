@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../lib/storage/database";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
@@ -32,10 +33,10 @@ class SqliteD1Statement {
   }
 }
 
-function d1(sqlite: DatabaseSync): D1Database {
+function d1(sqlite: DatabaseSync): SqlDatabase {
   return {
     prepare: (sql: string) => new SqliteD1Statement(sqlite, sql),
-  } as unknown as D1Database;
+  } as unknown as SqlDatabase;
 }
 
 test("six-digit share codes use the full numeric presentation", () => {

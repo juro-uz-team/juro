@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../lib/storage/database";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
@@ -47,7 +48,7 @@ function fixture() {
   const db = { prepare(sql: string) { return { bind(...values: Array<string | number>) { return {
     async first() { return sqlite.prepare(sql).get(...values); },
     async run() { return sqlite.prepare(sql).run(...values); },
-  }; } }; } } as unknown as D1Database;
+  }; } }; } } as unknown as SqlDatabase;
   return { sqlite, db };
 }
 

@@ -1,3 +1,4 @@
+import type { SqlDatabase, SqlStatement } from "../storage/database";
 import { z } from "zod";
 
 const sourceIdSchema = z.string().trim().min(1).max(160).regex(/^[A-Za-z0-9._:-]+$/);
@@ -89,7 +90,7 @@ export type LegalBookmarkListItem = BookmarkProjection & VerifiedSource & {
 };
 
 export async function listLegalBookmarks(input: {
-  db: D1Database;
+  db: SqlDatabase;
   workspaceId: string;
   userId: string;
   caseId?: string;
@@ -137,7 +138,7 @@ export async function listLegalBookmarks(input: {
 }
 
 export async function createLegalBookmark(input: {
-  db: D1Database;
+  db: SqlDatabase;
   workspaceId: string;
   userId: string;
   sourceId: string;
@@ -192,7 +193,7 @@ export async function createLegalBookmark(input: {
 }
 
 export async function updateLegalBookmark(input: {
-  db: D1Database;
+  db: SqlDatabase;
   workspaceId: string;
   userId: string;
   bookmarkId: string;
@@ -244,7 +245,7 @@ export async function updateLegalBookmark(input: {
 }
 
 export async function archiveLegalBookmark(input: {
-  db: D1Database;
+  db: SqlDatabase;
   workspaceId: string;
   userId: string;
   bookmarkId: string;
@@ -293,7 +294,7 @@ export function parseIdempotencyKey(value: string | null): string {
   return key;
 }
 
-async function currentVerifiedSource(db: D1Database, sourceId: string): Promise<VerifiedSource | null> {
+async function currentVerifiedSource(db: SqlDatabase, sourceId: string): Promise<VerifiedSource | null> {
   return db.prepare(
     `SELECT source.id AS sourceId,activation.version_id AS versionId,
       source.act_title AS actTitle,source.act_identifier AS actIdentifier,
@@ -311,7 +312,7 @@ async function currentVerifiedSource(db: D1Database, sourceId: string): Promise<
   ).bind(sourceId).first<VerifiedSource>();
 }
 
-async function requireCase(db: D1Database, workspaceId: string, caseId: string | null): Promise<void> {
+async function requireCase(db: SqlDatabase, workspaceId: string, caseId: string | null): Promise<void> {
   if (!caseId) return;
   const row = await db.prepare(
     "SELECT id FROM cases WHERE id=? AND workspace_id=? AND archived_at IS NULL LIMIT 1",
@@ -319,7 +320,7 @@ async function requireCase(db: D1Database, workspaceId: string, caseId: string |
   if (!row) throw new LegalBookmarkError("CASE_UNAVAILABLE", "Дело недоступно.", 404);
 }
 
-async function ownedProjection(db: D1Database, bookmarkId: string, workspaceId: string, userId: string): Promise<BookmarkProjection | null> {
+async function ownedProjection(db: SqlDatabase, bookmarkId: string, workspaceId: string, userId: string): Promise<BookmarkProjection | null> {
   return db.prepare(
     `SELECT id AS bookmarkId,source_id AS sourceId,version_id AS versionId,
       case_id AS caseId,comment,revision,archived_at AS archivedAt
@@ -328,7 +329,7 @@ async function ownedProjection(db: D1Database, bookmarkId: string, workspaceId: 
 }
 
 async function findActiveDuplicate(
-  db: D1Database, workspaceId: string, userId: string, sourceId: string, versionId: string, caseId: string | null,
+  db: SqlDatabase, workspaceId: string, userId: string, sourceId: string, versionId: string, caseId: string | null,
 ): Promise<BookmarkProjection | null> {
   return db.prepare(
     `SELECT id AS bookmarkId,source_id AS sourceId,version_id AS versionId,
@@ -340,7 +341,7 @@ async function findActiveDuplicate(
 }
 
 async function replayFor(
-  db: D1Database, workspaceId: string, userId: string, key: string, requestHash: string,
+  db: SqlDatabase, workspaceId: string, userId: string, key: string, requestHash: string,
 ): Promise<LegalBookmarkMutationResult | null> {
   const event = await db.prepare(
     `SELECT bookmark_id AS bookmarkId,source_id AS sourceId,version_id AS versionId,
@@ -364,12 +365,12 @@ async function replayFor(
   };
 }
 
-function eventStatement(db: D1Database, input: {
+function eventStatement(db: SqlDatabase, input: {
   eventId: string; bookmarkId: string; workspaceId: string; userId: string;
   sourceId: string; versionId: string; caseId: string | null;
   eventType: "created" | "updated" | "archived"; revision: number;
   key: string; requestHash: string; commentSha256: string | null; now: string;
-}): D1PreparedStatement {
+}): SqlStatement {
   return db.prepare(
     `INSERT INTO user_legal_bookmark_events
      (id,bookmark_id,workspace_id,user_id,actor_user_id,source_id,version_id,case_id,event_type,revision,idempotency_key,request_hash,comment_sha256,created_at)
@@ -381,11 +382,11 @@ function eventStatement(db: D1Database, input: {
   );
 }
 
-function caseEventStatements(db: D1Database, input: {
+function caseEventStatements(db: SqlDatabase, input: {
   eventId: string; oldCaseId: string | null; newCaseId: string | null; userId: string;
   bookmarkId: string; sourceId: string; revision: number; now: string;
-}): D1PreparedStatement[] {
-  const statements: D1PreparedStatement[] = [];
+}): SqlStatement[] {
+  const statements: SqlStatement[] = [];
   if (input.oldCaseId && input.oldCaseId !== input.newCaseId) {
     statements.push(db.prepare(
       "INSERT INTO case_events (id,case_id,actor_user_id,event_type,metadata_json,created_at) VALUES (?,?,?,'legal_bookmark_removed',?,?)",

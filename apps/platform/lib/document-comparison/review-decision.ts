@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 export type ComparisonReviewDecision = "accepted" | "rejected" | null;
 
 export type ComparisonChangeDecision = {
@@ -27,7 +28,7 @@ export class ComparisonDecisionError extends Error {
 }
 
 export async function decideComparisonChange(
-  db: D1Database,
+  db: SqlDatabase,
   input: {
     comparisonId: string;
     changeId: string;
@@ -109,7 +110,7 @@ export async function decideComparisonChange(
 }
 
 async function decisionRow(
-  db: D1Database,
+  db: SqlDatabase,
   input: { comparisonId: string; changeId: string; workspaceId: string; userId: string },
 ): Promise<DecisionRow | null> {
   return db.prepare(

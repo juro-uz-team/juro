@@ -1,5 +1,5 @@
 import { assertSafeWrite, requireApiUser, withApiErrors } from "../../../../../../lib/document-builder/auth/api";
-import { requireD1 } from "../../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../../../lib/document-builder/storage/runtime";
 import {
   AnalysisCaseLinkError,
   analysisCaseLinkInputSchema,
@@ -25,7 +25,7 @@ export const PUT = withApiErrors(async function PUT(request: Request, context: C
     const parsed = analysisCaseLinkInputSchema.safeParse(await request.json());
     if (!parsed.success) return response({ code: "INVALID_INPUT", error: "Выберите доступное дело или снимите привязку." }, 400);
     const result = await changeAnalysisCaseLink({
-      db: requireD1(),
+      db: requireDatabase(),
       workspaceId: workspace.id,
       userId: user.id,
       analysisId,

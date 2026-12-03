@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import { sendEmailRequest } from "../runtime/email";
 import {
   createIdentityProtectionContext,
@@ -24,7 +25,7 @@ export class TaskReminderEmailError extends Error {
 }
 
 export type TaskReminderEmailRuntimeEnv = {
-  DB: D1Database;
+  DB: SqlDatabase;
   RESEND_API_KEY?: string;
   EMAIL_FROM?: string;
   IDENTITY_KEYRING?: string;
@@ -191,7 +192,7 @@ export async function executeTaskReminderEmail(
   }
 }
 
-async function emailJob(db: D1Database, jobId: string): Promise<EmailJobRow | null> {
+async function emailJob(db: SqlDatabase, jobId: string): Promise<EmailJobRow | null> {
   return db.prepare(
     `SELECT job.id,job.reminder_id AS reminderId,job.workspace_id AS workspaceId,
        job.user_id AS userId,job.reminder_updated_at AS reminderUpdatedAt,
@@ -220,7 +221,7 @@ function sourceIsInactiveOrStale(row: EmailJobRow, now: string): boolean {
     || ["completed", "cancelled"].includes(row.taskStatus);
 }
 
-async function cancelJob(db: D1Database, row: EmailJobRow, now: string): Promise<void> {
+async function cancelJob(db: SqlDatabase, row: EmailJobRow, now: string): Promise<void> {
   await db.batch([
     db.prepare(
       `UPDATE task_reminder_email_jobs SET status='cancelled',error_code='SOURCE_STALE',updated_at=?
@@ -234,7 +235,7 @@ async function cancelJob(db: D1Database, row: EmailJobRow, now: string): Promise
 }
 
 async function failJob(
-  db: D1Database,
+  db: SqlDatabase,
   jobId: string,
   error: TaskReminderEmailError,
   now: string,

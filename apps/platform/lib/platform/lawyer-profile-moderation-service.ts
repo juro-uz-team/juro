@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import { isLawyerMarketplaceProfileComplete } from "./lawyer-marketplace";
 import { localizedLawyerProfileStatusNotification } from "./lawyer-profile-notifications";
 import type { PlatformLocale } from "./routing";
@@ -57,7 +58,7 @@ async function sha256(value: string): Promise<string> {
  * trigger remains the authority that applies the public profile status.
  */
 export async function moderateLawyerProfile(
-  db: D1Database,
+  db: SqlDatabase,
   input: {
     profileId: string;
     moderatorUserId: string | null;

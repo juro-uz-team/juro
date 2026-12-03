@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import { z } from "zod";
 
 export const aiFeedbackTypeSchema = z.enum([
@@ -20,8 +21,6 @@ export const aiFeedbackInputSchema = z.object({
 
 type FeedbackInput = z.infer<typeof aiFeedbackInputSchema>;
 
-type D1 = D1Database;
-
 type OwnedAiResponse = {
   aiRunId: string;
   conversationId: string;
@@ -33,7 +32,7 @@ export class AiFeedbackError extends Error {
   }
 }
 
-async function ownedAiResponse(db: D1, workspaceId: string, userId: string, assistantMessageId: string): Promise<OwnedAiResponse> {
+async function ownedAiResponse(db: SqlDatabase, workspaceId: string, userId: string, assistantMessageId: string): Promise<OwnedAiResponse> {
   const row = await db.prepare(`
     SELECT run.id AS aiRunId, conversation.id AS conversationId
     FROM ai_runs run
@@ -53,7 +52,7 @@ async function ownedAiResponse(db: D1, workspaceId: string, userId: string, assi
   return row;
 }
 
-export async function listAiFeedback(input: Pick<FeedbackInput, "assistantMessageId"> & { db: D1; workspaceId: string; userId: string }) {
+export async function listAiFeedback(input: Pick<FeedbackInput, "assistantMessageId"> & { db: SqlDatabase; workspaceId: string; userId: string }) {
   await ownedAiResponse(input.db, input.workspaceId, input.userId, input.assistantMessageId);
   const result = await input.db.prepare(`
     SELECT feedback_type AS feedbackType, comment, updated_at AS updatedAt
@@ -64,7 +63,7 @@ export async function listAiFeedback(input: Pick<FeedbackInput, "assistantMessag
   return result.results;
 }
 
-export async function saveAiFeedback(input: FeedbackInput & { db: D1; workspaceId: string; userId: string; now: string }) {
+export async function saveAiFeedback(input: FeedbackInput & { db: SqlDatabase; workspaceId: string; userId: string; now: string }) {
   const response = await ownedAiResponse(input.db, input.workspaceId, input.userId, input.assistantMessageId);
   const existing = await input.db.prepare(`
     SELECT id FROM ai_feedback
@@ -87,7 +86,7 @@ export async function saveAiFeedback(input: FeedbackInput & { db: D1; workspaceI
   return { feedbackId, replay: Boolean(existing), feedbackType: input.feedbackType, updatedAt: input.now };
 }
 
-export async function removeAiFeedback(input: Pick<FeedbackInput,"assistantMessageId"|"feedbackType"> & {db:D1;workspaceId:string;userId:string;now:string}) {
+export async function removeAiFeedback(input: Pick<FeedbackInput,"assistantMessageId"|"feedbackType"> & {db:SqlDatabase;workspaceId:string;userId:string;now:string}) {
   await ownedAiResponse(input.db,input.workspaceId,input.userId,input.assistantMessageId);
   await input.db.batch([
     input.db.prepare("DELETE FROM ai_feedback WHERE workspace_id=? AND user_id=? AND assistant_message_id=? AND feedback_type=?")

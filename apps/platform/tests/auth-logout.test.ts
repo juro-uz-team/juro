@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../lib/storage/database";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { env } from "./helpers/runtime-env";
@@ -178,7 +179,7 @@ test("logout expires browser auth cookies even when D1 is unavailable", async ()
 test("lookup and revocation failures retain the same cookie-expiry boundary", async t => {
   for (const phase of ["lookup", "revoke"] as const) {
     await t.test(phase, async () => {
-      const database = {} as D1Database;
+      const database = {} as SqlDatabase;
       const response = await handleLogout(logoutRequest(), {
         database: () => database,
         sessionFromCookie: async () => {
@@ -211,7 +212,7 @@ test("unsafe cross-origin logout is rejected before cookies or D1 are touched", 
     handleLogout(request, {
       database() {
         databaseTouched = true;
-        return {} as D1Database;
+        return {} as SqlDatabase;
       },
       sessionFromCookie: async () => null,
       revokeSession: async () => ({ revoked: false, revokedCurrent: false }),
@@ -281,7 +282,7 @@ test("same-origin form navigation clears HttpOnly state and replaces the protect
 });
 
 test("logout revokes the current server session without forgetting device continuity", async () => {
-  const database = {} as D1Database;
+  const database = {} as SqlDatabase;
   let revokedInput: Parameters<NonNullable<Parameters<typeof handleLogout>[1]>["revokeSession"]>[1] | null = null;
   const response = await handleLogout(logoutRequest("lawyer.juro.uz"), {
     database: () => database,

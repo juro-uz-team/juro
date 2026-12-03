@@ -1,6 +1,6 @@
 import { requireApiUser, withApiErrors } from "../../../../lib/document-builder/auth/api";
 import { documentVisibilityScope } from "../../../../lib/document-builder/permissions/document-visibility";
-import { requireD1 } from "../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../lib/document-builder/storage/runtime";
 import { workspaceForUser, workspaceForUserById } from "../../../../lib/platform/workspace";
 import { isWorkspaceId } from "../../../../lib/platform/routing";
 import { readWebsiteNotificationPreferences, websiteNotificationFilter } from "../../../../lib/platform/website-notifications";
@@ -11,7 +11,7 @@ function response(body: unknown) {
 
 export const GET = withApiErrors(async function GET(request: Request) {
   const user = await requireApiUser(request);
-  const db = requireD1();
+  const db = requireDatabase();
   const requestedWorkspaceId = request.headers.get("x-juro-workspace-id");
   const workspace = requestedWorkspaceId
     ? (isWorkspaceId(requestedWorkspaceId)

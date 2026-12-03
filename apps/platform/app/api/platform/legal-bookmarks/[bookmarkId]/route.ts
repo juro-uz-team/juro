@@ -1,6 +1,6 @@
 import { parseJsonRequest } from "../../../../../lib/auth/input";
 import { assertSafeWrite, requireApiUser, withApiErrors } from "../../../../../lib/document-builder/auth/api";
-import { requireD1 } from "../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../../lib/document-builder/storage/runtime";
 import {
   LegalBookmarkError,
   archiveLegalBookmark,
@@ -33,7 +33,7 @@ export const PUT = withApiErrors(async function PUT(request: Request, context: C
     const parsed = await parseJsonRequest(request, legalBookmarkUpdateSchema, 4_096);
     if (!parsed.ok) return response({ code: "INVALID_INPUT", error: "Проверьте дело, комментарий и версию закладки." }, parsed.error === "payload_too_large" ? 413 : 400);
     return response(await updateLegalBookmark({
-      db: requireD1(), workspaceId: scope.workspace.id, userId: scope.user.id,
+      db: requireDatabase(), workspaceId: scope.workspace.id, userId: scope.user.id,
       bookmarkId: scope.bookmarkId, ...parsed.data,
       idempotencyKey: request.headers.get("idempotency-key") ?? "",
     }));
@@ -49,7 +49,7 @@ export const DELETE = withApiErrors(async function DELETE(request: Request, cont
     const parsed = await parseJsonRequest(request, legalBookmarkArchiveSchema, 1_024);
     if (!parsed.ok) return response({ code: "INVALID_INPUT", error: "Некорректная версия закладки." }, parsed.error === "payload_too_large" ? 413 : 400);
     return response(await archiveLegalBookmark({
-      db: requireD1(), workspaceId: scope.workspace.id, userId: scope.user.id,
+      db: requireDatabase(), workspaceId: scope.workspace.id, userId: scope.user.id,
       bookmarkId: scope.bookmarkId, revision: parsed.data.revision,
       idempotencyKey: request.headers.get("idempotency-key") ?? "",
     }));

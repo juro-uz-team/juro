@@ -11,7 +11,7 @@ import {
   requireApiUser,
   withApiErrors,
 } from "../../../../lib/document-builder/auth/api";
-import { requireD1, runtimeEnv } from "../../../../lib/document-builder/storage/runtime";
+import { requireDatabase, runtimeEnv } from "../../../../lib/document-builder/storage/runtime";
 import type { UserProfile } from "../../../../lib/document-builder/types";
 import { workspaceForUser, workspaceForUserById } from "../../../../lib/platform/workspace";
 
@@ -40,7 +40,7 @@ export const GET = withApiErrors(async function GET(request: Request) {
   const availability = paymentDemoStatus(runtimeEnv());
   return response({
     availability,
-    runs: availability.enabled ? await listDemoPaymentRuns(requireD1(), actor) : [],
+    runs: availability.enabled ? await listDemoPaymentRuns(requireDatabase(), actor) : [],
   });
 });
 
@@ -55,8 +55,8 @@ export const POST = withApiErrors(async function POST(request: Request) {
   if (!actor) return response({ code: "DEMO_PAYMENT_UNAVAILABLE" }, 404);
   try {
     const run = parsed.data.action === "create"
-      ? await createDemoPaymentRun(requireD1(), actor, parsed.data)
-      : await transitionDemoPaymentRun(requireD1(), actor, {
+      ? await createDemoPaymentRun(requireDatabase(), actor, parsed.data)
+      : await transitionDemoPaymentRun(requireDatabase(), actor, {
         requestId: parsed.data.requestId,
         runId: parsed.data.runId,
         action: parsed.data.outcome,

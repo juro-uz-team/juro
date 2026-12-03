@@ -1,7 +1,7 @@
 import { parseJsonRequest } from "../../../../../../../lib/auth/input";
 import { assertSafeWrite } from "../../../../../../../lib/auth/safe-write";
 import { requirePlatformStaffRequest, withPlatformStaffErrors } from "../../../../../../../lib/auth/staff-http";
-import { requireD1, runtimeEnv } from "../../../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase, runtimeEnv } from "../../../../../../../lib/document-builder/storage/runtime";
 import { lawyerProfileLifecycleSchema } from "../../../../../../../lib/platform/lawyer-profile";
 import { isLawyerProfileDirectoryPreviewEnabled } from "../../../../../../../lib/platform/lawyer-profile-preview";
 import {
@@ -25,7 +25,7 @@ async function postLawyerProfileLifecycle(request: Request, context: Context) {
   const profileId = z.string().uuid().safeParse((await context.params).profileId);
   if (!profileId.success) return Response.json({ code: "NOT_FOUND" }, { status: 404 });
   try {
-    const result = await transitionLawyerProfileLifecycle(requireD1(), {
+    const result = await transitionLawyerProfileLifecycle(requireDatabase(), {
       profileId: profileId.data,
       actorUserId: staff.userId,
       action: parsed.data.action,

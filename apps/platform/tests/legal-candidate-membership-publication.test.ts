@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../lib/storage/database";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {readFileSync} from "node:fs";
@@ -41,10 +42,10 @@ test("runtime loads only the published root and rejects altered projection bytes
     let reads = 0;
     const bucket = {async get(key: string) {assert.equal(key, "published-manifest"); reads++;
       return {size: bytes.length, async arrayBuffer() {return bytes.slice().buffer;}};
-    }} as unknown as R2Bucket;
+    }} as unknown as ObjectStore;
     const d1 = {prepare(sql: string) {return {bind(...values: string[]) {return {
       async first() {return db.prepare(sql).get(...values) ?? null;},
-    };}};}} as unknown as D1Database;
+    };}};}} as unknown as SqlDatabase;
     assert.equal(await loadCandidateMembershipProjection({db: d1, bucket, releaseId: "release"}), null);
     assert.equal(reads, 0);
     db.prepare("INSERT INTO legal_candidate_membership_projections VALUES (?,?,?,?,?,?,?,?)").run(

@@ -33,7 +33,7 @@ import {
 } from "../../../../../lib/document-builder/auth/api";
 import { localizedRequestFormatError } from "../../../../../lib/auth/request-locale";
 import {
-  requireD1,
+  requireDatabase,
   runtimeEnv,
 } from "../../../../../lib/document-builder/storage/runtime";
 import { ensureDefaultWorkspace } from "../../../../../lib/platform/workspace";
@@ -235,7 +235,7 @@ export const POST = withApiErrors(async function POST(request: Request) {
     throw error;
   }
 
-  const db = requireD1();
+  const db = requireDatabase();
   const env = runtimeEnv();
   const identityKeyring = env.IDENTITY_KEYRING;
   if (!identityKeyring) {

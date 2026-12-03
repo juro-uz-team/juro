@@ -30,7 +30,6 @@ const common = {
   fastGenerationRates: z.partialRecord(z.enum(["gpt-6-luna", "gpt-6.1-terra"]), rates).optional(),
   serviceTier: z.partialRecord(z.enum(["gpt-6-luna", "gpt-6.1-terra"]), z.literal("default")).optional(),
   continuationServiceTier: z.partialRecord(z.enum(["gpt-6-luna", "gpt-6.1-terra"]), z.literal("default")).optional(),
-  ledgerPath: path, receiptPath: path,
   maximumRequestGenerationMicrousd: amount.positive().optional(),
   automaticReadLimit: z.number().int().min(0).max(6).optional(),
   automaticReadScope: z.literal("provision").optional(),
@@ -48,9 +47,9 @@ const common = {
 };
 const schema = z.discriminatedUnion("purpose", [
   z.object({ ...common, purpose: z.literal("qualification"), phase: z.enum(["diagnostic", "final"]),
-    spendingCaps: spendingCaps.optional() }).strict(),
+    ledgerPath: path, receiptPath: path, spendingCaps: spendingCaps.optional() }).strict(),
   z.object({ ...common, purpose: z.literal("production"), phase: z.literal("operating"),
-    spendingCaps: spendingCaps.optional() }).strict(),
+    ledgerPath: path.optional(), receiptPath: path.optional(), spendingCaps: spendingCaps.optional() }).strict(),
 ]);
 
 type RuntimeEnv = Readonly<Record<string, string | undefined>>;
@@ -108,7 +107,9 @@ function parseCorpusRoutes(config: ReturnType<typeof runtimeDocument>, env: Runt
 /** Explicit deployment configuration; secrets remain in server environment and never enter source identity hashes. */
 export function parseAnswerRuntimeConfiguration(value: unknown, env: RuntimeEnv) {
   const config = runtimeDocument(value);
-  if (resolve(config.ledgerPath) === resolve(config.receiptPath)) throw new Error("ANSWER_FINANCIAL_PATH_CONFLICT");
+  if (config.purpose === "qualification" && resolve(config.ledgerPath) === resolve(config.receiptPath)) {
+    throw new Error("ANSWER_FINANCIAL_PATH_CONFLICT");
+  }
   const { current, history, sources, additions } = parseCorpusRoutes(config, env);
   const models = { fast: "gpt-6-luna", deep: "gpt-6.1-terra" } as const;
   if (Object.values(models).some(model => !config.generationRates[model])) throw new Error("ANSWER_MODEL_RATES_MISSING");

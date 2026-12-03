@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import {z} from "zod";
 import {reserveCustomQueryBudget} from "./custom-search-service";
 import {legalEnvironmentSchema,searchReleaseIdSchema} from "./target-domain-schemas";
@@ -10,7 +11,7 @@ const responseSchema=z.object({model:z.literal("text-embedding-3-large"),
  * search. Qualification must select capped mode and provision its authorized
  * budget separately. No retry, content logging or query cache is introduced. */
 export function createPreparedQueryEmbedding(input:{environment:string;releaseId:string;apiKey:string;
-  budgetDatabase:D1Database;budgetMode:"metered"|"capped";fetch?:typeof fetch}){
+  budgetDatabase:SqlDatabase;budgetMode:"metered"|"capped";fetch?:typeof fetch}){
   const environment=legalEnvironmentSchema.parse(input.environment);
   const releaseId=searchReleaseIdSchema.parse(input.releaseId);
   const mode=z.enum(["metered","capped"]).parse(input.budgetMode);

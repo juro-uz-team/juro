@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../lib/storage/database";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
@@ -22,7 +23,7 @@ function seedUser(sqlite: ReturnType<typeof sqliteD1Fixture>["sqlite"]): void {
     .run(now.toISOString(), now.toISOString());
 }
 
-async function seedOperationalDependencies(db: D1Database, checkedAt = now): Promise<void> {
+async function seedOperationalDependencies(db: SqlDatabase, checkedAt = now): Promise<void> {
   await Promise.all(dependencyHealthKeys.map((key) => recordDependencyHealth({
     db,
     now: checkedAt,
@@ -276,7 +277,7 @@ test("status routes use a fresh-MFA operations boundary and a narrow public host
   assert.match(route, /assertSafeWrite\(request\)/);
   assert.doesNotMatch(route, /actorUserId:\s*parsed\.data/);
   assert.match(page, /requirePlatformStaffAccess\(runtime\.DB, session, "staff\.operations\.manage"/);
-  assert.match(page + route, /dependencyHealthEnvironment\(runtime(?:Env\(\))?\.APP_ENV\)/);
+  assert.match(page + route, /dependencyHealthEnvironment\(runtime(?:PlatformRuntimeBindings\(\))?\.APP_ENV\)/);
   assert.match(publicApi, /STATUS_TEMPORARILY_UNAVAILABLE/);
   assert.match(publicApi, /isLocale\(requestedLocale\)/);
   assert.match(publicApi, /s-maxage=30/);

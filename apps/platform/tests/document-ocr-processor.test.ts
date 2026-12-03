@@ -105,7 +105,7 @@ test("OCR queue stores a tenant-scoped derivative and chains analysis exactly on
         };
       },
     } as unknown as DocumentConverter;
-    const env = { DB: d1, BUCKET: bucket as unknown as R2Bucket, OCR: ai };
+    const env = { DB: d1, BUCKET: bucket as unknown as ObjectStore, OCR: ai };
     assert.equal((await executeOcrProcessingJob(env, "analysis-a", "workspace-a")).status, "completed");
     assert.equal((await executeOcrProcessingJob(env, "analysis-a", "workspace-a")).status, "already_completed");
     assert.equal(aiCalls, 1);
@@ -174,7 +174,7 @@ test("OCR queue converts every verified ZIP member in one bounded provider batch
         })).reverse();
       },
     } as unknown as DocumentConverter;
-    const env = { DB: d1, BUCKET: bucket as unknown as R2Bucket, OCR: ai };
+    const env = { DB: d1, BUCKET: bucket as unknown as ObjectStore, OCR: ai };
     assert.equal((await executeOcrProcessingJob(env, "analysis-a", "workspace-a")).status, "completed");
     assert.equal(aiCalls, 1);
     assert.equal(bucket.putCalls, 1);
@@ -224,7 +224,7 @@ test("package OCR rejects duplicate or missing provider member identities withou
     await assert.rejects(
       executeOcrProcessingJob({
         DB: d1,
-        BUCKET: bucket as unknown as R2Bucket,
+        BUCKET: bucket as unknown as ObjectStore,
         OCR: {
           async toMarkdown(documents: ConversionInput | ConversionInput[]) {
             assert.ok(Array.isArray(documents));
@@ -274,7 +274,7 @@ test("OCR queue denies cross-tenant identifiers before object or converter acces
     await assert.rejects(
       executeOcrProcessingJob({
         DB: d1,
-        BUCKET: bucket as unknown as R2Bucket,
+        BUCKET: bucket as unknown as ObjectStore,
         OCR: { async toMarkdown() { aiCalls += 1; throw new Error("must not run"); } } as unknown as DocumentConverter,
       }, "analysis-a", "workspace-b"),
       (error: unknown) => error instanceof OcrProcessingError && error.code === "OCR_ANALYSIS_NOT_FOUND",
@@ -294,7 +294,7 @@ test("missing local converter binding is retryable and never creates false succe
     const sourceSha256 = await seedOcrAnalysis(sqlite, bucket, source);
     await scheduleOcrProcessing(d1, scheduleInput(sourceSha256));
     await assert.rejects(
-      executeOcrProcessingJob({ DB: d1, BUCKET: bucket as unknown as R2Bucket }, "analysis-a", "workspace-a"),
+      executeOcrProcessingJob({ DB: d1, BUCKET: bucket as unknown as ObjectStore }, "analysis-a", "workspace-a"),
       (error: unknown) => error instanceof OcrProcessingError
         && error.code === "OCR_PROVIDER_UNAVAILABLE" && error.retryable,
     );
@@ -321,7 +321,7 @@ test("source checksum mismatch fails closed before local converter", async () =>
     await assert.rejects(
       executeOcrProcessingJob({
         DB: d1,
-        BUCKET: bucket as unknown as R2Bucket,
+        BUCKET: bucket as unknown as ObjectStore,
         OCR: { async toMarkdown() { aiCalls += 1; throw new Error("must not run"); } } as unknown as DocumentConverter,
       }, "analysis-a", "workspace-a"),
       (error: unknown) => error instanceof OcrProcessingError && error.code === "OCR_INTEGRITY_FAILED",
@@ -353,7 +353,7 @@ test("corrupt PDF structure fails closed before local converter", async () => {
     await assert.rejects(
       executeOcrProcessingJob({
         DB: d1,
-        BUCKET: bucket as unknown as R2Bucket,
+        BUCKET: bucket as unknown as ObjectStore,
         OCR: { async toMarkdown() { aiCalls += 1; throw new Error("must not run"); } } as unknown as DocumentConverter,
       }, "analysis-a", "workspace-a"),
       (error: unknown) => error instanceof OcrProcessingError && error.code === "OCR_PDF_CORRUPT",

@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 const environmentValues = new Set(["development", "staging", "production"]);
 const approvedHosts = new Set(["lex.uz"]);
 
@@ -11,7 +12,7 @@ function crawlWindowName(environment: string, host: string): string {
  * sleeps and no request bypasses a busy window.
  */
 export async function reserveLegalSourceCrawlWindow(input: {
-  db: D1Database;
+  db: SqlDatabase;
   environment: string;
   host: string;
   delayMs: number;

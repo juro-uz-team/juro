@@ -1,3 +1,4 @@
+import type { SqlDatabase, SqlStatement } from "../storage/database";
 const DEFAULT_GRACE_MS = 10 * 60 * 1_000;
 const DEFAULT_BATCH_SIZE = 25;
 
@@ -31,7 +32,7 @@ export type AnalysisVersionObjectReconciliation = {
 };
 
 export async function createAnalysisVersionObjectWrite(
-  db: D1Database,
+  db: SqlDatabase,
   input: {
     analysisId: string;
     workspaceId: string;
@@ -90,10 +91,10 @@ export async function createAnalysisVersionObjectWrite(
 }
 
 export function beginAnalysisVersionObjectAttachment(
-  db: D1Database,
+  db: SqlDatabase,
   write: AnalysisVersionObjectWrite,
   now: string,
-): D1PreparedStatement {
+): SqlStatement {
   return db.prepare(
     `UPDATE analysis_version_object_writes
      SET status='attaching',last_error_code=NULL,updated_at=?
@@ -112,7 +113,7 @@ export function beginAnalysisVersionObjectAttachment(
 }
 
 export async function recordAnalysisVersionObjectWriteFailure(
-  db: D1Database,
+  db: SqlDatabase,
   write: AnalysisVersionObjectWrite,
   errorCode: "R2_PUT_FAILED" | "D1_ATTACH_CONFLICT",
 ): Promise<void> {
@@ -132,7 +133,7 @@ export async function recordAnalysisVersionObjectWriteFailure(
 }
 
 export async function requireAttachedAnalysisVersionObjectWrite(
-  db: D1Database,
+  db: SqlDatabase,
   writeId: string,
   versionId: string,
 ): Promise<void> {
@@ -145,8 +146,8 @@ export async function requireAttachedAnalysisVersionObjectWrite(
 
 export async function reconcileAnalysisVersionObjectWrites(
   input: {
-    db: D1Database;
-    bucket: R2Bucket;
+    db: SqlDatabase;
+    bucket: ObjectStore;
     now?: string;
     graceMs?: number;
     limit?: number;
@@ -235,7 +236,7 @@ export async function reconcileAnalysisVersionObjectWrites(
 }
 
 async function markAttached(
-  db: D1Database,
+  db: SqlDatabase,
   writeId: string,
   versionId: string,
   now: string,
@@ -249,7 +250,7 @@ async function markAttached(
 }
 
 async function markDeleted(
-  db: D1Database,
+  db: SqlDatabase,
   row: ReconcileRow,
   now: string,
 ): Promise<number> {
@@ -281,7 +282,7 @@ async function markDeleted(
 }
 
 async function releaseForRetry(
-  db: D1Database,
+  db: SqlDatabase,
   writeId: string,
   errorCode: "OBJECT_IDENTITY_MISMATCH" | "OBJECT_DELETE_UNCONFIRMED" | "OBJECT_DELETE_FAILED",
   now: string,

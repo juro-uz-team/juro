@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import { z } from "zod";
 
 import type { PlatformLocale } from "./routing";
@@ -101,7 +102,7 @@ export function knowledgeBaseErrorMessage(
 }
 
 export async function listKnowledgeBaseArticles(input: {
-  db: D1Database;
+  db: SqlDatabase;
   locale: PlatformLocale;
   q?: string;
   category?: string;
@@ -153,7 +154,7 @@ export async function listKnowledgeBaseArticles(input: {
 }
 
 export async function getKnowledgeBaseArticle(input: {
-  db: D1Database;
+  db: SqlDatabase;
   locale: PlatformLocale;
   slug: string;
 }): Promise<KnowledgeBaseArticle | null> {
@@ -192,7 +193,7 @@ export async function getKnowledgeBaseArticle(input: {
 }
 
 export async function recordKnowledgeBaseFeedback(input: {
-  db: D1Database;
+  db: SqlDatabase;
   workspaceId: string;
   userId: string;
   articleSlug: string;
@@ -268,7 +269,7 @@ function summaryFromRow(row: ArticleRow): KnowledgeBaseArticleSummary {
   };
 }
 
-async function relatedArticles(db: D1Database, language: PlatformLocale, slugs: string[]): Promise<KnowledgeBaseArticleSummary[]> {
+async function relatedArticles(db: SqlDatabase, language: PlatformLocale, slugs: string[]): Promise<KnowledgeBaseArticleSummary[]> {
   if (slugs.length === 0) return [];
   const placeholders = slugs.map(() => "?").join(",");
   const rows = await db.prepare(
@@ -304,7 +305,7 @@ function parseIdempotencyKey(value: string): string {
   return key;
 }
 
-async function feedbackReplay(db: D1Database, workspaceId: string, userId: string, key: string): Promise<{
+async function feedbackReplay(db: SqlDatabase, workspaceId: string, userId: string, key: string): Promise<{
   feedbackId: string;
   articleId: string;
   articleSlug: string;

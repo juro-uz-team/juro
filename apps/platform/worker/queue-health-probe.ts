@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../lib/storage/database";
 import { z } from "zod";
 import { recordDependencyHealthEvidence } from "./dependency-health-evidence";
 
@@ -32,7 +33,7 @@ export type QueueHealthProbeConfig = {
 
 export type QueueHealthProbeEnv = {
   APP_ENV: string;
-  DB: D1Database;
+  DB: SqlDatabase;
 };
 
 export type QueueHealthProbeSummary = {

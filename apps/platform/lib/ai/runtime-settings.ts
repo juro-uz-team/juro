@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import { controlAiSettings } from "../control-center/ai-settings";
 import { z } from "zod";
 
@@ -91,7 +92,7 @@ export function aiRuntimeModelAllowlist(env: BuilderRuntimeEnv = runtimeEnv()): 
 }
 
 export async function resolveAiRuntimeSettings(input: {
-  db?: D1Database;
+  db?: SqlDatabase;
   env?: BuilderRuntimeEnv;
 } = {}): Promise<AiRuntimeSettings> {
   const env = input.env ?? runtimeEnv();
@@ -121,7 +122,7 @@ export async function resolveAiRuntimeSettings(input: {
 }
 
 export async function listAiRuntimeSettingsHistory(input: {
-  db: D1Database;
+  db: SqlDatabase;
   env?: BuilderRuntimeEnv;
 }): Promise<{ current: AiRuntimeSettings; allowlist: AiRuntimeModelAllowlist; history: ConfigRow[] }> {
   const env = input.env ?? runtimeEnv();
@@ -144,7 +145,7 @@ export async function listAiRuntimeSettingsHistory(input: {
 }
 
 export async function createAiRuntimeSettingsVersion(input: {
-  db: D1Database;
+  db: SqlDatabase;
   env?: BuilderRuntimeEnv;
   staff: PlatformStaffAccess;
   settings: z.input<typeof aiRuntimeConfigInputSchema>;

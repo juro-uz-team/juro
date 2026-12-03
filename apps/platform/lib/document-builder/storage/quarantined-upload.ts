@@ -3,7 +3,7 @@ import {
   type MalwareScannerResponse,
 } from "../../document-analysis/malware-scanner";
 import { sha256Hex } from "./file-validation";
-import { requireQuarantineR2, requireR2, runtimeEnv } from "./runtime";
+import { requireQuarantineStore, requireObjectStore, runtimeEnv } from "./runtime";
 
 export class QuarantinedUploadError extends Error {
   constructor(
@@ -39,8 +39,8 @@ export async function quarantineScanAndStorePrivateObject(input: {
   if (env.MALWARE_SCAN_ENABLED !== "true" || !env.MALWARE_SCANNER) {
     throw new QuarantinedUploadError("MALWARE_SCANNER_UNAVAILABLE");
   }
-  const quarantine = requireQuarantineR2();
-  const destination = requireR2();
+  const quarantine = requireQuarantineStore();
+  const destination = requireObjectStore();
   const checksum = await sha256Hex(input.bytes);
   const quarantineKey = `builder-upload-v1/${crypto.randomUUID()}`;
   let promoted = false;

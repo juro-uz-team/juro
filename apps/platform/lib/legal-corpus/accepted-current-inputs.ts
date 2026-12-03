@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import { z } from "zod";
 import { acceptedCurrentSourceSchema, customCurrentSha256, type AcceptedCurrentSource,
   type CustomCurrentSourcePlanItem } from "./custom-current-build";
@@ -58,7 +59,7 @@ export function acceptedProductionCurrentPlanItems(rawMetadataPage: unknown, raw
 }
 
 export async function readAcceptedProductionCurrentMetadata(source: AcceptedCurrentSource,
-  evidence: R2Bucket, metadata: ProductionCurrentArticleMetadata) {
+  evidence: ObjectStore, metadata: ProductionCurrentArticleMetadata) {
   const acceptedMetadata = productionCurrentArticleMetadataSchema.parse(metadata);
   const bytes = await readAcceptedObject(evidence, source.normalized, 32 * 1024 * 1024);
   const normalized = z.object({ documentTitle: z.string().trim().min(1) })
@@ -123,7 +124,7 @@ const acceptedDocumentTitleMapSchema = z.object({
     documentTitle: z.string().trim().min(1).max(2_000) }).strict()).length(9_661),
 }).strict();
 
-export async function readAcceptedHistoricalDocumentTitles(bucket: R2Bucket,
+export async function readAcceptedHistoricalDocumentTitles(bucket: ObjectStore,
   reference: { key: string; sha256: string; sizeBytes: number }, expectedSourceRootSha256: string) {
   const bytes = await readAcceptedObject(bucket, reference, 4 * 1024 * 1024);
   const result = acceptedDocumentTitleMapSchema.parse(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)));
@@ -137,7 +138,7 @@ export async function readAcceptedHistoricalDocumentTitles(bucket: R2Bucket,
 
 export async function readAcceptedHistoricalMetadata(
   sources: Array<Pick<AcceptedCurrentSource, "sourceId" | "normalized">>,
-  titles: ReadonlyMap<string, string>, database: D1Database) {
+  titles: ReadonlyMap<string, string>, database: SqlDatabase) {
   if (sources.length < 1 || sources.length > 100
     || new Set(sources.map(source => source.sourceId)).size !== sources.length) {
     throw new TypeError("CUSTOM_HISTORY_METADATA_INPUT_INVALID");
@@ -164,7 +165,7 @@ export async function readAcceptedHistoricalMetadata(
   }));
 }
 
-export async function readAcceptedObject(bucket: R2Bucket,
+export async function readAcceptedObject(bucket: ObjectStore,
   reference: { key: string; sha256: string; sizeBytes?: number }, maximumBytes: number): Promise<Uint8Array> {
   const object = await bucket.get(reference.key);
   if (!object || object.size > maximumBytes || (reference.sizeBytes !== undefined && object.size !== reference.sizeBytes)) {
@@ -176,7 +177,7 @@ export async function readAcceptedObject(bucket: R2Bucket,
 }
 
 /** Metadata-only source lookup; accepted chunk hashes fence source drift before dispatch. */
-export async function readAcceptedCurrentMetadata(source: AcceptedCurrentSource, evidence: R2Bucket, database: D1Database) {
+export async function readAcceptedCurrentMetadata(source: AcceptedCurrentSource, evidence: ObjectStore, database: SqlDatabase) {
   const bytes = await readAcceptedObject(evidence, source.normalized, 32 * 1024 * 1024);
   const normalized = z.object({ documentTitle: z.string().trim().min(1) })
     .parse(JSON.parse(new TextDecoder("utf-8", { fatal: true }).decode(bytes)));

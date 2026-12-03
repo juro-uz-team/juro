@@ -3,7 +3,7 @@ import { z } from "zod";
 import { parseJsonRequest } from "../../../../../../../lib/auth/input";
 import { assertSafeWrite } from "../../../../../../../lib/auth/safe-write";
 import { requirePlatformStaffRequest, withPlatformStaffErrors } from "../../../../../../../lib/auth/staff-http";
-import { requireD1, runtimeEnv } from "../../../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase, runtimeEnv } from "../../../../../../../lib/document-builder/storage/runtime";
 import { designateLawyerProfile, LawyerProfileDesignationError } from "../../../../../../../lib/platform/lawyer-profile-designation-service";
 import { isLawyerProfileDirectoryPreviewEnabled } from "../../../../../../../lib/platform/lawyer-profile-preview";
 
@@ -30,7 +30,7 @@ async function handlePost(request: Request, context: Context) {
   if (!parsed.ok) return Response.json({ code: "INVALID_INPUT" }, { status: 400 });
   try {
     const result = await designateLawyerProfile({
-      db: requireD1(), profileId: profileId.data, moderatorUserId: staff.userId, ...parsed.data,
+      db: requireDatabase(), profileId: profileId.data, moderatorUserId: staff.userId, ...parsed.data,
     });
     return Response.json({ ok: true, ...result }, { headers: { "cache-control": "private, no-store" } });
   } catch (error) {

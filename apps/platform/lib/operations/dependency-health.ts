@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import { z } from "zod";
 import type { StatusComponentKey } from "./system-status";
 
@@ -267,7 +268,7 @@ export function dependencyHealthEnvironment(value: string | undefined): Dependen
 }
 
 export async function recordDependencyHealth(input: {
-  db: D1Database;
+  db: SqlDatabase;
   value: z.input<typeof recordDependencyHealthSchema>;
   now?: Date;
 }): Promise<{ id: string; checkedAt: string }> {
@@ -302,7 +303,7 @@ export async function recordDependencyHealth(input: {
 }
 
 export async function readDependencyHealth(input: {
-  db: D1Database;
+  db: SqlDatabase;
   environment: DependencyHealthEnvironment;
   now?: Date;
 }): Promise<DependencyHealthSnapshot[]> {

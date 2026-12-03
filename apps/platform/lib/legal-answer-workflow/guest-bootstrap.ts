@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import type { IdentityKeyring } from "../auth/keyring";
 import { clearGuestSessionCookie, GuestAiError, latestGuestAiRun, resolveGuestAiSession,
   revealGuestAiRunResult } from "../ai/guest-session";
@@ -5,7 +6,7 @@ import { withinSignal } from "./lifetime";
 
 /** Saved guest content is returned unchanged; no current-law judgment or generation occurs on refresh. */
 export async function handleGuestAnswerBootstrap(request: Request, configuration: {
-  db: D1Database; keyring: IdentityKeyring; enabled: boolean; providerConfigured: boolean;
+  db: SqlDatabase; keyring: IdentityKeyring; enabled: boolean; providerConfigured: boolean;
   siteKey: string | null; publicOrigin: string;
 }): Promise<Response> {
   const headers = { "cache-control": "no-store", "x-content-type-options": "nosniff" };

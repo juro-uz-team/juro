@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import {
   authOtpCodeMatches,
   authOtpEmailMatches,
@@ -38,7 +39,7 @@ export type OtpChallengeResult =
 export const OTP_VERIFICATION_LOCK_MS = 15 * 60 * 1000;
 
 async function loadChallenge(
-  db: D1Database,
+  db: SqlDatabase,
   input: {
     challengeId: string;
     purpose: "login" | "register" | "password_reset";
@@ -100,7 +101,7 @@ function unavailableState(
 }
 
 async function validatedChallenge(
-  db: D1Database,
+  db: SqlDatabase,
   input: {
     identityContext: IdentityProtectionContext;
     challengeId: string;
@@ -128,7 +129,7 @@ async function validatedChallenge(
  * concurrent requests cannot exceed the stored attempt budget unnoticed.
  */
 export async function consumeOtpChallenge(
-  db: D1Database,
+  db: SqlDatabase,
   input: {
     identityContext: IdentityProtectionContext;
     challengeId: string;

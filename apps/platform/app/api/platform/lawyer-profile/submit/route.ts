@@ -7,7 +7,7 @@ import {
 } from "../../../../../lib/document-builder/auth/api";
 import { isoNow } from "../../../../../lib/document-builder/storage/db";
 import {
-  requireD1,
+  requireDatabase,
   runtimeEnv,
 } from "../../../../../lib/document-builder/storage/runtime";
 import { missingLawyerMarketplaceFields } from "../../../../../lib/platform/lawyer-marketplace";
@@ -70,7 +70,7 @@ export const POST = withApiErrors(async function POST(request: Request) {
       },
       400,
     );
-  const db = requireD1();
+  const db = requireDatabase();
   const profile = await db
     .prepare(
       `SELECT p.id,p.display_name AS displayName,p.specialties_json AS specialtiesJson,

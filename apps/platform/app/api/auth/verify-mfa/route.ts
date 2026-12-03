@@ -25,7 +25,7 @@ import {
   assertSafeWrite,
   withApiErrors,
 } from "../../../../lib/document-builder/auth/api";
-import { requireD1 } from "../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../lib/document-builder/storage/runtime";
 import { isLocale, isAccountType } from "../../../../lib/platform/routing";
 import { ensureDefaultWorkspace } from "../../../../lib/platform/workspace";
 import { lawyerLandingDestination } from "../../../../lib/platform/lawyer-entry-routing";
@@ -76,7 +76,7 @@ export const POST = withApiErrors(async function POST(request: Request) {
   }
   try {
     const result = await verifyLoginMfa(
-      requireD1(),
+      requireDatabase(),
       identityKeyring(),
       {
         token,
@@ -100,7 +100,7 @@ export const POST = withApiErrors(async function POST(request: Request) {
     const normalizedHostname = requestHostname.toLowerCase();
     const lawyerHost = normalizedHostname === "lawyer.juro.uz";
     const lawyerProfile = accountType === "lawyer"
-      ? await requireD1().prepare(
+      ? await requireDatabase().prepare(
           `SELECT status AS lawyerProfileStatus,
             marketplace_status AS lawyerMarketplaceStatus
            FROM lawyer_profiles WHERE user_id=? LIMIT 1`,
@@ -123,7 +123,7 @@ export const POST = withApiErrors(async function POST(request: Request) {
     const redirectTo = authReturnDestination(accountType !== "lawyer" && lawyerHost
       ? `https://app.juro.uz${accountRedirect}`
       : accountRedirect, parsed.data.returnTo);
-    const handoff = await issueSessionHandoff(requireD1(), {
+    const handoff = await issueSessionHandoff(requireDatabase(), {
       userId: result.userId,
       sourceSessionId: result.session.sessionId,
       sourceHost: normalizedHostname,

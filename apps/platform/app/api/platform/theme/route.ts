@@ -1,7 +1,7 @@
 import { parseJsonRequest } from "../../../../lib/auth/input";
 import { authLocaleFromRequest } from "../../../../lib/auth/request-locale";
 import { assertSafeWrite, requireApiUser, withApiErrors } from "../../../../lib/document-builder/auth/api";
-import { requireD1 } from "../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../lib/document-builder/storage/runtime";
 import {
   resolveThemePreference,
   themePreferenceCookie,
@@ -21,7 +21,7 @@ function response(body: unknown, status = 200, theme?: ThemePreference, requestU
 
 export const GET = withApiErrors(async function GET(request: Request) {
   const user = await requireApiUser();
-  const row = await requireD1().prepare(
+  const row = await requireDatabase().prepare(
     "SELECT theme_preference AS theme FROM user_profiles WHERE id=? LIMIT 1",
   ).bind(user.id).first<{ theme: string }>();
   const theme = resolveThemePreference(row?.theme);
@@ -41,7 +41,7 @@ export const PATCH = withApiErrors(async function PATCH(request: Request) {
     }[locale];
     return response({ code: "INVALID_THEME", error }, 400);
   }
-  await requireD1().prepare(
+  await requireDatabase().prepare(
     "UPDATE user_profiles SET theme_preference=?,updated_at=? WHERE id=?",
   ).bind(parsed.data.theme, new Date().toISOString(), user.id).run();
   return response({ theme: parsed.data.theme }, 200, parsed.data.theme, new URL(request.url));

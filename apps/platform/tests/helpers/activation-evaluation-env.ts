@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../../lib/storage/database";
 import {createHash} from "node:crypto";
 import type {TargetRetrievalRuntimeEnv} from "../../lib/legal-corpus/target-runtime";
 
@@ -44,7 +45,7 @@ export function activationSetEvaluationEnv(plans: Record<string, unknown> = {}):
       return { all: async () => ({ results: [{ title: "Labor Code" }] }) };
     }
     throw new Error(`Unexpected SQL: ${sql}`);
-  } }; } } as unknown as D1Database;
+  } }; } } as unknown as SqlDatabase;
   const reasoning = { async fetch(input: RequestInfo | URL, init?: RequestInit) {
     const request = new Request(input, init);
     const body = await request.json() as Record<string, unknown>;
@@ -63,7 +64,7 @@ export function activationSetEvaluationEnv(plans: Record<string, unknown> = {}):
   } } as unknown as Fetcher;
   return { APP_ENV: "staging", LEGAL_CORPUS_SHADOW_MODE: "true", LEGAL_DB: db,
     LEGAL_EVIDENCE_BUCKET: { get: async () => null },
-    LEGAL_CUSTOM_ARTIFACT_BUCKET: { get: async () => null } as unknown as R2Bucket,
+    LEGAL_CUSTOM_ARTIFACT_BUCKET: { get: async () => null } as unknown as ObjectStore,
     LEGAL_CORPUS_REASONING_SERVICE: reasoning,
     LEGAL_CUSTOM_SEARCH_SERVICE: unavailable,
     LEGAL_CUSTOM_HISTORY_SEARCH_SERVICE: unavailable,

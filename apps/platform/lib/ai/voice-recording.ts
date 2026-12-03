@@ -1,3 +1,4 @@
+import type { SqlDatabase, SqlStatement } from "../storage/database";
 import { z } from "zod";
 
 import {
@@ -150,7 +151,7 @@ export function voiceKeyring(raw: string | null | undefined): IdentityKeyring {
 }
 
 export async function initializeVoiceRecording(input: {
-  db: D1Database;
+  db: SqlDatabase;
   workspaceId: string;
   userId: string;
   idempotencyKey: string;
@@ -191,7 +192,7 @@ export async function initializeVoiceRecording(input: {
 }
 
 export async function voiceRecordingForUser(
-  db: D1Database,
+  db: SqlDatabase,
   id: string,
   workspaceId: string,
   userId: string,
@@ -201,7 +202,7 @@ export async function voiceRecordingForUser(
 }
 
 export async function markVoiceUploaded(input: {
-  db: D1Database;
+  db: SqlDatabase;
   recording: VoiceRecordingRow;
   now?: string;
 }): Promise<void> {
@@ -216,9 +217,9 @@ export async function markVoiceUploaded(input: {
 }
 
 export async function finalizeVoiceRecording(input: {
-  db: D1Database;
-  bucket: R2Bucket;
-  quarantineBucket: R2Bucket;
+  db: SqlDatabase;
+  bucket: ObjectStore;
+  quarantineBucket: ObjectStore;
   recording: VoiceRecordingRow;
   now?: string;
 }): Promise<VoiceRecordingRow> {
@@ -246,7 +247,7 @@ export async function finalizeVoiceRecording(input: {
   const stored = await input.bucket.head(input.recording.objectKey);
   if (!stored || stored.size !== input.recording.sizeBytes) {
     await input.bucket.delete(input.recording.objectKey);
-    throw new VoiceRecordingError("VOICE_UPLOAD_INTEGRITY_FAILED", 422, "Private R2 не подтвердил сохранение аудио.");
+    throw new VoiceRecordingError("VOICE_UPLOAD_INTEGRITY_FAILED", 422, "Не удалось подтвердить сохранение аудио.");
   }
   await input.quarantineBucket.delete(input.recording.quarantineKey);
   const now = input.now ?? new Date().toISOString();
@@ -259,7 +260,7 @@ export async function finalizeVoiceRecording(input: {
 }
 
 export async function saveEditedVoiceTranscript(input: {
-  db: D1Database;
+  db: SqlDatabase;
   keyring: IdentityKeyring;
   recording: VoiceRecordingRow;
   transcript: string;
@@ -282,7 +283,7 @@ export async function saveEditedVoiceTranscript(input: {
 }
 
 export async function assertVoiceTranscriptMatches(input: {
-  db: D1Database;
+  db: SqlDatabase;
   keyring: IdentityKeyring;
   recordingId: string;
   workspaceId: string;
@@ -300,7 +301,7 @@ export async function assertVoiceTranscriptMatches(input: {
 }
 
 export function linkVoiceRecordingStatement(input: {
-  db: D1Database;
+  db: SqlDatabase;
   recordingId: string;
   workspaceId: string;
   userId: string;
@@ -308,7 +309,7 @@ export function linkVoiceRecordingStatement(input: {
   messageId: string;
   caseId: string | null;
   now: string;
-}): D1PreparedStatement {
+}): SqlStatement {
   return input.db.prepare(`UPDATE voice_recordings SET status='submitted',conversation_id=?,message_id=?,case_id=?,submitted_at=?,updated_at=?
     WHERE id=? AND workspace_id=? AND user_id=? AND status='transcribed'`).bind(
       input.conversationId, input.messageId, input.caseId, input.now, input.now,
@@ -317,9 +318,9 @@ export function linkVoiceRecordingStatement(input: {
 }
 
 export async function deleteVoiceRecording(input: {
-  db: D1Database;
-  bucket: R2Bucket;
-  quarantineBucket: R2Bucket;
+  db: SqlDatabase;
+  bucket: ObjectStore;
+  quarantineBucket: ObjectStore;
   recording: VoiceRecordingRow;
   now?: string;
 }): Promise<void> {
@@ -335,9 +336,9 @@ export async function deleteVoiceRecording(input: {
 }
 
 export async function purgeExpiredVoiceRecordings(input: {
-  db: D1Database;
-  bucket: R2Bucket;
-  quarantineBucket: R2Bucket;
+  db: SqlDatabase;
+  bucket: ObjectStore;
+  quarantineBucket: ObjectStore;
   now?: string;
   limit?: number;
 }): Promise<{ eligible: number; purged: number }> {
@@ -361,7 +362,7 @@ export async function purgeExpiredVoiceRecordings(input: {
   return { eligible: rows.results.length, purged };
 }
 
-async function byIdempotency(db: D1Database, userId: string, key: string) {
+async function byIdempotency(db: SqlDatabase, userId: string, key: string) {
   return db.prepare(`SELECT ${VOICE_SELECT} FROM voice_recordings WHERE user_id=? AND idempotency_key=? LIMIT 1`)
     .bind(userId, key).first<VoiceRecordingRow>();
 }
@@ -385,7 +386,7 @@ export function voiceTranscriptContext(recording: Pick<VoiceRecordingRow, "id" |
   return { purpose: "voice-transcript-v1", subjectId: recording.userId, recordId: recording.id };
 }
 
-async function voiceSchemaAvailable(db: D1Database): Promise<boolean> {
+async function voiceSchemaAvailable(db: SqlDatabase): Promise<boolean> {
   const row = await db.prepare("SELECT COUNT(*) AS count FROM sqlite_master WHERE type='table' AND name='voice_recordings'").first<{ count: number }>();
   return Number(row?.count ?? 0) === 1;
 }

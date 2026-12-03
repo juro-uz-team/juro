@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../lib/storage/database";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {DatabaseSync} from "node:sqlite";
@@ -27,7 +28,7 @@ test(`a joined publisher refresh handles ${scenario} ownership without duplicate
     async run() {
       return {meta: {changes: sqlite.prepare(sql).run(...values).changes}};
     },
-  };}};}} as unknown as D1Database;
+  };}};}} as unknown as SqlDatabase;
   try {
     sqlite.exec(readFileSync("legal-drizzle/0032_public_source_observations.sql", "utf8"));
     sqlite.exec(readFileSync("legal-drizzle/0033_publisher_status_observations.sql", "utf8"));
@@ -88,7 +89,7 @@ test("a slow publisher owner renews its lease and acquisition rechecks completed
       }
       return {meta: {changes: sqlite.prepare(sql).run(...values).changes}};
     },
-  };}};}} as unknown as D1Database;
+  };}};}} as unknown as SqlDatabase;
   try {
     sqlite.exec(readFileSync("legal-drizzle/0032_public_source_observations.sql", "utf8"));
     sqlite.exec(readFileSync("legal-drizzle/0033_publisher_status_observations.sql", "utf8"));
@@ -132,7 +133,7 @@ test("independent runtimes reuse the original observation and late writes cannot
     const db = {prepare(sql: string) {return {bind(...values: (string | number)[]) {return {
       async first() {return sqlite.prepare(sql).get(...values) ?? null;},
       async run() {return {meta: {changes: sqlite.prepare(sql).run(...values).changes}};},
-    };}};}} as unknown as D1Database;
+    };}};}} as unknown as SqlDatabase;
     const url = "https://lex.uz/ru/docs/777";
     const old: SourceObservation = {version: 2, officialUrl: url, observedAt: "2026-09-11T00:00:00.000Z", current: true,
       normalizedTextSha256: "a".repeat(64), rawContentSha256: "b".repeat(64)};
@@ -192,7 +193,7 @@ test("scheduled refresh leases public targets, preserves failed observation age 
       async first() {return sqlite.prepare(sql).get(...values) ?? null;},
       async all() {return {results: sqlite.prepare(sql).all(...values)};},
       async run() {return {meta: {changes: sqlite.prepare(sql).run(...values).changes}};},
-    };}};}} as unknown as D1Database;
+    };}};}} as unknown as SqlDatabase;
     const urls = ["https://lex.uz/ru/docs/777", "https://lex.uz/ru/docs/888"];
     const time = Date.parse("2026-09-11T00:05:00.000Z");
     for (const url of urls) sqlite.prepare("INSERT INTO legal_source_observation_targets(official_url,refresh_after) VALUES (?,?)")
@@ -233,7 +234,7 @@ test("the scheduled publisher path reserves real crawl windows and retries at th
       async first() {return sqlite.prepare(sql).get(...values) ?? null;},
       async all() {return {results: sqlite.prepare(sql).all(...values)};},
       async run() {return {meta: {changes: sqlite.prepare(sql).run(...values).changes}};},
-    };}};}} as unknown as D1Database;
+    };}};}} as unknown as SqlDatabase;
     let time = Date.parse("2026-09-11T00:05:00.000Z");
     for (const id of [777, 888, 999]) sqlite.prepare("INSERT INTO legal_source_observation_targets(official_url,refresh_after) VALUES (?,?)")
       .run(`https://lex.uz/ru/docs/${id}`, "2026-09-11T00:00:00.000Z");

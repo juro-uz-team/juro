@@ -1,3 +1,4 @@
+import type { SqlDatabase, SqlStatement } from "../storage/database";
 import { sha256 } from "./crypto";
 import {
   identityLookupHmac,
@@ -75,7 +76,7 @@ export async function accountDeletionSubjectHash(
 }
 
 async function lifecycleHead(
-  db: D1Database,
+  db: SqlDatabase,
   requestId: string,
 ): Promise<string> {
   const row = await db.prepare(
@@ -94,7 +95,7 @@ async function lifecycleHead(
 }
 
 export async function createAccountDeletionLifecycleRecord(
-  db: D1Database,
+  db: SqlDatabase,
   input: AccountDeletionLifecycleInput,
 ): Promise<AccountDeletionLifecycleRecord> {
   if (!/^[a-f0-9]{64}$/.test(input.subjectHash)) {
@@ -123,11 +124,11 @@ export async function createAccountDeletionLifecycleRecord(
 }
 
 export function accountDeletionLifecycleStatement(
-  db: D1Database,
+  db: SqlDatabase,
   input: AccountDeletionLifecycleInput,
   record: AccountDeletionLifecycleRecord,
   guard?: { selectSql: string; bindings: Array<string | number | null> },
-): D1PreparedStatement {
+): SqlStatement {
   if (
     guard
     && (!/^\s*SELECT\b/i.test(guard.selectSql) || guard.selectSql.includes(";"))

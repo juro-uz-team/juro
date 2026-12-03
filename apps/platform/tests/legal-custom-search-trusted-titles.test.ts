@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../lib/storage/database";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -16,7 +17,7 @@ function fixture() {
   sqlite.exec(readFileSync(new URL("../legal-drizzle/0026_custom_search_trusted_titles.sql", import.meta.url), "utf8"));
   const db = { prepare(sql: string) { return { bind(...values: string[]) {
     return { async all() { return { results: sqlite.prepare(sql).all(...values) }; } };
-  } }; } } as unknown as D1Database;
+  } }; } } as unknown as SqlDatabase;
   return { sqlite, db };
 }
 

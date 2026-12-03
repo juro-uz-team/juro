@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import { parseLegalChatResponse, type LegalChatResponse } from "../ai/legal-chat-schema";
 import { selectAiConversationMessage, type AiConversationTurn } from "../ai/conversation-branch-reader";
 
@@ -30,7 +31,7 @@ export function legalAnswerConversationText(result: LegalChatResponse): string {
 }
 
 export async function readSavedLegalAnswer(input: {
-  db: D1Database;
+  db: SqlDatabase;
   userId: string;
   workspaceId: string;
   conversationId: string;

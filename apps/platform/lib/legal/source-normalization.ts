@@ -1,3 +1,4 @@
+import type { SqlDatabase, SqlStatement } from "../storage/database";
 import { z } from "zod";
 import {
   extractDocument,
@@ -47,7 +48,7 @@ export class LegalSourceNormalizationError extends Error {
   }
 }
 
-export type LegalSourceNormalizationEnv = Pick<Env, "APP_ENV" | "BUCKET" | "DB">;
+export type LegalSourceNormalizationEnv = Pick<PlatformRuntimeBindings, "APP_ENV" | "BUCKET" | "DB">;
 
 type FetchLike = (
   input: RequestInfo | URL,
@@ -132,7 +133,7 @@ function parseMetadata(value: string): Record<string, unknown> {
 }
 
 async function loadVersion(
-  db: D1Database,
+  db: SqlDatabase,
   versionId: string,
 ): Promise<VersionRow | null> {
   return db.prepare(`
@@ -150,14 +151,14 @@ async function loadVersion(
 }
 
 async function requireStoredSnapshot(
-  bucket: R2Bucket,
+  bucket: ObjectStore,
   key: string,
   expected: {
     contentSha256: string;
     row: VersionRow;
   },
 ): Promise<NormalizedLegalSourceSnapshot> {
-  let object: R2ObjectBody | null;
+  let object: StoredObjectBody | null;
   try {
     object = await bucket.get(key);
   } catch {
@@ -213,7 +214,7 @@ async function requireStoredSnapshot(
       || snapshot.source.canonicalId !== expected.row.canonical_id
       || snapshot.source.canonicalUrl !== expected.row.official_url
     ) {
-      throw new TypeError("Normalized source identity does not match D1.");
+      throw new TypeError("Normalized source identity does not match the database.");
     }
     return snapshot;
   } catch {
@@ -286,7 +287,7 @@ export async function loadStoredNormalizedLegalSource(
 }
 
 async function recordNormalizationReview(
-  db: D1Database,
+  db: SqlDatabase,
   row: VersionRow,
   now: string,
 ): Promise<void> {
@@ -311,7 +312,7 @@ async function recordNormalizationReview(
 }
 
 async function storeLexPdfRepresentation(
-  bucket: R2Bucket,
+  bucket: ObjectStore,
   input: {
     bytes: Uint8Array;
     contentSha256: string;
@@ -345,7 +346,7 @@ async function storeLexPdfRepresentation(
           fetchedAt: input.fetchedAt,
         },
       });
-      if (!stored) throw new TypeError("R2 did not persist Lex PDF.");
+      if (!stored) throw new TypeError("Object storage did not persist Lex PDF.");
     }
     return objectKey;
   } catch {
@@ -436,7 +437,7 @@ export async function normalizeLexPdfRepresentation(input: {
 }
 
 async function persistAdviceScenario(
-  db: D1Database,
+  db: SqlDatabase,
   row: VersionRow,
   snapshot: NormalizedLegalSourceSnapshot,
   parsedContentSha256: string,
@@ -452,7 +453,7 @@ async function persistAdviceScenario(
   ));
   const scenarioVersionId = `advicever_${versionDigest.slice(0, 32)}`;
   const summary = snapshot.plainText.slice(0, 8_000);
-  const writes: D1PreparedStatement[] = [
+  const writes: SqlStatement[] = [
     db.prepare(`
       INSERT INTO advice_scenarios (
         id,source_id,canonical_id,locale,source_url,title,status,current_version_id,created_at,updated_at
@@ -534,7 +535,7 @@ export async function executeLegalSourceNormalization(
     );
   }
 
-  let rawObject: R2ObjectBody | null;
+  let rawObject: StoredObjectBody | null;
   try {
     const candidate = await env.BUCKET.get(row.raw_object_key);
     rawObject = candidate && "body" in candidate ? candidate : null;
@@ -737,7 +738,7 @@ export async function executeLegalSourceNormalization(
           parsedAt: now,
         },
       });
-      if (!stored) throw new TypeError("R2 put did not persist parsed source.");
+      if (!stored) throw new TypeError("Object storage did not persist parsed source.");
     }
   } catch {
     throw new LegalSourceNormalizationError(

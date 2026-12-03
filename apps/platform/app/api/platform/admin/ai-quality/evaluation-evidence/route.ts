@@ -1,7 +1,7 @@
 import { parseJsonRequest } from "../../../../../../lib/auth/input";
 import { assertSafeWrite } from "../../../../../../lib/auth/safe-write";
 import { requirePlatformStaffRequest, withPlatformStaffErrors } from "../../../../../../lib/auth/staff-http";
-import { requireD1 } from "../../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../../../lib/document-builder/storage/runtime";
 import {
   legalEvaluationEvidenceExportRequestSchema,
   LegalEvaluationEvidenceError,
@@ -35,7 +35,7 @@ async function postEvaluationEvidence(request: Request): Promise<Response> {
         : "LEGAL_EVALUATION_EVIDENCE_INVALID",
     }, parsed.error === "payload_too_large" ? 413 : 400);
   }
-  const db = requireD1();
+  const db = requireDatabase();
   const now = new Date();
   try {
     const evidence = await exportLegalEvaluationPersistedEvidence({

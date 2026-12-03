@@ -1,3 +1,4 @@
+import type { SqlDatabase, SqlResult } from "../lib/storage/database";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
@@ -50,9 +51,9 @@ function dualContext(active = "v2") {
 }
 
 function insertLegacyProfile(
-  db: D1Database,
+  db: SqlDatabase,
   input: { id: string; email: string; phone?: string | null },
-): Promise<D1Result> {
+): Promise<SqlResult> {
   const now = "2026-07-26T12:00:00.000Z";
   return db.prepare(
     `INSERT INTO user_profiles (

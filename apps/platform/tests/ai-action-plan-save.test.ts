@@ -1,3 +1,4 @@
+import type { SqlStatement } from "../lib/storage/database";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
@@ -333,7 +334,7 @@ test("read-only membership and removal before commit cannot save a plan", async 
     await assert.rejects(saveAiActionPlanToCase(input),(error:unknown)=>error instanceof AiActionPlanSaveError && error.code==="AI_ACTION_PLAN_NOT_FOUND");
     sqlite.prepare("UPDATE workspace_members SET role='owner' WHERE user_id=?").run(USER_ID);
     const originalBatch=d1.batch.bind(d1);
-    d1.batch=async (statements:D1PreparedStatement[])=>{
+    d1.batch=async (statements:SqlStatement[])=>{
       sqlite.prepare("UPDATE workspace_members SET status='removed' WHERE user_id=?").run(USER_ID);
       return originalBatch(statements);
     };

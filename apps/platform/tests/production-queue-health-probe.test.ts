@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../lib/storage/database";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
@@ -52,7 +53,7 @@ function probeBatch(body: unknown): {
   };
 }
 
-async function latestQueueHealth(db: D1Database) {
+async function latestQueueHealth(db: SqlDatabase) {
   return db.prepare(`
     SELECT state,safe_error_code AS safeErrorCode,evidence_kind AS evidenceKind
     FROM dependency_health_checks

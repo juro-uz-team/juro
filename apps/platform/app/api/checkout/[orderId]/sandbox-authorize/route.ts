@@ -5,7 +5,7 @@ import { checkoutOrderParamsSchema, sandboxAuthorizeSchema } from "../../../../.
 import { finalizeSandboxPayment } from "../../../../../lib/billing/payment-finalization";
 import { parseSandboxPaymentEvent, signSandboxWebhook, verifySandboxWebhook } from "../../../../../lib/billing/sandbox-provider";
 import { assertSafeWrite, requireApiUser, withApiErrors } from "../../../../../lib/document-builder/auth/api";
-import { requireD1, runtimeEnv } from "../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase, runtimeEnv } from "../../../../../lib/document-builder/storage/runtime";
 import { workspaceForUser, workspaceForUserById } from "../../../../../lib/platform/workspace";
 
 type Context = { params: Promise<{ orderId: string }> };
@@ -30,7 +30,7 @@ export const POST = withApiErrors(async function POST(request: Request, context:
   const route = checkoutOrderParamsSchema.safeParse(await context.params);
   if (!route.success) return response({ code: "ORDER_UNAVAILABLE" }, 404);
   const { orderId } = route.data;
-  const checkout = await readCheckoutOrder(requireD1(), { userId: user.id, workspaceId: workspace.id }, orderId);
+  const checkout = await readCheckoutOrder(requireDatabase(), { userId: user.id, workspaceId: workspace.id }, orderId);
   if (!checkout?.paymentAttempt || checkout.order.status !== "AWAITING_PAYMENT") return response({ code: "ORDER_UNAVAILABLE" }, 404);
   const event = {
     eventId: parsedInput.data.requestId,
@@ -47,7 +47,7 @@ export const POST = withApiErrors(async function POST(request: Request, context:
   const parsedEvent = parseSandboxPaymentEvent(rawBody);
   if (!parsedEvent.ok) return response({ code: parsedEvent.code }, 500);
   try {
-    const result = await finalizeSandboxPayment(requireD1(), parsedEvent.event, rawBody);
+    const result = await finalizeSandboxPayment(requireDatabase(), parsedEvent.event, rawBody);
     return response({ ok: true, ...result });
   } catch (error) {
     const code = error instanceof Error ? error.message : "PAYMENT_FINALIZATION_FAILED";

@@ -9,7 +9,7 @@ import { runtimeIdentityProtection } from "../../../../../lib/auth/identity-runt
 import { apiError, forbidden, jsonResponse, notFound } from "../../../../../lib/document-builder/auth/responses";
 import { sha256 } from "../../../../../lib/document-builder/share-links/crypto";
 import { isoNow } from "../../../../../lib/document-builder/storage/db";
-import { requireD1 } from "../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../../lib/document-builder/storage/runtime";
 import {
   acceptDocumentInvitation,
   declineDocumentInvitation,
@@ -37,7 +37,7 @@ interface InvitationRow {
 }
 
 async function loadInvitation(token: string): Promise<InvitationRow | null> {
-  const db = requireD1();
+  const db = requireDatabase();
   return db.prepare(
     `SELECT i.id, i.document_id AS documentId, d.title AS documentTitle,
       i.invited_by_user_id AS invitedByUserId, i.target_user_id AS targetUserId,
@@ -147,7 +147,7 @@ export async function POST(request: Request, context: Context): Promise<Response
     if (inactive) return inactive;
     if (!await canUseInvitation(invitation, user)) return forbidden("Это приглашение предназначено другому пользователю.");
     const body = await request.json() as { action?: string };
-    const db = requireD1();
+    const db = requireDatabase();
     const now = isoNow();
     if (body.action === "decline") {
       const declined = await declineDocumentInvitation(db, {

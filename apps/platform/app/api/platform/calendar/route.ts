@@ -2,7 +2,7 @@ import {
   requireApiUser,
   withApiErrors,
 } from "../../../../lib/document-builder/auth/api";
-import { requireD1 } from "../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../lib/document-builder/storage/runtime";
 import { calendarRangeFromSearch } from "../../../../lib/platform/calendar";
 import { workspaceForUser } from "../../../../lib/platform/workspace";
 
@@ -28,7 +28,7 @@ export const GET = withApiErrors(async function GET(request: Request) {
       400,
     );
   }
-  const db = requireD1();
+  const db = requireDatabase();
   const [rows, consultations] = await Promise.all([
     db
       .prepare(

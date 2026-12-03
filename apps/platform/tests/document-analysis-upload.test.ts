@@ -1,3 +1,4 @@
+import type { SqlDatabase, SqlStatement } from "../lib/storage/database";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
@@ -311,10 +312,10 @@ class TestStatement {
   private bindings() { return this.values as Array<null | number | bigint | string>; }
 }
 
-function sqliteD1(sqlite: DatabaseSync): D1Database {
+function sqliteD1(sqlite: DatabaseSync): SqlDatabase {
   return {
     prepare(sql: string) { return new TestStatement(sqlite, sql); },
-    async batch(statements: D1PreparedStatement[]) {
+    async batch(statements: SqlStatement[]) {
       sqlite.exec("BEGIN IMMEDIATE");
       try {
         const results = statements.map((statement) => (statement as unknown as TestStatement).run());
@@ -325,5 +326,5 @@ function sqliteD1(sqlite: DatabaseSync): D1Database {
         throw error;
       }
     },
-  } as unknown as D1Database;
+  } as unknown as SqlDatabase;
 }

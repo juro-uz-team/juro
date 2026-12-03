@@ -29,7 +29,7 @@ type DirectLegalSourceKind = "lex";
 /**
  * Query-scoped official-source retrieval.
  *
- * This deliberately has no D1, R2, Queue, or Vectorize dependency: official
+ * This deliberately has no PostgreSQL, object storage, Queue, or vector index dependency: official
  * pages are fetched only for the current question and the caller decides which
  * short citation metadata to persist with a completed AI run.
  */

@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import { publishedSiteContent } from "../control-center/site-content";
 import { collectProductEvent } from "../control-center/events";
 import { queueDecisionEmail } from "../control-center/delivery";
@@ -34,7 +35,7 @@ const lifecycleSchema = z.object({
 }).strict();
 
 type AdminInternalEnv = {
-  DB?: D1Database;
+  DB?: SqlDatabase;
   APP_ENV?: string;
   ADMIN_INTERNAL_TOKEN?: string;
   // Production's isolated admin Worker uses a separately provisioned token.
@@ -83,7 +84,7 @@ async function parseJson(request: Request, maxBytes = 4_096): Promise<unknown | 
   }
 }
 
-async function requireInternal(env: AdminInternalEnv): Promise<{ db: D1Database; environment: AdminDomainEnvironment }> {
+async function requireInternal(env: AdminInternalEnv): Promise<{ db: SqlDatabase; environment: AdminDomainEnvironment }> {
   const appEnvironment = environment(env.APP_ENV);
   if (!env.DB || !appEnvironment || (!env.ADMIN_INTERNAL_TOKEN && !env.ADMIN_CONSOLE_TOKEN)) {
     throw new Error("ADMIN_INTERNAL_UNAVAILABLE");
@@ -363,6 +364,6 @@ export async function handleInternalAdminRequest(request: Request, env: AdminInt
   return noStore({ code: "NOT_FOUND" }, 404);
 }
 
-async function controlAuditEvent(_db: D1Database, input: {principal:{userId:string};action:string;entityType?:string;entityId?:string;metadata?:object;environment:string}) {
+async function controlAuditEvent(_db: SqlDatabase, input: {principal:{userId:string};action:string;entityType?:string;entityId?:string;metadata?:object;environment:string}) {
  await controlAudit(process.env.ADMIN_ALLOWED_EMAIL ?? "muzaffarbekmurodoff@gmail.com",input.action,input.entityType,input.entityId,input.metadata);
 }

@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../lib/storage/database";
 import { z } from "zod";
 
 import { LEGAL_EVALUATION_CORPUS_VERSION } from "./legal-evaluation-contract";
@@ -87,7 +88,7 @@ function normalizedRecord(row: EvidenceRow): z.infer<typeof legalEvaluationHuman
   };
 }
 
-export async function exportLegalEvaluationHumanEvidence(input: { db: D1Database; evaluationRunId: string; now?: Date }): Promise<LegalEvaluationHumanEvidence> {
+export async function exportLegalEvaluationHumanEvidence(input: { db: SqlDatabase; evaluationRunId: string; now?: Date }): Promise<LegalEvaluationHumanEvidence> {
   const now = input.now ?? new Date();
   if (!Number.isFinite(now.getTime())) throw new LegalEvaluationHumanEvidenceError("LEGAL_EVALUATION_HUMAN_EVIDENCE_INVALID");
   const result = await input.db.prepare(

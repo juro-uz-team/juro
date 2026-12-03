@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import { randomToken, sha256 } from "./crypto";
 import { batchWithSecurityEvent } from "./security-events";
 import {
@@ -39,7 +40,7 @@ function destination(value: string): URL | null {
 }
 
 export async function issueSessionHandoff(
-  db: D1Database,
+  db: SqlDatabase,
   input: {
     userId: string;
     sourceSessionId: string;
@@ -116,7 +117,7 @@ type HandoffRow = {
 };
 
 export async function consumeSessionHandoff(
-  db: D1Database,
+  db: SqlDatabase,
   input: {
     ticket: string;
     destinationHost: string;

@@ -1,3 +1,4 @@
+import type { SqlStatement } from "../lib/storage/database";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { legalAnswerStorageFixture } from "./helpers/legal-answer-storage";
@@ -9,7 +10,7 @@ test("revocation between deletion admission and its transaction preserves the en
   try {
     const saved = await persistSignedInAnswer(fixture.input);
     const db = new Proxy(fixture.d1, { get(target, property, receiver) {
-      if (property === "batch") return async (statements: D1PreparedStatement[]) => {
+      if (property === "batch") return async (statements: SqlStatement[]) => {
         fixture.sqlite.prepare("UPDATE workspace_members SET status='suspended' WHERE id='member'").run();
         return target.batch(statements);
       };

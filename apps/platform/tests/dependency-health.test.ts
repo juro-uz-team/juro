@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../lib/storage/database";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
@@ -11,7 +12,7 @@ import { sqliteD1Fixture } from "./helpers/sqlite-d1";
 
 const now = new Date("2026-08-12T05:00:00.000Z");
 
-async function recordAllOperational(db: D1Database): Promise<void> {
+async function recordAllOperational(db: SqlDatabase): Promise<void> {
   await Promise.all(dependencyHealthKeys.map((key) => recordDependencyHealth({
     db,
     now,

@@ -675,8 +675,8 @@ export async function handleScheduled(
     const productionDependencyProbes = await maybeRunProductionDependencyProbes(env);
     failureCode = "NATIVE_DEPENDENCY_PROBES_FAILED";
     await runNativeDependencyHealth(env);
-    // Measure D1 directly. The surrounding cron can include R2, queues,
-    // provider calls and retention work, so its total duration is not D1
+    // Measure PostgreSQL directly. The surrounding cron can include object storage, queues,
+    // provider calls and retention work, so its total duration is not PostgreSQL
     // latency and must never be published as such.
     await recordScheduledD1HealthEvidence(env);
     failureCode = "SCHEDULE_COMPLETION_FAILED";

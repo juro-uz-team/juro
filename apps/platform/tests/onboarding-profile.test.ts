@@ -1,3 +1,4 @@
+import type { SqlDatabase, SqlStatement } from "../lib/storage/database";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { DatabaseSync } from "node:sqlite";
@@ -71,7 +72,7 @@ class SqliteD1Statement {
 
 function onboardingDatabase(): {
   sqlite: DatabaseSync;
-  d1: D1Database;
+  d1: SqlDatabase;
 } {
   const sqlite = new DatabaseSync(":memory:");
   sqlite.exec(`
@@ -177,7 +178,7 @@ function onboardingDatabase(): {
     prepare(sql: string) {
       return new SqliteD1Statement(sqlite, sql);
     },
-    async batch(statements: D1PreparedStatement[]) {
+    async batch(statements: SqlStatement[]) {
       sqlite.exec("BEGIN");
       try {
         const results = statements.map((statement) =>
@@ -190,7 +191,7 @@ function onboardingDatabase(): {
         throw error;
       }
     },
-  } as unknown as D1Database;
+  } as unknown as SqlDatabase;
   return { sqlite, d1 };
 }
 
@@ -313,7 +314,7 @@ function request(body: unknown, locale?: "ru" | "uz" | "en"): Request {
 }
 
 function dependencies(
-  d1: D1Database,
+  d1: SqlDatabase,
   userId = "onboarding-user",
 ) {
   return {
@@ -325,7 +326,7 @@ function dependencies(
 }
 
 test("onboarding API rejects unknown fields and bodies over 4 KiB", async () => {
-  const unreachable = {} as D1Database;
+  const unreachable = {} as SqlDatabase;
   const unknown = await handleOnboardingRequest(
     request({ ...validInput, admin: true }),
     dependencies(unreachable),

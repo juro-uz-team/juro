@@ -7,7 +7,7 @@ import {
 import { createLocalDevelopmentSession } from "../../../../lib/auth/session-management";
 import { getOrCreateUserProfile } from "../../../../lib/document-builder/storage/db";
 import {
-  requireD1,
+  requireDatabase,
   runtimeEnv,
 } from "../../../../lib/document-builder/storage/runtime";
 
@@ -79,7 +79,7 @@ export async function GET(request: Request): Promise<Response> {
     fullName: accountType === "lawyer" ? `${fullName} (Lawyer)` : fullName,
     displayName: accountType === "lawyer" ? `${fullName} (Lawyer)` : fullName,
   });
-  const db = requireD1();
+  const db = requireDatabase();
   const now = new Date().toISOString();
   const locale = /^\/(ru|uz|en)(?:\/|$)/u.exec(returnTo)?.[1] ?? "ru";
   // These fixtures are provisioned only after the local development and host guards.
@@ -93,7 +93,7 @@ export async function GET(request: Request): Promise<Response> {
       ON CONFLICT(user_id) DO NOTHING`)
       .bind(crypto.randomUUID(), profile.id, profile.fullName ?? fullName, now, now, now).run();
   }
-  const session = await createLocalDevelopmentSession(requireD1(), {
+  const session = await createLocalDevelopmentSession(requireDatabase(), {
     userId: profile.id,
     userAgent: request.headers.get("user-agent"),
   });

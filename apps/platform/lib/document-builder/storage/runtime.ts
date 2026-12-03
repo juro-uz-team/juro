@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../../storage/database";
 import { getSelfHostedRuntime } from "../../runtime/self-hosted";
 
 export interface BuilderRuntimeEnv {
@@ -5,13 +6,13 @@ export interface BuilderRuntimeEnv {
   ASSETS?: Fetcher;
   WORKER_VERSION?: WorkerVersionMetadata;
   LEGAL_RUNTIME_BUILD_ID?: string;
-  DB?: D1Database;
-  BUCKET?: R2Bucket;
-  QUARANTINE_BUCKET?: R2Bucket;
-  PLATFORM_ANALYTICS?: AnalyticsEngineDataset;
-  LEX_UZ_INDEX?: VectorizeIndex;
-  ADVICE_UZ_INDEX?: VectorizeIndex;
-  USER_DOCUMENTS_INDEX?: VectorizeIndex;
+  DB?: SqlDatabase;
+  BUCKET?: ObjectStore;
+  QUARANTINE_BUCKET?: ObjectStore;
+  PLATFORM_ANALYTICS?: MetricsSink;
+  LEX_UZ_INDEX?: VectorIndex;
+  ADVICE_UZ_INDEX?: VectorIndex;
+  USER_DOCUMENTS_INDEX?: VectorIndex;
   EMBEDDING_MODEL?: string;
   LEGAL_LEX_INGESTION_ENABLED?: string;
   LEGAL_LEX_RSS_DISCOVERY_ENABLED?: string;
@@ -74,9 +75,9 @@ export interface BuilderRuntimeEnv {
 }
 
 export class ServiceUnavailableError extends Error {
-  readonly code: "D1_UNAVAILABLE" | "R2_UNAVAILABLE";
+  readonly code: "DATABASE_UNAVAILABLE" | "OBJECT_STORAGE_UNAVAILABLE";
 
-  constructor(code: "D1_UNAVAILABLE" | "R2_UNAVAILABLE", message: string) {
+  constructor(code: "DATABASE_UNAVAILABLE" | "OBJECT_STORAGE_UNAVAILABLE", message: string) {
     super(message);
     this.name = "ServiceUnavailableError";
     this.code = code;
@@ -87,34 +88,34 @@ export function runtimeEnv(): BuilderRuntimeEnv {
   return getSelfHostedRuntime();
 }
 
-export function requireD1(): D1Database {
+export function requireDatabase(): SqlDatabase {
   const db = runtimeEnv().DB;
   if (!db) {
     throw new ServiceUnavailableError(
-      "D1_UNAVAILABLE",
-      "Хранилище документов временно недоступно: отсутствует Cloudflare D1 binding DB.",
+      "DATABASE_UNAVAILABLE",
+      "База данных временно недоступна.",
     );
   }
   return db;
 }
 
-export function requireR2(): R2Bucket {
+export function requireObjectStore(): ObjectStore {
   const bucket = runtimeEnv().BUCKET;
   if (!bucket) {
     throw new ServiceUnavailableError(
-      "R2_UNAVAILABLE",
-      "Файловое хранилище временно недоступно: отсутствует Cloudflare R2 binding BUCKET.",
+      "OBJECT_STORAGE_UNAVAILABLE",
+      "Файловое хранилище временно недоступно.",
     );
   }
   return bucket;
 }
 
-export function requireQuarantineR2(): R2Bucket {
+export function requireQuarantineStore(): ObjectStore {
   const bucket = runtimeEnv().QUARANTINE_BUCKET;
   if (!bucket) {
     throw new ServiceUnavailableError(
-      "R2_UNAVAILABLE",
-      "Карантинное файловое хранилище временно недоступно: отсутствует Cloudflare R2 binding QUARANTINE_BUCKET.",
+      "OBJECT_STORAGE_UNAVAILABLE",
+      "Карантинное файловое хранилище временно недоступно.",
     );
   }
   return bucket;

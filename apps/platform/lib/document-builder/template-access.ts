@@ -3,7 +3,7 @@ import { SubscriptionLimitError } from "../billing/usage";
 import type { BuilderLanguage } from "./registry/engine";
 import { publishedDefinitions, resolvedDocument } from "./registry/published";
 import type { DocumentDefinition, DocumentLibraryItem } from "./registry/types";
-import { requireD1 } from "./storage/runtime";
+import { requireDatabase } from "./storage/runtime";
 
 export type WorkspaceLibraryItem = DocumentLibraryItem & { languages: readonly BuilderLanguage[] };
 
@@ -37,7 +37,7 @@ export async function workspaceTemplateLibrary(terms: WorkspaceEntitlements | nu
   return terms?.readOnly ? [] : templatesOnPlan(await publishedDefinitions(), terms?.planCode ?? "free");
 }
 
-export async function assertTemplatePlan(code: string, language: BuilderLanguage, workspaceId: string, db = requireD1()) {
+export async function assertTemplatePlan(code: string, language: BuilderLanguage, workspaceId: string, db = requireDatabase()) {
   const [definition, terms] = await Promise.all([resolvedDocument(code, undefined, db), workspaceEntitlements(db, workspaceId)]);
   if (!definition || terms.readOnly || !templateAvailableOnPlan(definition, terms.planCode) || !templateLanguages(definition).includes(language)) {
     throw new SubscriptionLimitError("TEMPLATE_PLAN_UNAVAILABLE");

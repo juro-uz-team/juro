@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import { z } from "zod";
 
 const GENESIS_HASH = "0".repeat(64);
@@ -81,7 +82,7 @@ function canonicalEvent(value: {
   return JSON.stringify(value);
 }
 
-async function currentCase(db: D1Database, caseId: string, workspaceId: string, actorUserId: string): Promise<CaseRow | null> {
+async function currentCase(db: SqlDatabase, caseId: string, workspaceId: string, actorUserId: string): Promise<CaseRow | null> {
   return db.prepare(
     `SELECT id,workspace_id AS workspaceId,status,archived_at AS archivedAt,
       completed_at AS completedAt,lifecycle_revision AS lifecycleRevision
@@ -89,7 +90,7 @@ async function currentCase(db: D1Database, caseId: string, workspaceId: string, 
   ).bind(caseId, workspaceId, actorUserId).first<CaseRow>();
 }
 
-async function existingEvent(db: D1Database, caseId: string, idempotencyKey: string): Promise<StoredEvent | null> {
+async function existingEvent(db: SqlDatabase, caseId: string, idempotencyKey: string): Promise<StoredEvent | null> {
   return db.prepare(
     `SELECT action,actor_user_id AS actorUserId,from_status AS fromStatus,to_status AS toStatus,
       to_archived_at AS toArchivedAt,unresolved_task_count AS unresolvedTaskCount,
@@ -113,7 +114,7 @@ function replayResult(caseId: string, event: StoredEvent, current: CaseRow): Cas
 }
 
 export async function executeCaseLifecycle(input: {
-  db: D1Database;
+  db: SqlDatabase;
   caseId: string;
   workspaceId: string;
   actorUserId: string;

@@ -5,7 +5,7 @@ import {
   withApiErrors,
 } from "../../../../../../lib/document-builder/auth/api";
 import { isoNow } from "../../../../../../lib/document-builder/storage/db";
-import { requireD1 } from "../../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../../../lib/document-builder/storage/runtime";
 import { confirmedActionPlanPatchSchema } from "../../../../../../lib/platform/action-plan";
 import { calculateDeadline } from "../../../../../../lib/platform/deadline-calculator";
 import { taskStatusForPlanStep, taskStatusIsTerminal } from "../../../../../../lib/platform/task-status";
@@ -34,7 +34,7 @@ export const PATCH = withApiErrors(async function PATCH(
     return response({ error: "Некорректное изменение плана.", code: parsed.error.toUpperCase() }, parsed.error === "payload_too_large" ? 413 : 400);
   }
 
-  const db = requireD1();
+  const db = requireDatabase();
   const workspace = await workspaceForContentEditor(user);
   const plan = await db.prepare(
     "SELECT p.id,p.current_revision AS currentRevision FROM action_plans p JOIN cases c ON c.id=p.case_id WHERE c.id=? AND c.workspace_id=? AND case_visible_to(c.id,?) AND c.archived_at IS NULL LIMIT 1",

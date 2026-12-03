@@ -1,6 +1,7 @@
+import type { SqlDatabase } from "../storage/database";
 type PaymentFoundationEnv = {
   APP_ENV?: "development" | "staging" | "production";
-  DB?: D1Database;
+  DB?: SqlDatabase;
   PAYMENT_FOUNDATION_ENABLED?: string;
   PAYMENT_SANDBOX_ENABLED?: string;
   PAYMENT_PRODUCTION_APPROVED?: string;

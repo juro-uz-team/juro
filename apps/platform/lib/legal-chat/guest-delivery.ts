@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import {z} from "zod";
 import {reserveGuestAiRun,renewGuestAiReservation,failGuestAiRun,revealGuestAiRunResult,revealGuestAiRunQuestion,
   guestAiClarificationRuns,GuestAiError,type GuestAiSession} from "../ai/guest-session";
@@ -22,7 +23,7 @@ export const guestLegalChatRequestSchema=z.object({locale:shared.locale,answerMo
 /** Session resolution and anti-abuse checks precede this boundary. Both guests
  * and signed-in users execute the same research, writer and verifier. */
 export async function deliverGuestLegalChat(input:{
-  db:D1Database;keyring:IdentityKeyring;session:GuestAiSession;request:z.infer<typeof guestLegalChatRequestSchema>;
+  db:SqlDatabase;keyring:IdentityKeyring;session:GuestAiSession;request:z.infer<typeof guestLegalChatRequestSchema>;
   settings:AiRuntimeSettings;configured:boolean;service?:CorpusResearchService;retrievalEnvironment:AiRuntimeSettings["environment"];
   signal?:AbortSignal;onStage?:(stage:LegalChatStage)=>void;
 }):Promise<LegalChatDelivery> {

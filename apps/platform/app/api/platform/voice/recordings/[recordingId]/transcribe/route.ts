@@ -1,5 +1,5 @@
 import {assertSafeWrite, withApiErrors} from "../../../../../../../lib/document-builder/auth/api";
-import {runtimeEnv, requireR2} from "../../../../../../../lib/document-builder/storage/runtime";
+import {runtimeEnv, requireObjectStore} from "../../../../../../../lib/document-builder/storage/runtime";
 import {legalChatOwner} from "../../../../../../../lib/legal-chat/http-owner";
 import {transcribeRecording} from "../../../../../../../lib/legal-chat/voice";
 import {voiceKeyring, voiceRecordingForUser} from "../../../../../../../lib/ai/voice-recording";
@@ -16,7 +16,7 @@ export const POST = withApiErrors(async (request: Request, context: {params: Pro
   const recording = await voiceRecordingForUser(owner.db, recordingId, owner.workspaceId, owner.userId);
   if (!recording) return voiceProblem("VOICE_RECORDING_NOT_FOUND", 404, locale);
   try {
-    const result = await transcribeRecording({db: owner.db, bucket: requireR2(), recording,
+    const result = await transcribeRecording({db: owner.db, bucket: requireObjectStore(), recording,
       keyring: voiceKeyring(env.IDENTITY_KEYRING), apiKey: env.OPENAI_API_KEY || (env.AI_PROVIDER === "openai" ? env.AI_PROVIDER_API_KEY : "") || "",
       model: env.OPENAI_TRANSCRIPTION_MODEL || "gpt-4o-transcribe", signal: request.signal});
     return voiceResponse({recordingId, transcript: result.transcript});

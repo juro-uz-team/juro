@@ -2,7 +2,7 @@ import { requireApiUser } from "../../../../../../../lib/document-builder/auth/a
 import { apiError, forbidden, notFound } from "../../../../../../../lib/document-builder/auth/responses";
 import { addActivity } from "../../../../../../../lib/document-builder/storage/db";
 import { getPrivateObject, sanitizeFileName } from "../../../../../../../lib/document-builder/storage/files";
-import { requireD1 } from "../../../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../../../../lib/document-builder/storage/runtime";
 import { getDocumentAccess } from "../../../../../../../lib/document-builder/permissions";
 
 export const dynamic = "force-dynamic";
@@ -15,7 +15,7 @@ export async function GET(request: Request, context: Context): Promise<Response>
     const { id, fileId } = await context.params;
     const access = await getDocumentAccess(id, user.id);
     if (!access?.canView) return forbidden();
-    const db = requireD1();
+    const db = requireDatabase();
     const file = await db.prepare(
       "SELECT id, owner_user_id AS ownerUserId, kind, r2_key AS r2Key, file_name AS fileName, mime_type AS mimeType, size_bytes AS sizeBytes FROM document_files WHERE id = ? AND document_id = ? LIMIT 1",
     ).bind(fileId, id).first<{ id: string; ownerUserId: string; kind: string; r2Key: string; fileName: string; mimeType: string; sizeBytes: number }>();

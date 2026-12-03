@@ -1,3 +1,4 @@
+import type { SqlDatabase, SqlStatement } from "../storage/database";
 import { sha256 } from "./crypto";
 import {
   ACCOUNT_DELETION_POLICY_VERSION,
@@ -17,10 +18,10 @@ const PURGE_LEASE_MS = 5 * 60 * 1_000;
 const R2_DELETE_BATCH = 1_000;
 
 type PurgeEnv = {
-  DB: D1Database;
-  BUCKET: R2Bucket;
-  QUARANTINE_BUCKET?: R2Bucket;
-  USER_DOCUMENTS_INDEX?: VectorizeIndex;
+  DB: SqlDatabase;
+  BUCKET: ObjectStore;
+  QUARANTINE_BUCKET?: ObjectStore;
+  USER_DOCUMENTS_INDEX?: VectorIndex;
   ACCOUNT_DELETION_PURGE_ENABLED?: string;
   IDENTITY_KEYRING?: string;
 };
@@ -83,7 +84,7 @@ function isoAfter(value: string, milliseconds: number): string {
 }
 
 async function loadRequest(
-  db: D1Database,
+  db: SqlDatabase,
   requestId: string,
 ): Promise<DeletionRequestRow | null> {
   return db.prepare(
@@ -100,7 +101,7 @@ async function loadRequest(
 }
 
 async function ownershipTransferRequired(
-  db: D1Database,
+  db: SqlDatabase,
   userId: string,
 ): Promise<boolean> {
   const row = await db.prepare(
@@ -128,7 +129,7 @@ async function ownershipTransferRequired(
 }
 
 async function privilegedReviewRequired(
-  db: D1Database,
+  db: SqlDatabase,
   userId: string,
   now: string,
 ): Promise<boolean> {
@@ -142,7 +143,7 @@ async function privilegedReviewRequired(
 }
 
 async function appendBlockedEvent(
-  db: D1Database,
+  db: SqlDatabase,
   request: DeletionRequestRow,
   code: "WORKSPACE_OWNERSHIP_TRANSFER_REQUIRED" | "PRIVILEGED_ACCOUNT_REVIEW_REQUIRED",
   now: string,
@@ -185,7 +186,7 @@ async function appendBlockedEvent(
 }
 
 async function releaseForRetry(
-  db: D1Database,
+  db: SqlDatabase,
   request: DeletionRequestRow,
   code: "ACCOUNT_DELETION_R2_FAILED" | "ACCOUNT_DELETION_VECTOR_FAILED" | "ACCOUNT_DELETION_D1_FAILED",
   now: string,
@@ -299,7 +300,7 @@ async function claimRequest(
 }
 
 async function markPurgeIrreversible(
-  db: D1Database,
+  db: SqlDatabase,
   request: DeletionRequestRow,
   now: string,
 ): Promise<void> {
@@ -329,7 +330,7 @@ async function markPurgeIrreversible(
   }
 }
 async function userObjectKeys(
-  db: D1Database,
+  db: SqlDatabase,
   userId: string,
 ): Promise<ObjectKeyBuckets> {
   const rows = await db.prepare(
@@ -405,8 +406,8 @@ async function userObjectKeys(
     quarantine: keys.filter((key) => key.startsWith("quarantine-v2/")),
   };
 }
-async function deleteR2Objects(
-  bucket: R2Bucket,
+async function deleteStoredObjects(
+  bucket: ObjectStore,
   keys: string[],
 ): Promise<void> {
   try {
@@ -422,7 +423,7 @@ async function deleteR2Objects(
 }
 
 async function inventory(
-  db: D1Database,
+  db: SqlDatabase,
   userId: string,
 ): Promise<PurgeInventory> {
   const row = await db.prepare(
@@ -504,13 +505,13 @@ async function inventory(
 }
 
 function deletionStatements(
-  db: D1Database,
+  db: SqlDatabase,
   input: {
     request: DeletionRequestRow;
     tombstoneEmail: string;
     now: string;
   },
-): D1PreparedStatement[] {
+): SqlStatement[] {
   const user = input.request.userId;
   const request = input.request.id;
   return [
@@ -721,12 +722,12 @@ export async function executeAccountDeletionPurge(
     throw error;
   }
   try {
-    await deleteR2Objects(env.BUCKET, objectKeys.primary);
+    await deleteStoredObjects(env.BUCKET, objectKeys.primary);
     if (objectKeys.quarantine.length > 0) {
       if (!env.QUARANTINE_BUCKET) {
         throw new AccountDeletionPurgeError("ACCOUNT_DELETION_R2_FAILED", true);
       }
-      await deleteR2Objects(env.QUARANTINE_BUCKET, objectKeys.quarantine);
+      await deleteStoredObjects(env.QUARANTINE_BUCKET, objectKeys.quarantine);
     }
   } catch (error) {
     if (error instanceof AccountDeletionPurgeError) {

@@ -1,6 +1,7 @@
+import type { SqlStatement } from "../../../../../lib/storage/database";
 import { assertSafeWrite, requireApiUser, withApiErrors } from "../../../../../lib/document-builder/auth/api";
 import { parseJsonRequest, type JsonRequestError } from "../../../../../lib/auth/input";
-import { requireD1, requireR2, runtimeEnv } from "../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase, requireObjectStore, runtimeEnv } from "../../../../../lib/document-builder/storage/runtime";
 import { ArchiveInspectionError, verifyArchiveBytes } from "../../../../../lib/document-analysis/archive-inspector";
 import {
   arrayBufferHex,
@@ -53,14 +54,14 @@ export const POST = withApiErrors(async function POST(request: Request) {
   const workspace = await workspaceForContentEditor(user);
   const parsed = await parseJsonRequest(request, publicDocumentUrlIntentSchema, 4_096);
   if (!parsed.ok) return invalidRequestResponse(parsed.error);
-  const db = requireD1();
+  const db = requireDatabase();
   try {
     await assertOperationalFeatureEnabled({ db, environment: operationalEnvironment(environment.APP_ENV), key: "document_analysis_upload" });
   } catch (error) {
     if (!(error instanceof OperationalFeatureError)) throw error;
     return response({ code: error.code, error: operationalFeatureMessage(parsed.data.locale) }, 503);
   }
-  const bucket = requireR2();
+  const bucket = requireObjectStore();
   let temporaryKey: string | null = null;
   let uncommittedFinalKey: string | null = null;
   let recoverableAnalysisId: string | null = null;
@@ -110,7 +111,7 @@ export const POST = withApiErrors(async function POST(request: Request) {
     uncommittedFinalKey = initialized.record.r2Key;
     const source = await bucket.get(remote.temporaryKey);
     if (!source || !("body" in source)) throw new PublicDocumentUrlError("URL_INTEGRITY_FAILED", "Приватный объект импорта недоступен.", 422);
-    let stored: R2Object | null = await bucket.head(initialized.record.r2Key);
+    let stored: StoredObject | null = await bucket.head(initialized.record.r2Key);
     if (!stored || stored.size !== remote.sizeBytes || arrayBufferHex(stored.checksums.sha256) !== remote.sha256) {
       if (stored) await bucket.delete(initialized.record.r2Key);
       stored = await bucket.put(initialized.record.r2Key, source.body, {
@@ -135,7 +136,7 @@ export const POST = withApiErrors(async function POST(request: Request) {
       throw new PublicDocumentUrlError("URL_INTEGRITY_FAILED", "Копия файла не прошла проверку целостности.", 422);
     }
     const now = new Date().toISOString();
-    const statements: D1PreparedStatement[] = [
+    const statements: SqlStatement[] = [
       db.prepare(
         "UPDATE document_files SET kind='analysis_safe',updated_at=? WHERE id=? AND workspace_id=? AND owner_user_id=? AND kind='analysis_upload_pending'",
       ).bind(now, initialized.record.fileId, workspace.id, user.id),
@@ -195,7 +196,7 @@ export const POST = withApiErrors(async function POST(request: Request) {
   }
 });
 
-async function verifyStoredInput(bucket: R2Bucket, key: string, mimeType: string, sizeBytes: number): Promise<void> {
+async function verifyStoredInput(bucket: ObjectStore, key: string, mimeType: string, sizeBytes: number): Promise<void> {
   const [prefixObject, suffixObject] = await Promise.all([
     bucket.get(key, { range: { offset: 0, length: Math.min(8, sizeBytes) } }),
     bucket.get(key, { range: { suffix: Math.min(2, sizeBytes) } }),

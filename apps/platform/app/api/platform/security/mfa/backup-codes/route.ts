@@ -13,7 +13,7 @@ import {
   assertSafeWrite,
   withApiErrors,
 } from "../../../../../../lib/document-builder/auth/api";
-import { requireD1 } from "../../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../../../lib/document-builder/storage/runtime";
 import { localizedRequestFormatError } from "../../../../../../lib/auth/request-locale";
 
 export const POST = withApiErrors(async function POST(request: Request) {
@@ -34,7 +34,7 @@ export const POST = withApiErrors(async function POST(request: Request) {
   try {
     const session = await localSessionForRequest(request);
     const result = await regenerateBackupCodes(
-      requireD1(),
+      requireDatabase(),
       identityKeyring(),
       {
         userId: session.userId,

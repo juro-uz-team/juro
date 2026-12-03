@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 const SUBJECT_PREFIX = "task-reminder:";
 const IDENTIFIER_PATTERN = /^[A-Za-z0-9:_-]+$/;
 
@@ -119,7 +120,7 @@ export function taskReminderNotificationCopy(
 }
 
 export async function executeTaskReminderNotification(
-  env: { DB: D1Database },
+  env: { DB: SqlDatabase },
   subjectId: string,
   workspaceId: string,
   now = new Date().toISOString(),

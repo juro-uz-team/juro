@@ -4,7 +4,7 @@ import { paymentFoundationStatus } from "../../../../../lib/billing/foundation";
 import { checkoutConfirmSchema, checkoutOrderParamsSchema } from "../../../../../lib/billing/input";
 import { billingErrorMessage } from "../../../../../lib/billing/localization";
 import { assertSafeWrite, requireApiUser, withApiErrors } from "../../../../../lib/document-builder/auth/api";
-import { requireD1, runtimeEnv } from "../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase, runtimeEnv } from "../../../../../lib/document-builder/storage/runtime";
 import { workspaceForUser, workspaceForUserById } from "../../../../../lib/platform/workspace";
 
 type Context = { params: Promise<{ orderId: string }> };
@@ -32,7 +32,7 @@ export const POST = withApiErrors(async function POST(request: Request, context:
   const checkoutUrl = `${base}/orders/${orderId}/payment`;
   try {
     const checkout = await confirmSubscriptionCheckout(
-      requireD1(),
+      requireDatabase(),
       { userId: user.id, workspaceId: workspace.id },
       orderId,
       { requestId: parsed.data.requestId, renewalMode: parsed.data.renewalMode, checkoutUrl },

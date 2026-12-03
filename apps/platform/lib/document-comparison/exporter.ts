@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import { generateDocx } from "../document-builder/generation/docx";
 import { generatePdf } from "../document-builder/generation/pdf";
 import { AnalysisExportError } from "../document-analysis/exporter";
@@ -111,7 +112,7 @@ function comparisonExportLocale(value: string): ComparisonLocale {
 }
 
 export async function requestComparisonExport(input: {
-  db: D1Database;
+  db: SqlDatabase;
   comparisonId: string;
   workspaceId: string;
   userId: string;
@@ -172,7 +173,7 @@ export async function requestComparisonExport(input: {
 }
 
 export async function executeComparisonExportJob(
-  env: { DB: D1Database; BUCKET: R2Bucket; ASSETS: Fetcher },
+  env: { DB: SqlDatabase; BUCKET: ObjectStore; ASSETS: Fetcher },
   exportId: string,
   workspaceId: string,
 ): Promise<{ status: "completed" | "already_completed"; exportId: string }> {
@@ -260,7 +261,7 @@ export async function executeComparisonExportJob(
   return { status: "completed", exportId };
 }
 
-export async function recordComparisonExportFailure(db: D1Database, exportId: string, workspaceId: string, error: AnalysisExportError) {
+export async function recordComparisonExportFailure(db: SqlDatabase, exportId: string, workspaceId: string, error: AnalysisExportError) {
   const status = error.retryable ? "retrying" : "failed";
   const now = new Date().toISOString();
   await db.batch([
@@ -277,7 +278,7 @@ export async function recordComparisonExportFailure(db: D1Database, exportId: st
   ]);
 }
 
-export async function comparisonExportForDownload(db: D1Database, input: { exportId: string; workspaceId: string; userId: string }): Promise<DownloadRow> {
+export async function comparisonExportForDownload(db: SqlDatabase, input: { exportId: string; workspaceId: string; userId: string }): Promise<DownloadRow> {
   const row = await db.prepare(
     `SELECT id,comparison_id AS comparisonId,workspace_id AS workspaceId,owner_user_id AS ownerUserId,format,status,
       r2_key AS r2Key,file_name AS fileName,mime_type AS mimeType,size_bytes AS sizeBytes,sha256
@@ -288,13 +289,13 @@ export async function comparisonExportForDownload(db: D1Database, input: { expor
   return row;
 }
 
-export async function verifyComparisonExportObject(bucket: R2Bucket, row: DownloadRow): Promise<R2ObjectBody> {
+export async function verifyComparisonExportObject(bucket: ObjectStore, row: DownloadRow): Promise<StoredObjectBody> {
   const object = await bucket.get(row.r2Key!);
   if (!object || object.size !== row.sizeBytes || hex(object.checksums.sha256) !== row.sha256) throw new AnalysisExportError("ANALYSIS_EXPORT_OBJECT_FAILED", false, 422);
   return object;
 }
 
-export async function recordComparisonExportDownload(db: D1Database, row: DownloadRow, userId: string) {
+export async function recordComparisonExportDownload(db: SqlDatabase, row: DownloadRow, userId: string) {
   await db.prepare(
     `INSERT INTO workspace_audit_events
      (id,workspace_id,actor_user_id,entity_type,entity_id,action,metadata_json,created_at)
@@ -302,7 +303,7 @@ export async function recordComparisonExportDownload(db: D1Database, row: Downlo
   ).bind(crypto.randomUUID(), row.workspaceId, userId, row.id, JSON.stringify({ comparisonId: row.comparisonId, format: row.format, sizeBytes: row.sizeBytes, sha256: row.sha256 }), new Date().toISOString()).run();
 }
 
-export async function deleteComparisonExport(env: { DB: D1Database; BUCKET: R2Bucket }, input: { exportId: string; workspaceId: string; userId: string }): Promise<{ status: "deleted" | "already_deleted"; exportId: string }> {
+export async function deleteComparisonExport(env: { DB: SqlDatabase; BUCKET: ObjectStore }, input: { exportId: string; workspaceId: string; userId: string }): Promise<{ status: "deleted" | "already_deleted"; exportId: string }> {
   const auditId = `comparison-export-deleted:${input.exportId}`;
   const row = await env.DB.prepare(
     `SELECT id,comparison_id AS comparisonId,workspace_id AS workspaceId,owner_user_id AS ownerUserId,format,status,r2_key AS r2Key,
@@ -339,7 +340,7 @@ export async function deleteComparisonExport(env: { DB: D1Database; BUCKET: R2Bu
   return { status: "deleted", exportId: row.id };
 }
 
-async function sourceRow(db: D1Database, exportId: string, workspaceId: string): Promise<ComparisonExportRow | null> {
+async function sourceRow(db: SqlDatabase, exportId: string, workspaceId: string): Promise<ComparisonExportRow | null> {
   return db.prepare(
     `SELECT e.id,e.comparison_id AS comparisonId,e.workspace_id AS workspaceId,e.owner_user_id AS ownerUserId,e.format,e.status,
       e.r2_key AS r2Key,e.file_name AS fileName,e.mime_type AS mimeType,e.size_bytes AS sizeBytes,e.sha256,e.error_code AS errorCode,
@@ -356,7 +357,7 @@ async function sourceRow(db: D1Database, exportId: string, workspaceId: string):
   ).bind(exportId, workspaceId).first<ComparisonExportRow>();
 }
 
-async function byIdempotency(db: D1Database, key: string, workspaceId: string, userId: string): Promise<ComparisonExportRecord | null> {
+async function byIdempotency(db: SqlDatabase, key: string, workspaceId: string, userId: string): Promise<ComparisonExportRecord | null> {
   return db.prepare(
     `SELECT id,comparison_id AS comparisonId,format,status,file_name AS fileName,mime_type AS mimeType,size_bytes AS sizeBytes,
       sha256,error_code AS errorCode,completed_at AS completedAt,created_at AS createdAt
@@ -370,7 +371,7 @@ async function asset(fetcher: Fetcher, path: string): Promise<ArrayBuffer> {
   return response.arrayBuffer();
 }
 
-async function verifyCompleted(bucket: R2Bucket, row: ComparisonExportRow) {
+async function verifyCompleted(bucket: ObjectStore, row: ComparisonExportRow) {
   if (!row.r2Key || !row.sha256 || row.sizeBytes === null) throw new AnalysisExportError("ANALYSIS_EXPORT_OBJECT_FAILED", false);
   const object = await bucket.head(row.r2Key);
   if (!object || object.size !== row.sizeBytes || hex(object.checksums.sha256) !== row.sha256) throw new AnalysisExportError("ANALYSIS_EXPORT_OBJECT_FAILED", false);

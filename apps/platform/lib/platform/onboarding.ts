@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import { z } from "zod";
 import {
   prepareUserIdentityWrite,
@@ -82,7 +83,7 @@ type PolicyEvidenceRow = {
 };
 
 type OnboardingDependencies = {
-  db: D1Database;
+  db: SqlDatabase;
   identityContext: IdentityProtectionContext;
   userId: string;
   allowDevelopmentPolicyBypass?: boolean;
@@ -125,7 +126,7 @@ export function onboardingRedirect(locale: PlatformLocale): string {
 }
 
 async function hasCurrentRegistrationPolicyEvidence(
-  db: D1Database,
+  db: SqlDatabase,
   userId: string,
 ): Promise<boolean> {
   const [ruPolicies, uzPolicies, enPolicies] = await Promise.all([
@@ -182,7 +183,7 @@ async function hasCurrentRegistrationPolicyEvidence(
 }
 
 async function personalWorkspaceForUser(
-  db: D1Database,
+  db: SqlDatabase,
   profile: ExistingProfile,
   userId: string,
 ): Promise<string> {

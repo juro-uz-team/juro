@@ -6,8 +6,8 @@ import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
 import { parseAnswerRuntimeConfiguration } from "../lib/legal-answer-workflow/runtime-configuration";
 import { createConfiguredAnswerRuntime } from "../lib/legal-answer-workflow/configured-runtime";
-import { ProviderReceiptJournal } from "../lib/legal-answer-workflow/receipt-journal";
-import { OperatingUsageLedger } from "../lib/legal-answer-workflow/operating-usage";
+import type { Pool } from "pg";
+import { withPostgresRollback } from "./helpers/postgres-rollback";
 
 const hash = "a".repeat(64);
 const release = (capability: "current" | "history") => ({ id: `fixture-${capability}`, environment: "staging", capability,
@@ -50,6 +50,7 @@ test("both model routes require standard service and targeted default reads", ()
 });
 
 test("production starts without an invented allocation and retains actual usage for both configured model routes", async () => {
+  await withPostgresRollback(async (_database, client) => {
   const directory = mkdtempSync(join(tmpdir(), "juro-operating-runtime-"));
   const value = configuration(directory);
   const config = parseAnswerRuntimeConfiguration({ ...value, purpose: "production", phase: "operating",
@@ -69,15 +70,18 @@ test("production starts without an invented allocation and retains actual usage 
       usage: { input_tokens: 10, output_tokens: 2, input_tokens_details: { cached_tokens: 0 } },
       output: [{ type: "message", role: "assistant", content: [{ type: "output_text", text: "{}" }] }] });
   };
-  let runtime: ReturnType<typeof createConfiguredAnswerRuntime> | undefined;
+  const runId = crypto.randomUUID();
+  let runtime: Awaited<ReturnType<typeof createConfiguredAnswerRuntime>> | undefined;
   try {
-    runtime = createConfiguredAnswerRuntime(config, {
+    await client.query("INSERT INTO app.legal_answer_accounting(singleton) VALUES(true) ON CONFLICT DO NOTHING");
+    runtime = await createConfiguredAnswerRuntime(config, {
       store: { namespace: `legal-prepared-${hash}`, get: async () => null, put: async () => { throw new Error("Unexpected write"); } },
       privateObjects: { get: async () => null },
+      applicationPool: { query: client.query.bind(client) } as Pool,
     });
     for (const mode of ["fast", "deep"] as const) {
       const signal = new AbortController().signal;
-      const execution = await runtime.dependencies(mode).createExecution({ runId: mode, model: config.models[mode], request: {
+      const execution = await runtime.dependencies(mode).createExecution({ runId: runId + "-" + mode, model: config.models[mode], request: {
         question: "Artificial question", language: "en", format: "detailed", mode, actor: { tenantId: "w", userId: "u" },
         history: [], privateDocuments: [], submittedAt: Date.now(), deadlineMs: 30_000, signal,
       } });
@@ -86,15 +90,17 @@ test("production starts without an invented allocation and retains actual usage 
     runtime.close();
     assert.deepEqual(requestedModels, ["gpt-6-luna", "gpt-6.1-terra"]);
     assert.deepEqual(countedModels, ["gpt-6.1-terra"]);
-    const journal = new ProviderReceiptJournal(value.receiptPath), ledger = new OperatingUsageLedger(value.ledgerPath);
-    try {
-      for (const mode of ["fast", "deep"]) {
-        const settled = journal.records(mode).find(record => record.receipt.event === "settled");
-        assert.ok(settled);
-        assert.equal(ledger.read(settled.receipt.reservationId).actualMicrousd, 2);
-      }
-    } finally { journal.close(); ledger.close(); }
-  } finally { runtime?.close(); globalThis.fetch = previousFetch; rmSync(directory, { recursive: true, force: true }); }
+    for (const mode of ["fast", "deep"]) {
+      const settled = await client.query(`SELECT u.actual_microusd
+        FROM app.legal_answer_provider_receipts r JOIN app.legal_answer_provider_usage u ON u.id::text=r.reservation_id
+        WHERE r.run_id=$1 AND r.event='settled'`, [runId + "-" + mode]);
+      assert.deepEqual(settled.rows, [{ actual_microusd: 2 }]);
+    }
+  } finally {
+    runtime?.close(); globalThis.fetch = previousFetch;
+    rmSync(directory, { recursive: true, force: true });
+  }
+  });
 });
 
 test("qualification uses the production model routes and rejects changed corpus and financial boundaries", () => {
@@ -142,7 +148,7 @@ test("configured Luna execution preserves an unknown prior charge and blocks dis
     INSERT INTO categories VALUES('generation',6000000,1200000),('embedding',1000000,200000);
     INSERT INTO operations VALUES('prior','generation','diagnostic',100,NULL,'unknown',0);`);
   db.close();
-  const runtime = createConfiguredAnswerRuntime(parseAnswerRuntimeConfiguration(value, environment), {
+  const runtime = await createConfiguredAnswerRuntime(parseAnswerRuntimeConfiguration(value, environment), {
     store: { namespace: `legal-prepared-${hash}`, get: async () => null, put: async () => { throw new Error("Unexpected write"); } },
     privateObjects: { get: async () => null },
   });

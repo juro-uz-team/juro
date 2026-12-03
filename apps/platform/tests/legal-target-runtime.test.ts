@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../lib/storage/database";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFileSync } from "node:fs";
@@ -86,7 +87,7 @@ test("named instruments remain searchable with custom-only release mappings", as
     .run(inventory.releaseId, inventory.titleCount, inventory.sha256, "2026-09-06T00:00:00.000Z");
   const db = { prepare(sql: string) { return { bind(...values: string[]) {
     return { async all() { return { results: sqlite.prepare(sql).all(...values) }; } };
-  } }; } } as unknown as D1Database;
+  } }; } } as unknown as SqlDatabase;
   const release = parsePinnedCandidateRelease({ id: "custom-release", environment: "development",
     capability: "current", instances: [{ id: "custom-current-development-v1", shardId: "base" }],
     configuration: { identity: "custom-v1", embeddingModel: "openai/text-embedding-3-large",
@@ -187,7 +188,7 @@ test("runtime custom provider keeps its pinned release after activation changes,
       return { async first() { return {
       id: sql.includes("legal_active_activation_sets") ? activeReleaseId : pinnedId,
       configurationIdentity: "custom-hybrid-staging-v1",
-    }; } }; } }; } } as unknown as D1Database,
+    }; } }; } }; } } as unknown as SqlDatabase,
     service: { async fetch(input, init) {
       const request = new Request(input, init);
       requests.push(request);
@@ -235,7 +236,7 @@ test("runtime custom provider keeps its pinned release after activation changes,
     db: { prepare() { return { bind(_environment: string, pinnedId: string) {
       return { async first() { return { id: pinnedId,
         configurationIdentity: "custom-hybrid-staging-v1" }; } };
-    } }; } } as unknown as D1Database,
+    } }; } } as unknown as SqlDatabase,
     service: { async fetch(input, init) {
       const request = new Request(input, init);
       historyRequests.push(request);
@@ -289,7 +290,7 @@ test("custom catalog rejects future and expired records even when candidate lane
       vectorRank: 1, vectorScore: 1, keywordRank: 1, keywordScore: 1, fusionScore: 1 }] });
   const db = { prepare(sql: string) { return { bind(...values: string[]) {
     return { async all() { return { results: sqlite.prepare(sql).all(...values) }; } };
-  } }; } } as unknown as D1Database;
+  } }; } } as unknown as SqlDatabase;
   const catalog = createRuntimeCandidateCatalog(db);
   const at = "2026-09-06T00:00:00.000Z";
   try {
@@ -367,7 +368,7 @@ test(`custom catalog revalidates history membership (fine lookup: ${useLookup}, 
       async bytes() { return value.slice(); },
       async arrayBuffer() { return value.buffer.slice(value.byteOffset, value.byteOffset + value.byteLength); } };
   } };
-  const lookup = useLookup ? await buildCustomMembershipLookup({bucket: bucket as unknown as R2Bucket,
+  const lookup = useLookup ? await buildCustomMembershipLookup({bucket: bucket as unknown as ObjectStore,
     releaseId: membershipReleaseId, sourceInventorySha256: mappingInventorySha256,
     write: async (reference, bytes) => { objects.set(reference.key, {bytes: new Uint8Array(bytes), customMetadata: {}}); }}) : null;
   const db = { prepare(sql: string) {
@@ -386,7 +387,7 @@ test(`custom catalog revalidates history membership (fine lookup: ${useLookup}, 
         provisionConceptId: "concept", languageTag: "ru", textualAuthority: "controlling",
         validFrom: "2019-01-01T00:00:00.000Z", validTo: "2021-01-01T00:00:00.000Z" }] }; } };
     } };
-  } } as unknown as D1Database;
+  } } as unknown as SqlDatabase;
   const packet = parseCandidatePacket({ availability: "available", releaseId: release.id,
     endpoint: { kind: "timestamp", instant: "2020-01-01T00:00:00.000Z" },
     requiredInstanceIds: ["custom-history-staging-v1"], partialErrors: [], candidates: [{ itemKey,

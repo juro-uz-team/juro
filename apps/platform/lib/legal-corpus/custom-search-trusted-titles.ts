@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import { z } from "zod";
 
 import { searchReleaseIdSchema } from "./target-domain-schemas";
@@ -18,7 +19,7 @@ export async function buildCustomTrustedTitleInventory(releaseId: string, source
 }
 
 export async function resolveCustomTrustedLegalTitles(
-  db: D1Database, releaseId: string,
+  db: SqlDatabase, releaseId: string,
 ): Promise<string[] | null> {
   const rows = await db.prepare(`SELECT inventory.title_count AS titleCount,
       inventory.inventory_sha256 AS inventorySha256

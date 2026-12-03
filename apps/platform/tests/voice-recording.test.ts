@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../lib/storage/database";
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -68,7 +69,7 @@ function keyring() {
 class MemoryR2 {
   objects = new Map<string, { bytes: Uint8Array; type: string; metadata: Record<string, string> }>();
 
-  async put(key: string, value: ReadableStream | ArrayBuffer | Uint8Array, options?: R2PutOptions) {
+  async put(key: string, value: ReadableStream | ArrayBuffer | Uint8Array, options?: ObjectWriteOptions) {
     let bytes: Uint8Array;
     if (value instanceof ReadableStream) bytes = new Uint8Array(await new Response(value).arrayBuffer());
     else if (value instanceof Uint8Array) bytes = new Uint8Array(value);
@@ -78,7 +79,7 @@ class MemoryR2 {
       type: options?.httpMetadata && "contentType" in options.httpMetadata ? options.httpMetadata.contentType || "application/octet-stream" : "application/octet-stream",
       metadata: options?.customMetadata ?? {},
     });
-    return { key, size: bytes.byteLength } as R2Object;
+    return { key, size: bytes.byteLength } as StoredObject;
   }
 
   async get(key: string) {
@@ -91,12 +92,12 @@ class MemoryR2 {
       httpMetadata: { contentType: value.type },
       arrayBuffer: async () => value.bytes.slice().buffer,
       body: new Blob([Uint8Array.from(value.bytes).buffer]).stream(),
-    } as unknown as R2ObjectBody;
+    } as unknown as StoredObjectBody;
   }
 
   async head(key: string) {
     const value = this.objects.get(key);
-    return value ? ({ key, size: value.bytes.byteLength, customMetadata: value.metadata } as R2Object) : null;
+    return value ? ({ key, size: value.bytes.byteLength, customMetadata: value.metadata } as StoredObject) : null;
   }
 
   async delete(key: string | string[]) {
@@ -151,8 +152,8 @@ test("voice upload, private R2 finalize, provider transcription, encrypted edit,
     const uploaded = { ...initialized.recording, status: "uploaded" };
     const ready = await finalizeVoiceRecording({
       db: fixture.d1,
-      bucket: primary as unknown as R2Bucket,
-      quarantineBucket: quarantine as unknown as R2Bucket,
+      bucket: primary as unknown as ObjectStore,
+      quarantineBucket: quarantine as unknown as ObjectStore,
       recording: uploaded,
       now: NOW,
     });
@@ -161,13 +162,13 @@ test("voice upload, private R2 finalize, provider transcription, encrypted edit,
     assert.ok(primary.objects.has(ready.objectKey));
 
     const providerRequest: { current: Request | null } = { current: null };
-    await assert.rejects(transcribeVoiceRecording({db:fixture.d1,bucket:primary as unknown as R2Bucket,
+    await assert.rejects(transcribeVoiceRecording({db:fixture.d1,bucket:primary as unknown as ObjectStore,
       keyring:keyring(),apiKey:"test-openai-key",model:"gpt-4o-transcribe",recording:ready,now:NOW,
       fetcher:async()=>{throw Error("Provider unavailable");}}),VoiceRecordingError);
     assert.equal(fixture.sqlite.prepare("SELECT status FROM voice_recordings WHERE id=?").get(ready.id)?.status,"failed");
     const transcribed = await transcribeVoiceRecording({
       db: fixture.d1,
-      bucket: primary as unknown as R2Bucket,
+      bucket: primary as unknown as ObjectStore,
       keyring: keyring(),
       apiKey: "test-openai-key",
       model: "gpt-4o-transcribe",
@@ -188,11 +189,11 @@ test("voice upload, private R2 finalize, provider transcription, encrypted edit,
       .get(ready.id) as { ciphertext: string; iv: string; status: string };
     assert.equal(stored.status, "transcribed");
     assert.doesNotMatch(stored.ciphertext, /Работодатель|зарплату/iu);
-    const replay=await transcribeVoiceRecording({db:fixture.d1,bucket:primary as unknown as R2Bucket,
+    const replay=await transcribeVoiceRecording({db:fixture.d1,bucket:primary as unknown as ObjectStore,
       keyring:keyring(),apiKey:"test-openai-key",model:"gpt-4o-transcribe",recording:ready,now:NOW,
       fetcher:async()=>assert.fail("A replay must not call the provider")});
     assert.equal(replay.transcript,transcribed.transcript);
-    await assert.rejects(transcribeVoiceRecording({db:fixture.d1,bucket:primary as unknown as R2Bucket,
+    await assert.rejects(transcribeVoiceRecording({db:fixture.d1,bucket:primary as unknown as ObjectStore,
       keyring:keyring(),apiKey:"test-openai-key",model:"gpt-4o-transcribe",recording:{...ready,userId:"other-user"},now:NOW,
       fetcher:async()=>assert.fail("Another user must not reach the provider")}),
       (error:unknown)=>error instanceof VoiceRecordingError&&error.code==='VOICE_RECORDING_NOT_FOUND');
@@ -232,8 +233,8 @@ test("voice upload, private R2 finalize, provider transcription, encrypted edit,
 
     const retention = await purgeExpiredVoiceRecordings({
       db: fixture.d1,
-      bucket: primary as unknown as R2Bucket,
-      quarantineBucket: quarantine as unknown as R2Bucket,
+      bucket: primary as unknown as ObjectStore,
+      quarantineBucket: quarantine as unknown as ObjectStore,
       now: "2026-09-03T12:00:01.000Z",
     });
     assert.deepEqual(retention, { eligible: 1, purged: 1 });
@@ -293,8 +294,8 @@ test("English TTS sends an explicit English voice instruction", async () => {
 test("voice retention is inert before migration 0066", async () => {
   const db = {
     prepare() { return { async first() { return { count: 0 }; } }; },
-  } as unknown as D1Database;
-  const bucket = new MemoryR2() as unknown as R2Bucket;
+  } as unknown as SqlDatabase;
+  const bucket = new MemoryR2() as unknown as ObjectStore;
   assert.deepEqual(await purgeExpiredVoiceRecordings({ db, bucket, quarantineBucket: bucket, now: NOW }), {
     eligible: 0,
     purged: 0,

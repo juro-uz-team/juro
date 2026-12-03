@@ -1,7 +1,7 @@
 import { assertSafeWrite, requireApiUser, withApiErrors } from "../../../lib/document-builder/auth/api";
 import { isLocalDevelopmentSession } from "../../../lib/auth/development-auth";
 import { getSessionUser } from "../../../lib/auth/session";
-import { requireD1 } from "../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../lib/document-builder/storage/runtime";
 import { runtimeIdentityProtection } from "../../../lib/auth/identity-runtime";
 import { handleOnboardingRequest } from "../../../lib/platform/onboarding";
 
@@ -12,7 +12,7 @@ export const POST = withApiErrors(async function POST(request: Request) {
     getSessionUser(),
   ]);
   return handleOnboardingRequest(request, {
-    db: requireD1(),
+    db: requireDatabase(),
     identityContext: runtimeIdentityProtection(),
     userId: user.id,
     allowDevelopmentPolicyBypass: isLocalDevelopmentSession(session),

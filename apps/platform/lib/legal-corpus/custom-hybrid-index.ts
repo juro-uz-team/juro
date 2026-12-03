@@ -275,14 +275,14 @@ export type ImmutableCustomArtifactWrite = {
   sha256: string;
 };
 
-async function readCustomArtifact(bucket: R2Bucket, key: string): Promise<Uint8Array | null> {
+async function readCustomArtifact(bucket: ObjectStore, key: string): Promise<Uint8Array | null> {
   const object = await bucket.get(key);
   if (!object) return null;
   return new Uint8Array(await object.arrayBuffer());
 }
 
 async function requireMatchingCustomArtifact(
-  bucket: R2Bucket,
+  bucket: ObjectStore,
   key: string,
   expectedBytes: Uint8Array,
   expectedSha256: string,
@@ -298,7 +298,7 @@ async function requireMatchingCustomArtifact(
 }
 
 export async function putImmutableCustomArtifact(
-  bucket: R2Bucket,
+  bucket: ObjectStore,
   key: string,
   bytes: Uint8Array,
   metadata: { contentType: string; customMetadata?: Record<string, string> },
@@ -340,7 +340,7 @@ export async function mapCustomArtifactOperations<T, R>(
 }
 
 export async function readVerifiedCustomArtifactRange(
-  bucket: R2Bucket,
+  bucket: ObjectStore,
   locator: { key: string; offset: number; length: number; sha256: string },
 ): Promise<Uint8Array> {
   if (

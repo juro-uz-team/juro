@@ -1,6 +1,6 @@
 import {assertSafeWrite,requireApiUser,withApiErrors} from "../../../../../lib/document-builder/auth/api";
 import {parseJsonRequest} from "../../../../../lib/auth/input";
-import {requireD1} from "../../../../../lib/document-builder/storage/runtime";
+import {requireDatabase} from "../../../../../lib/document-builder/storage/runtime";
 import {workspaceForUser,workspaceForUserById} from "../../../../../lib/platform/workspace";
 import {isWorkspaceId} from "../../../../../lib/platform/routing";
 import {AI_SUGGESTED_DOCUMENT_MAX_BODY_BYTES,AiSuggestedDocumentError,aiSuggestedDocumentRequestSchema,aiSuggestedDocumentIdempotencyKeySchema,
@@ -16,7 +16,7 @@ export const POST=withApiErrors(async(request:Request)=>{
   if(!workspace)return response({code:"WORKSPACE_UNAVAILABLE"},404);
   const parsed=await parseJsonRequest(request,aiSuggestedDocumentRequestSchema,AI_SUGGESTED_DOCUMENT_MAX_BODY_BYTES);
   if(!parsed.ok)return response({code:"INVALID_REQUEST"},400);
-  const input={db:requireD1(),workspaceId:workspace.id,workspaceRole:workspace.role,user,...parsed.data};
+  const input={db:requireDatabase(),workspaceId:workspace.id,workspaceRole:workspace.role,user,...parsed.data};
   try{
     if(parsed.data.action==="preview")return response(await previewAiSuggestedDocument(input));
     const key=aiSuggestedDocumentIdempotencyKeySchema.safeParse(request.headers.get("idempotency-key"));

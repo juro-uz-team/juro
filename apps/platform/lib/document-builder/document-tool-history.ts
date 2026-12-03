@@ -1,7 +1,8 @@
+import type { SqlDatabase } from "../storage/database";
 import type { DocumentRecord, FileRecord } from "./types";
 
 export async function documentToolHistory(
-  db: D1Database, workspaceId: string, userId: string, documents: DocumentRecord[], files: FileRecord[],
+  db: SqlDatabase, workspaceId: string, userId: string, documents: DocumentRecord[], files: FileRecord[],
 ) {
   const entries = [
     ...documents.map(document => ({ id: document.id, documentId: document.id, fileId: document.signedFileId })),

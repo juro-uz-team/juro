@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import { subscriptionPlans, type PlanLimits, type PricingPlanCode } from "../../config/pricing";
 
 const legacyAnswers = { individual: 120, business: 300, legal_team: 600 } as const;
@@ -119,7 +120,7 @@ export function entitlementsForSubscription(
 }
 
 export async function workspaceEntitlements(
-  db: D1Database,
+  db: SqlDatabase,
   workspaceId: string,
   now = new Date(),
 ): Promise<WorkspaceEntitlements> {

@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import { createHash } from "node:crypto";
 import type { LegalRequest } from "./contracts";
 import type { ProvisionObjects } from "./evidence";
@@ -6,7 +7,7 @@ import { withinSignal } from "./lifetime";
 export const maximumPrivateDocumentBytes = 8 * 1024 * 1024;
 
 type PrivateDocumentInput = {
-  db: D1Database; workspaceId: string; userId: string; conversationId: string | null;
+  db: SqlDatabase; workspaceId: string; userId: string; conversationId: string | null;
   /** Immutable analysis_document_versions IDs, never object keys or model-provided locators. */
   documentIds: readonly string[]; signal: AbortSignal; objects: ProvisionObjects;
 };

@@ -1,3 +1,4 @@
+import type { SqlDatabase, SqlStatement } from "../storage/database";
 import { z } from "zod";
 
 import type { CustomRuntimeLegalIdentity } from "./custom-bm25-runtime";
@@ -220,7 +221,7 @@ const provisionObjectSchema = z.object({
   sourceNormalizedSha256: sha256Schema,
 }).strict();
 
-// R2-native mappings carry the canonical legal identity. Evidence hydration only
+// object storage-native mappings carry the canonical legal identity. Evidence hydration only
 // reads the stable, hash-bound fields needed to verify and present the original
 // provision object, so legacy object identifiers do not become runtime joins.
 const r2NativeProvisionEvidenceSchema = z.object({
@@ -288,9 +289,9 @@ export type LegalEvidenceBucket = {
   ): Promise<LegalEvidenceHead | null>;
 };
 
-export type OfficialEvidenceEnv = Pick<Env, "APP_ENV">
+export type OfficialEvidenceEnv = Pick<PlatformRuntimeBindings, "APP_ENV">
   & {
-    LEGAL_DB?: D1Database;
+    LEGAL_DB?: SqlDatabase;
     LEGAL_EVIDENCE_BUCKET?: Pick<LegalEvidenceBucket, "get">;
   };
 
@@ -456,7 +457,7 @@ async function immutablePut(input: {
 }
 
 async function assertNaturalIdentityAvailability(
-  db: D1Database,
+  db: SqlDatabase,
   input: z.infer<typeof importSchema>,
 ): Promise<void> {
   const instrument = await db.prepare(`SELECT id,publisher_instrument_token AS token,
@@ -598,7 +599,7 @@ async function assertNaturalIdentityAvailability(
   }
 }
 
-function locatorInsert(db: D1Database, locator: Locator): D1PreparedStatement {
+function locatorInsert(db: SqlDatabase, locator: Locator): SqlStatement {
   return db.prepare(`INSERT OR IGNORE INTO legal_evidence_locators
     (id,object_kind,r2_key,media_type,byte_count,sha256,source_normalized_sha256,
       ordinal,schema_version,created_at) VALUES (?,?,?,?,?,?,?,?,?,?)`).bind(
@@ -615,7 +616,7 @@ function locatorInsert(db: D1Database, locator: Locator): D1PreparedStatement {
   );
 }
 
-async function assertPersistedLocators(db: D1Database, expected: Locator[]): Promise<void> {
+async function assertPersistedLocators(db: SqlDatabase, expected: Locator[]): Promise<void> {
   const persisted = await db.prepare(`SELECT id,object_kind AS objectKind,r2_key AS r2Key,
       media_type AS mediaType,byte_count AS byteCount,sha256,
       source_normalized_sha256 AS sourceNormalizedSha256,ordinal,
@@ -675,7 +676,7 @@ function expectedEligibility(
 }
 
 async function importProvisionRenditionInternal(
-  dependencies: { db: D1Database; bucket: LegalEvidenceBucket },
+  dependencies: { db: SqlDatabase; bucket: LegalEvidenceBucket },
   untrustedInput: z.input<typeof importSchema>,
   identityPreflight: boolean,
   optimisticCreate = false,
@@ -1039,7 +1040,7 @@ async function importProvisionRenditionInternal(
 }
 
 export function importProvisionRendition(
-  dependencies: { db: D1Database; bucket: LegalEvidenceBucket },
+  dependencies: { db: SqlDatabase; bucket: LegalEvidenceBucket },
   untrustedInput: z.input<typeof importSchema>,
 ) {
   return importProvisionRenditionInternal(dependencies, untrustedInput, true);
@@ -1078,7 +1079,7 @@ function revisionIdentity(input: z.infer<typeof importSchema>): string {
 }
 
 async function bindCurrentMigrationCutoff(
-  db: D1Database,
+  db: SqlDatabase,
   input: z.infer<typeof currentMigrationImportSchema>,
 ): Promise<void> {
   await db.prepare(`INSERT OR IGNORE INTO legal_migration_cutoffs
@@ -1157,7 +1158,7 @@ function memoizeSharedRevisionEvidence(bucket: LegalEvidenceBucket): LegalEviden
 }
 
 export async function importProvisionRevision(
-  dependencies: { db: D1Database; bucket: LegalEvidenceBucket },
+  dependencies: { db: SqlDatabase; bucket: LegalEvidenceBucket },
   untrustedInputs: unknown[],
 ) {
   const inputs = z.array(currentMigrationImportSchema).min(1).max(48).parse(untrustedInputs);
@@ -1233,7 +1234,7 @@ type CompleteCorpusEvidenceRow = Pick<EvidenceRow,
   provisionMediaType: string; validFrom: string | null; validTo: string | null };
 
 export async function resolveProvisionRendition(
-  dependencies: { db: D1Database; bucket: Pick<LegalEvidenceBucket, "get"> },
+  dependencies: { db: SqlDatabase; bucket: Pick<LegalEvidenceBucket, "get"> },
   provisionRenditionId: string,
   untrustedEndpoint?: TemporalEndpoint,
 ): Promise<ResolvedOfficialEvidence> {
@@ -1359,7 +1360,7 @@ export function parseControllingEvidenceResolution(value: unknown): ControllingE
 }
 
 export async function resolveControllingEvidence(
-  dependencies: { db: D1Database; bucket: Pick<LegalEvidenceBucket, "get"> },
+  dependencies: { db: SqlDatabase; bucket: Pick<LegalEvidenceBucket, "get"> },
   discoveredProvisionRenditionId: string,
   untrustedEndpoint: TemporalEndpoint = { kind: "current" },
 ): Promise<ControllingEvidenceResolution> {
@@ -1452,7 +1453,7 @@ export function assertCompleteCorpusCurrentInterval(
 }
 
 export async function resolveCompleteCorpusEvidence(
-  dependencies: { db: D1Database; bucket: Pick<LegalEvidenceBucket, "get">;
+  dependencies: { db: SqlDatabase; bucket: Pick<LegalEvidenceBucket, "get">;
     environment: z.infer<typeof legalEnvironmentSchema>; releaseId: string; currentAt: string },
   provisionRenditionId: string,
   untrustedEndpoint: TemporalEndpoint,

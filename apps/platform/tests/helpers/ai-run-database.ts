@@ -1,3 +1,4 @@
+import type { SqlDatabase, SqlStatement } from "../../lib/storage/database";
 import { projectControlCenter } from "./sqlite-d1";
 import { DatabaseSync } from "node:sqlite";
 
@@ -13,7 +14,7 @@ class SqliteD1Statement {
   private bindings() { return this.values as Array<null | number | bigint | string>; }
 }
 
-export function aiDatabase(): { sqlite: DatabaseSync; d1: D1Database } {
+export function aiDatabase(): { sqlite: DatabaseSync; d1: SqlDatabase } {
   const sqlite = new DatabaseSync(":memory:");
   sqlite.exec(`
     CREATE TABLE idempotency_keys (key TEXT PRIMARY KEY,scope TEXT NOT NULL,request_hash TEXT NOT NULL,status TEXT NOT NULL,result_ref TEXT,expires_at TEXT NOT NULL,completed_at TEXT,created_at TEXT NOT NULL,updated_at TEXT NOT NULL);
@@ -26,7 +27,7 @@ export function aiDatabase(): { sqlite: DatabaseSync; d1: D1Database } {
   projectControlCenter(sqlite);
   const d1 = {
     prepare(sql: string) { return new SqliteD1Statement(sqlite, sql); },
-    async batch(statements: D1PreparedStatement[]) {
+    async batch(statements: SqlStatement[]) {
       sqlite.exec("BEGIN");
       try {
         const results = statements.map((statement) => (statement as unknown as SqliteD1Statement).execute());
@@ -37,6 +38,6 @@ export function aiDatabase(): { sqlite: DatabaseSync; d1: D1Database } {
         throw error;
       }
     },
-  } as unknown as D1Database;
+  } as unknown as SqlDatabase;
   return { sqlite, d1 };
 }

@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../lib/storage/database";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
@@ -447,7 +448,7 @@ test("admin handoff route requires same-origin write protection and current MFA"
   assert.match(internal, /api\/internal\/admin\/reviews/u);
   assert.match(reviewService, /LIKELY_PERSONAL_DATA/u);
   assert.match(reviewService, /lawyer_review_moderated/u);
-  assert.doesNotMatch(adminWorker, /D1Database|d1_databases/u);
+  assert.doesNotMatch(adminWorker, /SqlDatabase|d1_databases/u);
   assert.match(platformWorker, /handleInternalAdminRequest/);
   assert.match(adminConfig, /127\.0\.0\.1/);
   assert.match(adminConfig, /ADMIN_INTERNAL_TOKEN/);

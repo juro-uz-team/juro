@@ -1,7 +1,7 @@
 import { parseJsonRequest } from "../../../../../../lib/auth/input";
 import { assertSafeWrite, requireApiUser, withApiErrors } from "../../../../../../lib/document-builder/auth/api";
 import { isoNow } from "../../../../../../lib/document-builder/storage/db";
-import { requireD1, runtimeEnv } from "../../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase, runtimeEnv } from "../../../../../../lib/document-builder/storage/runtime";
 import { workspaceEntitlements } from "../../../../../../lib/billing/entitlements";
 import { lawyerAccessGrantSchema, localizedHandoffError } from "../../../../../../lib/platform/lawyer-request";
 import { workspaceForContentEditor, requireSelectedWorkspace } from "../../../../../../lib/platform/workspace";
@@ -17,7 +17,7 @@ export const GET = withApiErrors(async function GET(request: Request, context: C
   const user = await requireApiUser();
   const workspace = await requireSelectedWorkspace(user, request.headers.get("x-juro-workspace-id"));
   const { requestId } = await context.params;
-  const db = requireD1();
+  const db = requireDatabase();
   const intake = await db.prepare(`SELECT r.case_id AS caseId,p.display_name AS lawyer
     FROM lawyer_requests r JOIN lawyer_profiles p ON p.id=r.lawyer_profile_id
     JOIN conflict_checks c ON c.lawyer_request_id=r.id AND c.lawyer_profile_id=p.id AND c.status='clear'
@@ -41,7 +41,7 @@ export const POST = withApiErrors(async function POST(request: Request, context:
   const locale = parsed.ok ? parsed.data.locale : "ru";
   if (!parsed.ok) return response({ code: "INVALID_INPUT", error: localizedHandoffError(locale, "INVALID_INPUT") }, 400);
 
-  const db = requireD1();
+  const db = requireDatabase();
   const entitlements = await workspaceEntitlements(db, workspace.id);
   if (!entitlements.lawyerHandoff) return response({ code: "PLAN_LIMIT", error: localizedHandoffError(locale, "PLAN_LIMIT") }, 403);
 
@@ -127,7 +127,7 @@ export const DELETE = withApiErrors(async function DELETE(request: Request, cont
   const user = await requireApiUser();
   const workspace = await requireSelectedWorkspace(user, request.headers.get("x-juro-workspace-id"));
   const { requestId } = await context.params;
-  const db = requireD1();
+  const db = requireDatabase();
   const grant = await db.prepare(
     `SELECT g.id,r.case_id AS caseId
      FROM lawyer_access_grants g JOIN lawyer_requests r ON r.id=g.lawyer_request_id

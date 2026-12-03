@@ -1,3 +1,4 @@
+import type { SqlDatabase, SqlStatement } from "../lib/storage/database";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import type { DatabaseSync } from "node:sqlite";
@@ -442,7 +443,7 @@ test("an exact-expiry boundary is due but a concurrent marker refresh wins", asy
     let refreshed = false;
     const racingDb = {
       prepare: d1.prepare.bind(d1),
-      async batch(statements: D1PreparedStatement[]) {
+      async batch(statements: SqlStatement[]) {
         if (!refreshed) {
           refreshed = true;
           sqlite.prepare(`
@@ -454,7 +455,7 @@ test("an exact-expiry boundary is due but a concurrent marker refresh wins", asy
         }
         return d1.batch(statements);
       },
-    } as unknown as D1Database;
+    } as unknown as SqlDatabase;
     const raced = await purgeExpiredPendingRegistrations({
       db: racingDb,
       now: CLEANUP_AT,

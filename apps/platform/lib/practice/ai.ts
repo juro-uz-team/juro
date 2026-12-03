@@ -3,7 +3,7 @@ import { transaction, practiceActor, requireCase } from "./access";
 import { documentAllowed } from "./documents";
 import { contentText } from "./content";
 import { hash, isLegal, PracticeError, type Locale } from "./domain";
-import { requireD1, runtimeEnv } from "../document-builder/storage/runtime";
+import { requireDatabase, runtimeEnv } from "../document-builder/storage/runtime";
 import {
   callOpenAiStructured,
   hasAiConfiguration,
@@ -52,7 +52,7 @@ export async function practiceAi(
 ) {
   if (!/^[A-Za-z0-9._:-]{16,180}$/.test(requestKey))
     throw new PracticeError("IDEMPOTENCY_KEY_REQUIRED");
-  const db = requireD1(),
+  const db = requireDatabase(),
     env = runtimeEnv(),
     environment = env.APP_ENV ?? "development";
   if (process.env.PRACTICE_AI_ALLOWED !== "true" || !hasAiConfiguration())

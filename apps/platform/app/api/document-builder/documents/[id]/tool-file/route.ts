@@ -5,7 +5,7 @@ import { generateDocx } from "../../../../../../lib/document-builder/generation/
 import { paragraphsFromFinalText } from "../../../../../../lib/document-builder/generation/paragraphs";
 import { getDocumentAccess } from "../../../../../../lib/document-builder/permissions";
 import { sanitizeFileName } from "../../../../../../lib/document-builder/storage/files";
-import { requireD1 } from "../../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../../../lib/document-builder/storage/runtime";
 
 export async function GET(request: Request, { params }: { params: Promise<{ id: string }> }) {
   try {
@@ -13,7 +13,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ id: 
     const { id } = await params;
     const access = await getDocumentAccess(id, user.id);
     if (!access?.canView || !access.canDownload) return forbidden();
-    const content = await requireD1().prepare(
+    const content = await requireDatabase().prepare(
       "SELECT final_content AS text FROM document_current_content WHERE document_id=?",
     ).bind(id).first<{ text: string }>();
     if (!content?.text?.trim()) return badRequest("DOCUMENT_TEXT_EMPTY");

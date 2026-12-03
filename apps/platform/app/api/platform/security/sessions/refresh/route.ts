@@ -11,7 +11,7 @@ import {
   assertSafeWrite,
   withApiErrors,
 } from "../../../../../../lib/document-builder/auth/api";
-import { requireD1 } from "../../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../../../lib/document-builder/storage/runtime";
 import { isLocale } from "../../../../../../lib/platform/routing";
 
 function requestLocale(request: Request): MfaLocale | null {
@@ -49,7 +49,7 @@ export const POST = withApiErrors(async function POST(request: Request) {
     }, 401);
   }
 
-  const result = await rotatePeriodicSessionToken(requireD1(), {
+  const result = await rotatePeriodicSessionToken(requireDatabase(), {
     userId: session.userId,
     sessionId: session.sessionId,
     currentToken,

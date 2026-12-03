@@ -3,7 +3,7 @@ import { z } from "zod";
 import { parseJsonRequest } from "../../../../../../lib/auth/input";
 import { assertSafeWrite } from "../../../../../../lib/auth/safe-write";
 import { requirePlatformStaffRequest, withPlatformStaffErrors } from "../../../../../../lib/auth/staff-http";
-import { requireD1, runtimeEnv } from "../../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase, runtimeEnv } from "../../../../../../lib/document-builder/storage/runtime";
 import {
   exportLegalEvaluationHumanEvidence,
   LegalEvaluationHumanEvidenceError,
@@ -20,7 +20,7 @@ async function post(request: Request): Promise<Response> {
   const staff = await requirePlatformStaffRequest(request, "ai.quality.review", { freshMfaWithinMs: 15 * 60 * 1_000 });
   const parsed = await parseJsonRequest(request, requestSchema, 1_024);
   if (!parsed.ok) return Response.json({ code: "LEGAL_EVALUATION_HUMAN_EVIDENCE_INVALID" }, { status: 400, headers: privateHeaders });
-  const db = requireD1(); const now = new Date();
+  const db = requireDatabase(); const now = new Date();
   try {
     const evidence = await exportLegalEvaluationHumanEvidence({ db, evaluationRunId: parsed.data.evaluationRunId, now });
     void staff;

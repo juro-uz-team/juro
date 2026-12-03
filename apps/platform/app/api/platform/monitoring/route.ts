@@ -1,6 +1,7 @@
+import type { SqlStatement } from "../../../../lib/storage/database";
 import { assertSafeWrite, requireApiUser, withApiErrors } from "../../../../lib/document-builder/auth/api";
 import { isoNow, parseJson } from "../../../../lib/document-builder/storage/db";
-import { requireD1, runtimeEnv } from "../../../../lib/document-builder/storage/runtime";
+import { requireDatabase, runtimeEnv } from "../../../../lib/document-builder/storage/runtime";
 import {
   summarizeLexMetadataMonitoringFreshness,
 } from "../../../../lib/legal/monitoring-freshness";
@@ -88,7 +89,7 @@ export const GET = withApiErrors(async function GET(request: Request) {
   const pageSize = Number(requestedLimit);
   const pattern = `%${search.replace(/[!_%]/gu, character => `!${character}`)}%`;
   const t = monitoringCopy[locale];
-  const db = requireD1();
+  const db = requireDatabase();
   const [preference, updates, sourceCheck, latestRun, corpusCheck] = await db.batch([
     db.prepare(
       `SELECT id,audience,topics_json AS topicsJson,channels_json AS channelsJson,
@@ -258,7 +259,7 @@ export const POST = withApiErrors(async function POST(request: Request) {
   if (selectedChannels.includes("email") && !(env.RESEND_API_KEY && env.EMAIL_FROM)) {
     return response({ error: t.emailUnavailable }, 409);
   }
-  const db = requireD1();
+  const db = requireDatabase();
   const now = isoNow();
   const [existingPreference, existingConsent] = await db.batch([
     db.prepare(
@@ -272,7 +273,7 @@ export const POST = withApiErrors(async function POST(request: Request) {
   ]);
   const id = String((existingPreference.results[0] as Record<string, unknown> | undefined)?.id || crypto.randomUUID());
   const activeConsentId = (existingConsent.results[0] as Record<string, unknown> | undefined)?.id;
-  const statements: D1PreparedStatement[] = [
+  const statements: SqlStatement[] = [
     db.prepare(
       `INSERT INTO monitoring_preferences
        (id,workspace_id,user_id,audience,topics_json,channels_json,frequency,locale,

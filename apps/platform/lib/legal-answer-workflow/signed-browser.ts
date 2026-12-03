@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import { z } from "zod";
 import { deleteAiConversation } from "../ai/branch-store";
 import { readAiRunStatus } from "../ai/run-store";
@@ -6,7 +7,7 @@ import { withinSignal } from "./lifetime";
 import { readAnswerPayload } from "./signed-http";
 import { aiAnswerCeilingQuery, effectiveAiAnswerLimit, subscriptionPeriod, type AnswerPeriod } from "../billing/entitlements";
 
-type Actor = { db: D1Database; workspaceId: string; userId: string };
+type Actor = { db: SqlDatabase; workspaceId: string; userId: string };
 type Configuration = {
   publicOrigin: string;
   authenticate(request: Request, signal: AbortSignal): Promise<Actor>;

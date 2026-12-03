@@ -45,7 +45,7 @@ function filterSql(filter: Record<string, unknown>, parameters: unknown[], depth
   return predicates.length ? `(${predicates.join(" AND ")})` : "TRUE";
 }
 
-export class PostgresVectorIndex {
+export class PostgresVectorIndex implements VectorIndex {
   private qualificationScope?:Readonly<{generation:string;sourceRevision:string}>;
   private requireAcceptedReadiness=false;
 
@@ -144,7 +144,7 @@ export class PostgresVectorIndex {
     const score = configuration.metric === "cosine" ? `1 - (${distance})`
       : configuration.metric === "dot-product" ? `-(${distance})` : `(${distance})`;
     parameters.push(topK);
-    let rows: Array<{ id: string; namespace: string; score: number; metadata?: Record<string, unknown>; values?: string }>;
+    let rows: Array<Omit<VectorMatch, "values"> & { values?: string }>;
       await client.query("SET LOCAL statement_timeout = '15s'");
       // Short retrieval queries spend more time compiling JIT expressions than
       // executing them, especially when several formulations run together.
@@ -250,13 +250,15 @@ export class PostgresVectorIndex {
       await client.query("COMMIT");
     rows.sort((left,right) => (configuration.metric === "euclidean" ? left.score-right.score : right.score-left.score) || left.id.localeCompare(right.id));
     rows=rows.slice(0,topK);
-    return { count: rows.length, matches: rows.map(row => ({ ...row, ...(row.values ? { values: JSON.parse(row.values) as number[] } : {}) })) };
+    return { count: rows.length, matches: rows.map(({ values, ...row }) => ({ ...row, ...(values ? { values: JSON.parse(values) as number[] } : {}) })) };
     } catch (error) { await client.query("ROLLBACK").catch(()=>undefined); throw error; }
     finally { lease.release(); }
   }
 
   async getByIds(ids: string[]) {
-    const { rows } = await this.pool.query("SELECT id,namespace,embedding::text AS values,metadata FROM storage.embeddings WHERE collection=$1 AND id=ANY($2::text[])", [this.name, ids]);
+    const { rows } = await this.pool.query<Omit<StoredVector, "values"> & { values: string }>(
+      "SELECT id,namespace,embedding::text AS values,metadata FROM storage.embeddings WHERE collection=$1 AND id=ANY($2::text[])",
+      [this.name, ids]);
     return rows.map(row => ({ ...row, values: JSON.parse(row.values) as number[] }));
   }
 

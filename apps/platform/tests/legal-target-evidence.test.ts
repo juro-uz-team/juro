@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../lib/storage/database";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import test from "node:test";
@@ -365,7 +366,7 @@ test("R2-native runtime identity hydrates accepted immutable legal evidence form
 });
 
 async function markCurrent(
-  db: D1Database,
+  db: SqlDatabase,
   value: {
     textRevisionId: string;
     provisionRenditionId: string;
@@ -490,7 +491,7 @@ test("complete-corpus evidence resolves an eligible historical plain-text rendit
         provisionMediaType: "text/plain;charset=utf-8", sourceNormalizedSha256: sha256("normalized"),
         validFrom: "2020-01-01T00:00:00.000Z", validTo: "2022-01-01T00:00:00.000Z",
       }] }; } }; } };
-  } } as unknown as D1Database;
+  } } as unknown as SqlDatabase;
 
   const resolved = await resolveCompleteCorpusEvidence({
     db, bucket, environment: "staging", releaseId: "release:staging:history:pinned",
@@ -583,7 +584,7 @@ test("complete-corpus evidence binds migrated identities to the sealed legacy pr
       }] }; } }; },
       };
     },
-  } as unknown as D1Database;
+  } as unknown as SqlDatabase;
 
   const resolved = await resolveCompleteCorpusCurrentEvidence(
     { db, bucket, environment: "staging", releaseId, currentAt },

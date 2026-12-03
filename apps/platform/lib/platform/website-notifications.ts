@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import { z } from "zod";
 import { parseJson } from "../document-builder/storage/db";
 
@@ -12,7 +13,7 @@ export type WebsiteNotificationPreferences = z.infer<typeof websiteNotificationP
 
 export const WEBSITE_NOTIFICATION_PREFERENCE = "website_notification_preferences";
 
-export async function readWebsiteNotificationPreferences(db: D1Database, userId: string, workspaceId: string): Promise<WebsiteNotificationPreferences> {
+export async function readWebsiteNotificationPreferences(db: SqlDatabase, userId: string, workspaceId: string): Promise<WebsiteNotificationPreferences> {
   const row = await db.prepare(
     `SELECT scope_json AS scope FROM consents
      WHERE user_id = ? AND workspace_id = ? AND type = ? AND revoked_at IS NULL
@@ -32,7 +33,7 @@ export function websiteNotificationFilter(preferences: WebsiteNotificationPrefer
   };
 }
 
-export async function countWebsiteNotifications(db: D1Database, userId: string, workspaceId: string, preferences: WebsiteNotificationPreferences) {
+export async function countWebsiteNotifications(db: SqlDatabase, userId: string, workspaceId: string, preferences: WebsiteNotificationPreferences) {
   if (!preferences.enabled) return 0;
   const filter = websiteNotificationFilter(preferences);
   const row = await db.prepare(

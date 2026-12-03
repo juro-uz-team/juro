@@ -1,6 +1,6 @@
 import { clearGoogleFlow, clearGoogleProof, exchangeGoogleCode, googleOAuthConfig, issueGoogleProof, readGoogleFlow } from "../../../../../lib/auth/google-oauth";
 import { existingGoogleEmailUserId, googleAccountUserId, storeGoogleProof } from "../../../../../lib/auth/google-accounts";
-import { requireD1 } from "../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../../lib/document-builder/storage/runtime";
 
 export const dynamic = "force-dynamic";
 
@@ -32,7 +32,7 @@ export async function GET(request: Request) {
   if (!code || code.length > 2048 || query.getAll("code").length !== 1) return back("failed");
   try {
     const identity = await exchangeGoogleCode(config, flow, code);
-    const db = requireD1();
+    const db = requireDatabase();
     const linked = await googleAccountUserId(db, identity.subjectHash);
     const existing = linked ? null : await existingGoogleEmailUserId(db, identity.email);
     if (!linked && !existing && !identity.ownsEmail) return back("email");

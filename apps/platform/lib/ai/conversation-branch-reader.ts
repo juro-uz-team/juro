@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import type { AiBranchSummary, AiMessageOperation } from "./branch-store";
 import { listAiBranches } from "./branch-store";
 
@@ -23,7 +24,7 @@ export type AiConversationTurn = {
 };
 
 export async function selectAiConversationMessage(input: {
-  db: D1Database;
+  db: SqlDatabase;
   conversationId: string;
   workspaceId: string;
   userId: string;
@@ -54,7 +55,7 @@ export async function selectAiConversationMessage(input: {
 }
 
 export async function loadAiConversationBranchMetadata(input: {
-  db: D1Database;
+  db: SqlDatabase;
   conversationId: string;
   workspaceId: string;
   userId: string;
@@ -68,7 +69,7 @@ export async function loadAiConversationBranchMetadata(input: {
  * time would mix mutually exclusive versions into the model context and UI.
  */
 export async function loadAiConversationTurns(input: {
-  db: D1Database;
+  db: SqlDatabase;
   conversationId: string;
   workspaceId: string;
   userId: string;

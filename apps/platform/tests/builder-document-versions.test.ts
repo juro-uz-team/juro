@@ -29,7 +29,7 @@ class FakeR2Bucket {
 
 test("Builder checkpoints are immutable, owner-scoped, idempotent and restorable", async () => {
   const { sqlite, d1 } = seed(); const bucket = new FakeR2Bucket();
-  const base = { db: d1, bucket: bucket as unknown as R2Bucket, documentId, workspaceId: "workspace-a", ownerUserId: "user-a" };
+  const base = { db: d1, bucket: bucket as unknown as ObjectStore, documentId, workspaceId: "workspace-a", ownerUserId: "user-a" };
   try {
     const created = await createDocumentVersion({ ...base, revision: 1, idempotencyKey: "builder-version-test-0001" });
     assert.equal(created.replayed, false); assert.equal(created.version.status, "ready"); assert.equal(bucket.putCalls, 1);
@@ -56,8 +56,8 @@ test("Builder checkpoints are immutable, owner-scoped, idempotent and restorable
 test("Builder versions fail closed across tenants and retry R2 with the same key", async () => {
   const { sqlite, d1 } = seed(); const bucket = new FakeR2Bucket(); bucket.failPut = true;
   try {
-    await assert.rejects(createDocumentVersion({ db: d1, bucket: bucket as unknown as R2Bucket, documentId, workspaceId: "workspace-b", ownerUserId: "user-b", revision: 1, idempotencyKey: "builder-version-foreign-0001" }), (error: unknown) => error instanceof DocumentVersionError && error.code === "DOCUMENT_NOT_FOUND");
-    const input = { db: d1, bucket: bucket as unknown as R2Bucket, documentId, workspaceId: "workspace-a", ownerUserId: "user-a", revision: 1, idempotencyKey: "builder-version-retry-0001" };
+    await assert.rejects(createDocumentVersion({ db: d1, bucket: bucket as unknown as ObjectStore, documentId, workspaceId: "workspace-b", ownerUserId: "user-b", revision: 1, idempotencyKey: "builder-version-foreign-0001" }), (error: unknown) => error instanceof DocumentVersionError && error.code === "DOCUMENT_NOT_FOUND");
+    const input = { db: d1, bucket: bucket as unknown as ObjectStore, documentId, workspaceId: "workspace-a", ownerUserId: "user-a", revision: 1, idempotencyKey: "builder-version-retry-0001" };
     await assert.rejects(createDocumentVersion(input), (error: unknown) => error instanceof DocumentVersionError && error.code === "VERSION_STORAGE_FAILED");
     assert.deepEqual({ ...(sqlite.prepare("SELECT status,attempt_count AS attempts,last_error_code AS code FROM builder_document_versions").get() as object) }, { status: "pending", attempts: 1, code: "R2_WRITE_FAILED" });
     bucket.failPut = false; const retry = await createDocumentVersion(input); assert.equal(retry.replayed, true); assert.equal(retry.version.status, "ready");
@@ -74,7 +74,7 @@ test("accepted Builder proposal atomically advances content and attaches its pro
     ).run(documentId, now, now);
     const input = {
       db: d1,
-      bucket: bucket as unknown as R2Bucket,
+      bucket: bucket as unknown as ObjectStore,
       documentId,
       workspaceId: "workspace-a",
       ownerUserId: "user-a",
@@ -129,7 +129,7 @@ test("projected Builder mutation remains unchanged on attach conflict and stale 
     await assert.rejects(
       applyProjectedDocumentContentVersion({
         db: d1,
-        bucket: bucket as unknown as R2Bucket,
+        bucket: bucket as unknown as ObjectStore,
         documentId,
         workspaceId: "workspace-a",
         ownerUserId: "user-a",
@@ -155,7 +155,7 @@ test("projected Builder mutation remains unchanged on attach conflict and stale 
     const cleanupAt = new Date(Date.parse(writeUpdatedAt) + 20 * 60 * 1_000).toISOString();
     const cleanup = await reconcileBuilderVersionObjectWrites({
       db: d1,
-      bucket: bucket as unknown as R2Bucket,
+      bucket: bucket as unknown as ObjectStore,
       now: cleanupAt,
       graceMs: 60_000,
     });

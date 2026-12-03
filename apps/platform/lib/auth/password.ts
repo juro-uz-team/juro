@@ -1,3 +1,4 @@
+import type { SqlDatabase, SqlStatement } from "../storage/database";
 import { randomToken, sha256 } from "./crypto";
 import type { SecurityEventGuard } from "./security-events";
 import { PASSWORD_MIN_LENGTH, PASSWORD_MAX_LENGTH } from "./password-policy";
@@ -149,11 +150,11 @@ export async function preparePasswordCredential(
 }
 
 export function passwordCredentialWriteStatement(
-  db: D1Database,
+  db: SqlDatabase,
   userId: string,
   credential: PreparedPasswordCredential,
   guard?: SecurityEventGuard,
-): D1PreparedStatement {
+): SqlStatement {
   if (
     guard
     && (!/^\s*SELECT\b/iu.test(guard.selectSql) || guard.selectSql.includes(";"))
@@ -243,7 +244,7 @@ export async function verifyPassword(
 }
 
 export async function passwordCredentialForUser(
-  db: D1Database,
+  db: SqlDatabase,
   userId: string,
 ): Promise<PasswordCredential | null> {
   return db.prepare(
@@ -257,7 +258,7 @@ export async function passwordCredentialForUser(
 /** Call only after password verification. Compare-and-swap prevents a concurrent
  * reset from being overwritten or used to continue a legacy password login. */
 export async function upgradeVerifiedLegacyPassword(
-  db: D1Database, password: string, credential: PasswordCredential, now = new Date(),
+  db: SqlDatabase, password: string, credential: PasswordCredential, now = new Date(),
 ): Promise<boolean> {
   if (credential.iterations !== LEGACY_PASSWORD_PBKDF2_ITERATIONS) return true;
   const replacement = await hashPassword(password);
@@ -271,7 +272,7 @@ export async function upgradeVerifiedLegacyPassword(
 }
 
 export async function savePasswordCredential(
-  db: D1Database,
+  db: SqlDatabase,
   input: { userId: string; password: string; now?: Date },
 ): Promise<void> {
   const credential = await preparePasswordCredential(
@@ -299,7 +300,7 @@ async function mfaRateLimitKey(
 }
 
 async function activeRateLimit(
-  db: D1Database,
+  db: SqlDatabase,
   scopeKey: string,
   now: Date,
 ): Promise<number> {
@@ -322,7 +323,7 @@ async function activeRateLimit(
 }
 
 export async function passwordLoginRateLimit(
-  db: D1Database,
+  db: SqlDatabase,
   input: { email: string; requestIp: string | null; now?: Date },
 ): Promise<{ allowed: true } | { allowed: false; retryAfterSeconds: number }> {
   const now = input.now ?? new Date();
@@ -349,12 +350,12 @@ export type PasswordLoginAttemptReservation = {
 };
 
 function passwordLoginReservationStatement(
-  db: D1Database,
+  db: SqlDatabase,
   input: PasswordLoginScopeReservation & {
     limit: number;
     now: Date;
   },
-): D1PreparedStatement {
+): SqlStatement {
   const timestamp = input.now.toISOString();
   const cutoff = new Date(
     input.now.getTime() - RATE_LIMIT_WINDOW_MS,
@@ -397,9 +398,9 @@ function passwordLoginReservationStatement(
 }
 
 function releasePasswordLoginScopeStatement(
-  db: D1Database,
+  db: SqlDatabase,
   reservation: PasswordLoginScopeReservation,
-): D1PreparedStatement {
+): SqlStatement {
   return db.prepare(
     `DELETE FROM auth_password_attempt_reservations
      WHERE id=? AND scope_key=? AND scope_kind=?`,
@@ -412,7 +413,7 @@ function releasePasswordLoginScopeStatement(
  * successes and partial denials can be finalized without aggregate races.
  */
 export async function reservePasswordLoginAttempt(
-  db: D1Database,
+  db: SqlDatabase,
   input: { email: string; requestIp: string | null; now?: Date },
 ): Promise<
   | { allowed: true; reservation: PasswordLoginAttemptReservation }
@@ -472,7 +473,7 @@ export async function reservePasswordLoginAttempt(
 }
 
 export async function completePasswordLoginAttempt(
-  db: D1Database,
+  db: SqlDatabase,
   reservation: PasswordLoginAttemptReservation,
 ): Promise<void> {
   const statements = [
@@ -487,11 +488,11 @@ export async function completePasswordLoginAttempt(
 }
 
 export async function failPasswordLoginAttempt(
-  db: D1Database,
+  db: SqlDatabase,
   reservation: PasswordLoginAttemptReservation,
   now = new Date(),
 ): Promise<void> {
-  const statements: D1PreparedStatement[] = [
+  const statements: SqlStatement[] = [
     failureStatement(db, {
       scopeKey: reservation.email.scopeKey,
       limit: EMAIL_FAILURE_LIMIT,
@@ -515,7 +516,7 @@ export async function failPasswordLoginAttempt(
 }
 
 function failureStatement(
-  db: D1Database,
+  db: SqlDatabase,
   input: {
     scopeKey: string;
     limit: number;
@@ -523,7 +524,7 @@ function failureStatement(
     now: Date;
     guard?: SecurityEventGuard;
   },
-): D1PreparedStatement {
+): SqlStatement {
   if (
     input.guard
     && (!/^\s*SELECT\b/iu.test(input.guard.selectSql)
@@ -574,7 +575,7 @@ function failureStatement(
 }
 
 export async function recordPasswordLoginFailure(
-  db: D1Database,
+  db: SqlDatabase,
   input: { email: string; requestIp: string | null; now?: Date },
 ): Promise<void> {
   const now = input.now ?? new Date();
@@ -597,12 +598,12 @@ export async function recordPasswordLoginFailure(
 }
 
 export async function passwordLoginFailureClearStatement(
-  db: D1Database,
+  db: SqlDatabase,
   input: {
     email: string;
     guard?: SecurityEventGuard;
   },
-): Promise<D1PreparedStatement> {
+): Promise<SqlStatement> {
   if (
     input.guard
     && (!/^\s*SELECT\b/iu.test(input.guard.selectSql)
@@ -619,14 +620,14 @@ export async function passwordLoginFailureClearStatement(
 }
 
 export async function clearPasswordLoginFailures(
-  db: D1Database,
+  db: SqlDatabase,
   input: { email: string },
 ): Promise<void> {
   await (await passwordLoginFailureClearStatement(db, input)).run();
 }
 
 export async function mfaVerificationRateLimit(
-  db: D1Database,
+  db: SqlDatabase,
   input: { userId: string; requestIp: string | null; now?: Date },
 ): Promise<{ allowed: true } | { allowed: false; retryAfterSeconds: number }> {
   const now = input.now ?? new Date();
@@ -646,7 +647,7 @@ export async function mfaVerificationRateLimit(
 }
 
 export async function recordMfaVerificationFailure(
-  db: D1Database,
+  db: SqlDatabase,
   input: { userId: string; requestIp: string | null; now?: Date },
 ): Promise<void> {
   await db.batch(await mfaVerificationFailureStatements(db, input));
@@ -663,14 +664,14 @@ export async function mfaVerificationScopeKeys(input: {
 }
 
 export async function mfaVerificationFailureStatements(
-  db: D1Database,
+  db: SqlDatabase,
   input: {
     userId: string;
     requestIp: string | null;
     now?: Date;
     guard?: SecurityEventGuard;
   },
-): Promise<D1PreparedStatement[]> {
+): Promise<SqlStatement[]> {
   const now = input.now ?? new Date();
   const statements = [failureStatement(db, {
     scopeKey: await mfaRateLimitKey("user", input.userId),
@@ -694,16 +695,16 @@ export async function mfaVerificationFailureStatements(
 }
 
 export async function clearMfaVerificationFailures(
-  db: D1Database,
+  db: SqlDatabase,
   input: { userId: string },
 ): Promise<void> {
   await (await mfaVerificationFailureClearStatement(db, input)).run();
 }
 
 export async function mfaVerificationFailureClearStatement(
-  db: D1Database,
+  db: SqlDatabase,
   input: { userId: string; guard?: SecurityEventGuard },
-): Promise<D1PreparedStatement> {
+): Promise<SqlStatement> {
   if (
     input.guard
     && (!/^\s*SELECT\b/iu.test(input.guard.selectSql)
@@ -729,7 +730,7 @@ export async function mfaVerificationFailureClearStatement(
  * migrated without invalidating live five-minute challenges.
  */
 export async function createPasswordMfaProof(
-  db: D1Database,
+  db: SqlDatabase,
   input: {
     email: string;
     locale: "ru" | "uz" | "en";

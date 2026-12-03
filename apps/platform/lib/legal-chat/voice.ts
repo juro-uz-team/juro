@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import { protectIdentityValue, type IdentityKeyring } from "../auth/keyring";
 import {speechTextChunks} from "../ai/answer-speech-text";
 import { aiText } from "../ai/localization";
@@ -20,7 +21,7 @@ async function boundedBody(response:Response,maximum:number):Promise<Uint8Array>
 }
 
 export async function transcribeRecording(input:{
-  db:D1Database;bucket:R2Bucket;keyring:IdentityKeyring;recording:VoiceRecordingRow;
+  db:SqlDatabase;bucket:ObjectStore;keyring:IdentityKeyring;recording:VoiceRecordingRow;
   apiKey:string;model:string;now?:string;signal?:AbortSignal;fetcher?:typeof fetch;
 }):Promise<{recording:VoiceRecordingRow;transcript:string}> {
   const now=input.now??new Date().toISOString();

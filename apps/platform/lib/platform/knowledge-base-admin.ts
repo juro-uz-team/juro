@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import { z } from "zod";
 
 import {
@@ -158,7 +159,7 @@ type VersionRow = {
 };
 
 export async function listKnowledgeBaseAdminArticles(input: {
-  db: D1Database;
+  db: SqlDatabase;
   status?: "draft" | "published" | "archived";
 }): Promise<KnowledgeBaseAdminArticleSummary[]> {
   const parsed = knowledgeBaseAdminQuerySchema.parse({ status: input.status });
@@ -182,7 +183,7 @@ export async function listKnowledgeBaseAdminArticles(input: {
 }
 
 export async function getKnowledgeBaseAdminArticle(input: {
-  db: D1Database;
+  db: SqlDatabase;
   articleId: string;
 }): Promise<KnowledgeBaseAdminArticle | null> {
   assertId(input.articleId);
@@ -204,7 +205,7 @@ export async function getKnowledgeBaseAdminArticle(input: {
 }
 
 export async function saveKnowledgeBaseDraft(input: {
-  db: D1Database;
+  db: SqlDatabase;
   actorUserId: string | null;
   articleId?: string;
   versionId?: string;
@@ -295,7 +296,7 @@ export async function saveKnowledgeBaseDraft(input: {
 }
 
 export async function publishKnowledgeBaseDraft(input: {
-  db: D1Database;
+  db: SqlDatabase;
   actorUserId: string | null;
   articleId: string;
   versionId: string;
@@ -351,7 +352,7 @@ export async function publishKnowledgeBaseDraft(input: {
 }
 
 export async function setKnowledgeBaseArticleStatus(input: {
-  db: D1Database;
+  db: SqlDatabase;
   actorUserId: string | null;
   articleId: string;
   status: "archived" | "restored";

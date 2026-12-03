@@ -4,7 +4,7 @@ import { localizedRequestFormatError } from "../../../../lib/auth/request-locale
 import { assertSafeWrite, requireApiUser } from "../../../../lib/document-builder/auth/api";
 import { apiError, badRequest, jsonResponse } from "../../../../lib/document-builder/auth/responses";
 import { isoNow } from "../../../../lib/document-builder/storage/db";
-import { requireD1 } from "../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../lib/document-builder/storage/runtime";
 import { countWebsiteNotifications, readWebsiteNotificationPreferences, WEBSITE_NOTIFICATION_PREFERENCE, websiteNotificationFilter, websiteNotificationPreferencesSchema } from "../../../../lib/platform/website-notifications";
 import { requireSelectedWorkspace } from "../../../../lib/platform/workspace";
 
@@ -21,7 +21,7 @@ export async function GET(request: Request): Promise<Response> {
   try {
     const user = await requireApiUser(request);
     const workspace = await requireSelectedWorkspace(user, request.headers.get("x-juro-workspace-id"));
-    const db = requireD1();
+    const db = requireDatabase();
     const view = new URL(request.url).searchParams.get("view");
     const preferences = await readWebsiteNotificationPreferences(db, user.id, workspace.id);
     const count = countWebsiteNotifications(db, user.id, workspace.id, preferences);
@@ -50,7 +50,7 @@ export async function PUT(request: Request): Promise<Response> {
     const parsed = await parseJsonRequest(request, websiteNotificationPreferencesSchema, 1_024);
     if (!parsed.ok) return badRequest(localizedRequestFormatError(request), "INVALID_INPUT");
     const now = isoNow();
-    const db = requireD1();
+    const db = requireDatabase();
     await db.batch([
       db.prepare("UPDATE consents SET revoked_at = ? WHERE user_id = ? AND workspace_id = ? AND type = ? AND revoked_at IS NULL")
         .bind(now, user.id, workspace.id, WEBSITE_NOTIFICATION_PREFERENCE),
@@ -71,7 +71,7 @@ export async function PATCH(request: Request): Promise<Response> {
     const parsed = await parseJsonRequest(request, notificationReadSchema, 1_024);
     if (!parsed.ok) return badRequest("Некорректное уведомление.", "INVALID_INPUT");
     const body = parsed.data;
-    const db = requireD1();
+    const db = requireDatabase();
     if (body.all) {
       await db.prepare("UPDATE notifications SET read_at = ? WHERE user_id = ? AND workspace_id = ? AND read_at IS NULL").bind(isoNow(), user.id, workspace.id).run();
       return jsonResponse({ updated: true });

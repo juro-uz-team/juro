@@ -1,4 +1,4 @@
-import { requireD1 } from "../document-builder/storage/runtime";
+import { requireDatabase } from "../document-builder/storage/runtime";
 import { userIdByEmail } from "../auth/identity-protection";
 import { runtimeIdentityProtection } from "../auth/identity-runtime";
 import {
@@ -18,7 +18,7 @@ export type WorkspaceProfile = {
 
 export async function workspaceProfile(email: string): Promise<WorkspaceProfile | null> {
   try {
-    const db = requireD1();
+    const db = requireDatabase();
     const userId = await userIdByEmail(
       db,
       runtimeIdentityProtection(),

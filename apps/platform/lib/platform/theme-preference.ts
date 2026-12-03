@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import { sharedAuthCookieDomain } from "../auth/session-persistence";
 
 export type ThemePreference = "light" | "dark";
@@ -7,7 +8,7 @@ export function resolveThemePreference(value: unknown): ThemePreference {
 }
 
 export async function themePreferenceForUser(
-  db: D1Database,
+  db: SqlDatabase,
   userId: string,
 ): Promise<ThemePreference> {
   const row = await db.prepare(

@@ -1,3 +1,4 @@
+import type { SqlDatabase, SqlStatement } from "../lib/storage/database";
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
@@ -420,12 +421,12 @@ test("a committed password reset keeps an encrypted durable email job when the f
       if (passwordBatchCommitted) throw new Error("FOLLOWUP_D1_FAILPOINT");
       return d1.prepare(sql);
     },
-    async batch(statements: D1PreparedStatement[]) {
+    async batch(statements: SqlStatement[]) {
       const results = await d1.batch(statements);
       passwordBatchCommitted = true;
       return results;
     },
-  } as unknown as D1Database;
+  } as unknown as SqlDatabase;
   Object.assign(workerEnv, {
     DB: failAfterPasswordCommit,
     IDENTITY_PROTECTION_MODE: "dual_write",

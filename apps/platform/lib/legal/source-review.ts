@@ -1,3 +1,4 @@
+import type { SqlDatabase, SqlResult, SqlStatement } from "../storage/database";
 import { z } from "zod";
 import {
   requirePlatformStaffAccess,
@@ -236,7 +237,7 @@ function parseEvidenceJson(value: string): unknown {
 }
 
 async function reviewerAccess(
-  db: D1Database,
+  db: SqlDatabase,
   session: ReviewSession,
   now: Date,
 ): Promise<PlatformStaffAccess> {
@@ -398,7 +399,7 @@ export async function listLegalSourceReviews(
 }
 
 async function loadReview(
-  db: D1Database,
+  db: SqlDatabase,
   reviewId: string,
 ): Promise<ReviewRow | null> {
   return db.prepare(`
@@ -534,7 +535,7 @@ export type LegalSourceReviewDecisionResult = {
 };
 
 async function terminalReplay(
-  db: D1Database,
+  db: SqlDatabase,
   row: ReviewRow,
   input: z.infer<typeof legalSourceReviewDecisionInputSchema>,
   reviewerUserId: string,
@@ -750,7 +751,7 @@ export async function decideLegalSourceReview(
       versionId,
       access.userId,
     );
-  const statements: D1PreparedStatement[] = [];
+  const statements: SqlStatement[] = [];
   if (input.decision === "approve") {
     statements.push(env.DB.prepare(`
       INSERT INTO legal_source_applicability_records (
@@ -806,7 +807,7 @@ export async function decideLegalSourceReview(
     );
   }
 
-  let results: D1Result<unknown>[];
+  let results: SqlResult<unknown>[];
   try {
     results = await env.DB.batch(statements);
   } catch {

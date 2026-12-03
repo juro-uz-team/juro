@@ -1,7 +1,7 @@
 import { z } from "zod";
 import { parseJsonRequest } from "../../../../lib/auth/input";
 import { assertSafeWrite, requireApiUser, withApiErrors } from "../../../../lib/document-builder/auth/api";
-import { requireD1 } from "../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../lib/document-builder/storage/runtime";
 
 const time = /^([01]\d|2[0-3]):[0-5]\d$/;
 const input = z.object({
@@ -27,7 +27,7 @@ function response(body: unknown, status = 200) {
 }
 
 async function ownProfile(userId: string) {
-  return requireD1().prepare(
+  return requireDatabase().prepare(
     `SELECT p.id FROM lawyer_profiles p JOIN user_profiles u ON u.id=p.user_id
      WHERE p.user_id=? AND u.account_type='lawyer' LIMIT 1`,
   ).bind(userId).first<{ id: string }>();
@@ -37,7 +37,7 @@ export const GET = withApiErrors(async function GET() {
   const user = await requireApiUser();
   const profile = await ownProfile(user.id);
   if (!profile) return response({ code: "LAWYER_PROFILE_REQUIRED" }, 403);
-  const db = requireD1();
+  const db = requireDatabase();
   const [rules, periods] = await Promise.all([
     db.prepare("SELECT id,weekday,starts_at AS startsAt,ends_at AS endsAt,timezone,status FROM lawyer_availability_rules WHERE lawyer_profile_id=? ORDER BY weekday,starts_at").bind(profile.id).all(),
     db.prepare("SELECT id,starts_at AS startsAt,ends_at AS endsAt,reason FROM lawyer_unavailability_periods WHERE lawyer_profile_id=? ORDER BY starts_at").bind(profile.id).all(),
@@ -52,7 +52,7 @@ export const PUT = withApiErrors(async function PUT(request: Request) {
   if (!profile) return response({ code: "LAWYER_PROFILE_REQUIRED" }, 403);
   const parsed = await parseJsonRequest(request, input, 8_192);
   if (!parsed.ok) return response({ code: "INVALID_SCHEDULE" }, 400);
-  const db = requireD1();
+  const db = requireDatabase();
   const now = new Date().toISOString();
   await db.batch([
     db.prepare("DELETE FROM lawyer_availability_rules WHERE lawyer_profile_id=?").bind(profile.id),

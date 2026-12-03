@@ -1,6 +1,6 @@
 import { parseJsonRequest } from "../../../../lib/auth/input";
 import { assertSafeWrite, requireApiUser, withApiErrors } from "../../../../lib/document-builder/auth/api";
-import { requireD1 } from "../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../lib/document-builder/storage/runtime";
 import {
   LegalBookmarkError,
   createLegalBookmark,
@@ -20,7 +20,7 @@ export const GET = withApiErrors(async function GET(request: Request) {
   if (caseId && !/^[0-9a-f]{8}-[0-9a-f]{4}-[1-5][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i.test(caseId)) {
     return response({ code: "CASE_UNAVAILABLE", error: "Дело недоступно." }, 404);
   }
-  return response({ bookmarks: await listLegalBookmarks({ db: requireD1(), workspaceId: workspace.id, userId: user.id, caseId }) });
+  return response({ bookmarks: await listLegalBookmarks({ db: requireDatabase(), workspaceId: workspace.id, userId: user.id, caseId }) });
 });
 
 export const POST = withApiErrors(async function POST(request: Request) {
@@ -31,7 +31,7 @@ export const POST = withApiErrors(async function POST(request: Request) {
   if (!parsed.ok) return response({ code: "INVALID_INPUT", error: "Проверьте источник, дело и комментарий." }, parsed.error === "payload_too_large" ? 413 : 400);
   try {
     const result = await createLegalBookmark({
-      db: requireD1(), workspaceId: workspace.id, userId: user.id,
+      db: requireDatabase(), workspaceId: workspace.id, userId: user.id,
       ...parsed.data, idempotencyKey: request.headers.get("idempotency-key") ?? "",
     });
     return response(result, result.changed ? 201 : 200);

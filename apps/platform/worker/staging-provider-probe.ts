@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../lib/storage/database";
 import { z } from "zod";
 import {callProviderContractProbe} from "./provider-contract-probe";
 import {runLegalChatStorageProbe} from "./legal-chat-storage-probe";
@@ -16,7 +17,7 @@ import {
   recordDependencyHealthEvidence,
 } from "./dependency-health-evidence";
 
-type StagingProviderProbeEnv = {DB:D1Database;APP_ENV:string;STAGING_SYNTHETIC_PROBES_ENABLED:string};
+type StagingProviderProbeEnv = {DB:SqlDatabase;APP_ENV:string;STAGING_SYNTHETIC_PROBES_ENABLED:string};
 
 // Contract and storage observations are distinct from semantic answer acceptance.
 const ROLLING_PROBE_VERSION = "v28";
@@ -141,7 +142,7 @@ function providerErrorCode(error: unknown): string {
     : null;
   if (typeof code === "string" && /^[A-Z0-9_]{3,64}$/.test(code)) return code;
   if (error instanceof ProviderProbeStageError) return error.safeCode;
-  // D1 stores no exception message, provider response, prompt, or output.
+  // PostgreSQL stores no exception message, provider response, prompt, or output.
   // The narrow class is sufficient to distinguish transport/schema/runtime
   // failures while preserving the closed probe's no-content guarantee.
   const name = error instanceof Error ? error.name : "";

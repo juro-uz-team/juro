@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import { z } from "zod";
 import type { PlatformStaffAccess } from "../auth/staff-access";
 
@@ -88,7 +89,7 @@ function canonicalAccessEvent(event: Omit<PlatformAuditAccessEvent, "eventHash">
 }
 
 async function storedAccessEvents(
-  db: D1Database,
+  db: SqlDatabase,
   actorUserId?: string,
 ): Promise<PlatformAuditAccessEvent[]> {
   const where = actorUserId ? "WHERE actor_user_id=?" : "";
@@ -106,7 +107,7 @@ async function storedAccessEvents(
 }
 
 export async function verifyPlatformAuditAccessHistory(
-  db: D1Database,
+  db: SqlDatabase,
   actorUserId?: string,
 ): Promise<{ valid: boolean; checked: number }> {
   const events = await storedAccessEvents(db, actorUserId);
@@ -208,14 +209,14 @@ function auditUnionSql(filters: PlatformAuditFilters): { sql: string; bindings: 
   };
 }
 
-async function safeAuditRows(db: D1Database, filters: PlatformAuditFilters): Promise<PlatformAuditRow[]> {
+async function safeAuditRows(db: SqlDatabase, filters: PlatformAuditFilters): Promise<PlatformAuditRow[]> {
   const query = auditUnionSql(filters);
   const result = await db.prepare(query.sql).bind(...query.bindings).all<PlatformAuditRow>();
   return result.results;
 }
 
 async function appendAccessEvent(input: {
-  db: D1Database;
+  db: SqlDatabase;
   staff: PlatformStaffAccess;
   requestAction: "query" | "export";
   filters: PlatformAuditFilters;
@@ -282,7 +283,7 @@ async function appendAccessEvent(input: {
 }
 
 export async function queryPlatformAuditLog(input: {
-  db: D1Database;
+  db: SqlDatabase;
   staff: PlatformStaffAccess;
   value: z.input<typeof platformAuditRequestSchema>;
   now?: Date;

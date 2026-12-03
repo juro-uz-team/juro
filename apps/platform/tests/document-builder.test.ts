@@ -187,7 +187,7 @@ test("builder uploads pass byte validation and checksum-bound malware quarantine
     assert.match(route, /quarantineScanAndStorePrivateObject/);
     assert.ok(route.indexOf("quarantineScanAndStorePrivateObject") < route.indexOf("INSERT INTO document_files"));
   }
-  assert.match(pipeline, /requireQuarantineR2\(\)/);
+  assert.match(pipeline, /requireQuarantineStore\(\)/);
   assert.match(pipeline, /malwareScannerResponseSchema\.safeParse/);
   assert.match(pipeline, /parsed\.data\.sourceSha256 !== checksum/);
   assert.match(pipeline, /parsed\.data\.verdict !== "clean"/);

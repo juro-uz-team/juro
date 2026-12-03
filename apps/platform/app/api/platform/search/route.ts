@@ -1,6 +1,7 @@
+import type { SqlDatabase } from "../../../../lib/storage/database";
 import { requireApiUser, withApiErrors } from "../../../../lib/document-builder/auth/api";
 import { documentVisibilityScope } from "../../../../lib/document-builder/permissions/document-visibility";
-import { requireD1, runtimeEnv } from "../../../../lib/document-builder/storage/runtime";
+import { requireDatabase, runtimeEnv } from "../../../../lib/document-builder/storage/runtime";
 import { filterVerifiedLexSources } from "../../../../lib/legal/source-trust";
 import { isLocale } from "../../../../lib/platform/routing";
 import { workspaceForUser } from "../../../../lib/platform/workspace";
@@ -23,13 +24,13 @@ function likeValue(value: string) {
   return `%${value.replaceAll("\\", "\\\\").replaceAll("%", "\\%").replaceAll("_", "\\_")}%`;
 }
 
-async function hasTable(db: D1Database, table: string) {
+async function hasTable(db: SqlDatabase, table: string) {
   return Boolean(await db.prepare(
     "SELECT 1 FROM sqlite_master WHERE type='table' AND name=? LIMIT 1",
   ).bind(table).first());
 }
 
-function emptySearchRows(db: D1Database, columns: string) {
+function emptySearchRows(db: SqlDatabase, columns: string) {
   return db.prepare(`SELECT ${columns} WHERE 0`);
 }
 
@@ -48,7 +49,7 @@ export const GET = withApiErrors(async function GET(request: Request) {
   const like = likeValue(query);
   const fuzzyLike = likeValue(globalSearchFuzzyNeedle(query));
   const searchFlag = searching ? 1 : 0;
-  const db = requireD1();
+  const db = requireDatabase();
   const documentVisibility = documentVisibilityScope(user.id, workspace.id);
   const [tasksAvailable, lawyersAvailable] = await Promise.all([
     hasTable(db, "tasks"),

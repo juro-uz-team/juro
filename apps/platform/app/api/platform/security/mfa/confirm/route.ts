@@ -20,7 +20,7 @@ import {
   assertSafeWrite,
   withApiErrors,
 } from "../../../../../../lib/document-builder/auth/api";
-import { requireD1 } from "../../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../../../lib/document-builder/storage/runtime";
 import { localizedRequestFormatError } from "../../../../../../lib/auth/request-locale";
 
 export const POST = withApiErrors(async function POST(request: Request) {
@@ -46,7 +46,7 @@ export const POST = withApiErrors(async function POST(request: Request) {
     const currentToken = sessionTokenFromCookie(request.headers.get("cookie"));
     if (!currentToken) throw new MfaError("LOCAL_SESSION_REQUIRED");
     const result = await confirmTotpEnrollment(
-      requireD1(),
+      requireDatabase(),
       identityKeyring(),
       {
         userId: session.userId,

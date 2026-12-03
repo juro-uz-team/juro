@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import { z } from "zod";
 import type { ProviderName } from "./provider-usage";
 
@@ -109,7 +110,7 @@ function environmentValue(value: string): ProviderEnvironment {
 }
 
 async function activePolicy(
-  db: D1Database,
+  db: SqlDatabase,
   environment: ProviderEnvironment,
   provider: ProviderName,
   now: string,
@@ -125,7 +126,7 @@ async function activePolicy(
 }
 
 export async function assertProviderCallAllowed(input: {
-  db: D1Database;
+  db: SqlDatabase;
   environment: ProviderEnvironment;
   provider: ProviderName;
 }): Promise<void> {
@@ -146,7 +147,7 @@ export async function assertProviderCallAllowed(input: {
 }
 
 async function transitionOpen(input: {
-  db: D1Database;
+  db: SqlDatabase;
   environment: ProviderEnvironment;
   provider: ProviderName;
   reason: ProviderCircuitReason;
@@ -251,7 +252,7 @@ async function transitionOpen(input: {
 }
 
 export async function evaluateProviderCostControl(input: {
-  db: D1Database;
+  db: SqlDatabase;
   environment: ProviderEnvironment;
   provider: ProviderName;
   now: string;
@@ -303,7 +304,7 @@ export async function evaluateProviderCostControl(input: {
 }
 
 export async function createCostGuardPolicyVersion(input: {
-  db: D1Database;
+  db: SqlDatabase;
   environment: ProviderEnvironment;
   actorUserId: string | null;
   value: z.input<typeof costGuardPolicyMutationSchema>;
@@ -341,7 +342,7 @@ export async function createCostGuardPolicyVersion(input: {
 }
 
 export async function setProviderCircuitState(input: {
-  db: D1Database;
+  db: SqlDatabase;
   environment: ProviderEnvironment;
   provider: ProviderName;
   state: "open" | "closed";
@@ -410,7 +411,7 @@ export async function setProviderCircuitState(input: {
 }
 
 export async function readProviderCostControlDashboard(input: {
-  db: D1Database;
+  db: SqlDatabase;
   environment: ProviderEnvironment;
 }): Promise<ProviderCostControlDashboard> {
   const [policies, circuits, events, alerts] = await Promise.all([

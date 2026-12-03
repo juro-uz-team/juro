@@ -1,8 +1,9 @@
+import type { SqlStatement } from "../../../../lib/storage/database";
 import { parseJsonRequest } from "../../../../lib/auth/input";
 import { localizedRequestFormatError } from "../../../../lib/auth/request-locale";
 import { assertSafeWrite, requireApiUser, withApiErrors } from "../../../../lib/document-builder/auth/api";
 import { isoNow } from "../../../../lib/document-builder/storage/db";
-import { requireD1 } from "../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../lib/document-builder/storage/runtime";
 import { notificationPreferencesSchema, optionalEmailPreferenceKeys } from "../../../../lib/platform/notification-preferences";
 import { workspaceForUser } from "../../../../lib/platform/workspace";
 
@@ -12,7 +13,7 @@ function response(body: unknown, status = 200) { return Response.json(body, { st
 
 export const GET = withApiErrors(async function GET() {
   const user = await requireApiUser();
-  const rows = await requireD1().prepare(
+  const rows = await requireDatabase().prepare(
     `SELECT type,revoked_at AS revokedAt FROM consents
      WHERE user_id=? AND workspace_id IS NULL
        AND type IN ('marketing_email','weekly_case_summary','unfinished_document','comments','lawyer_request_updates')
@@ -39,8 +40,8 @@ export const PUT = withApiErrors(async function PUT(request: Request) {
       error: localizedRequestFormatError(request),
     }, 400);
   }
-  const now = isoNow(); const db = requireD1();
-  const statements: D1PreparedStatement[] = [];
+  const now = isoNow(); const db = requireDatabase();
+  const statements: SqlStatement[] = [];
   for (const type of optionalEmailPreferenceKeys) {
     statements.push(db.prepare("UPDATE consents SET revoked_at=? WHERE user_id=? AND workspace_id IS NULL AND type=? AND revoked_at IS NULL").bind(now, user.id, type));
     if (parsed.data.preferences[type]) statements.push(db.prepare("INSERT INTO consents (id,user_id,workspace_id,type,version,scope_json,granted_at,revoked_at) VALUES (?,?,NULL,?,?,?, ?,NULL)").bind(crypto.randomUUID(), user.id, type, VERSION, JSON.stringify({ channel: "email", source: "settings" }), now));

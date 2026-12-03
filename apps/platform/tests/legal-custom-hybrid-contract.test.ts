@@ -229,13 +229,13 @@ test("immutable BM25 segments share global scores, filter before top-K, and use 
   const bucket = new MemoryR2();
   for (const artifact of first.artifacts) {
     await putImmutableCustomArtifact(
-      bucket as unknown as R2Bucket,
+      bucket as unknown as ObjectStore,
       artifact.key,
       artifact.bytes,
       { contentType: "application/octet-stream" },
     );
   }
-  const hits = await queryCustomBm25(bucket as unknown as R2Bucket, first.manifest, {
+  const hits = await queryCustomBm25(bucket as unknown as ObjectStore, first.manifest, {
     text: "меҳнат шартномаси",
     language: "uz-Cyrl",
     documentTypes: ["Кодекс"],
@@ -249,14 +249,14 @@ test("immutable BM25 segments share global scores, filter before top-K, and use 
   const compactedBucket = new MemoryR2();
   for (const artifact of compacted.artifacts) {
     await putImmutableCustomArtifact(
-      compactedBucket as unknown as R2Bucket,
+      compactedBucket as unknown as ObjectStore,
       artifact.key,
       artifact.bytes,
       { contentType: "application/octet-stream" },
     );
   }
   const compactedHits = await queryCustomBm25(
-    compactedBucket as unknown as R2Bucket,
+    compactedBucket as unknown as ObjectStore,
     compacted.manifest,
     { text: "меҳнат шартномаси", language: "uz-Cyrl", documentTypes: ["Кодекс"], atEpoch: 150, topK: 1 },
   );
@@ -296,15 +296,15 @@ test("BM25 resolves durable source ordinals independently of manifest array posi
       documentType: "law", validFromEpoch: 1, validToEpoch: null, fieldLengths }],
     segments: [{ id: "base", postings: { [termHash[0]!]: posting }, lexicons: { [termHash[0]!]: lexicon } }],
   };
-  const hits = await queryCustomBm25(bucket as unknown as R2Bucket, manifest,
+  const hits = await queryCustomBm25(bucket as unknown as ObjectStore, manifest,
     { text: "work", atEpoch: 2, topK: 1 });
   assert.deepEqual(hits.map(hit => hit.itemKey), ["durable-chunk"]);
 });
 
 test("dense filtering precedes top-K and D1 catalog revalidation fails closed", async () => {
-  let observedOptions: VectorizeQueryOptions | undefined;
+  let observedOptions: VectorQueryOptions | undefined;
   const vectorize = {
-    async query(_vector: number[], options: VectorizeQueryOptions) {
+    async query(_vector: number[], options: VectorQueryOptions) {
       observedOptions = options;
       return {
         count: 1,
@@ -322,7 +322,7 @@ test("dense filtering precedes top-K and D1 catalog revalidation fails closed", 
         }],
       };
     },
-  } as unknown as VectorizeIndex;
+  } as unknown as VectorIndex;
   const filter = buildCustomVectorizeFilter({
     releaseId: "release-a",
     language: "uz-Cyrl",
@@ -446,13 +446,13 @@ test("custom artifacts are create-only, replay-safe, and range-verified", async 
   const key = `bm25/release-a/${sha256}.bin`;
 
   const created = await putImmutableCustomArtifact(
-    bucket as unknown as R2Bucket,
+    bucket as unknown as ObjectStore,
     key,
     bytes,
     { contentType: "application/octet-stream", customMetadata: { release: "release-a" } },
   );
   const replay = await putImmutableCustomArtifact(
-    bucket as unknown as R2Bucket,
+    bucket as unknown as ObjectStore,
     key,
     bytes,
     { contentType: "application/octet-stream" },
@@ -465,7 +465,7 @@ test("custom artifacts are create-only, replay-safe, and range-verified", async 
   const offset = "header\n".length;
   const expected = new TextEncoder().encode("posting-one\n");
   const ranged = await readVerifiedCustomArtifactRange(
-    bucket as unknown as R2Bucket,
+    bucket as unknown as ObjectStore,
     {
       key,
       offset,
@@ -477,7 +477,7 @@ test("custom artifacts are create-only, replay-safe, and range-verified", async 
 
   await assert.rejects(
     putImmutableCustomArtifact(
-      bucket as unknown as R2Bucket,
+      bucket as unknown as ObjectStore,
       key,
       new TextEncoder().encode("different"),
       { contentType: "application/octet-stream" },
@@ -485,7 +485,7 @@ test("custom artifacts are create-only, replay-safe, and range-verified", async 
     /CUSTOM_ARTIFACT_IMMUTABILITY_VIOLATION/u,
   );
   await assert.rejects(
-    readVerifiedCustomArtifactRange(bucket as unknown as R2Bucket, {
+    readVerifiedCustomArtifactRange(bucket as unknown as ObjectStore, {
       key,
       offset,
       length: expected.byteLength,

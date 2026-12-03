@@ -3,7 +3,7 @@ import { z } from "zod";
 import { parseJsonRequest } from "../../../../../lib/auth/input";
 import { assertSafeWrite } from "../../../../../lib/auth/safe-write";
 import { requirePlatformStaffRequest, withPlatformStaffErrors } from "../../../../../lib/auth/staff-http";
-import { requireD1, runtimeEnv } from "../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase, runtimeEnv } from "../../../../../lib/document-builder/storage/runtime";
 import {
   AiRuntimeSettingsError,
   aiRuntimeConfigInputSchema,
@@ -28,7 +28,7 @@ async function postAiSettings(request: Request): Promise<Response> {
   });
   const parsed = await parseJsonRequest(request, requestSchema, 16 * 1024);
   if (!parsed.ok) return json({ code: parsed.error === "payload_too_large" ? "PAYLOAD_TOO_LARGE" : "INVALID_INPUT" }, parsed.error === "payload_too_large" ? 413 : 400);
-  const db = requireD1();
+  const db = requireDatabase();
   try {
     if (parsed.data.action === "query") {
       return json(await listAiRuntimeSettingsHistory({ db, env: runtimeEnv() }));

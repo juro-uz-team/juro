@@ -1,3 +1,4 @@
+import type { SqlDatabase, SqlStatement } from "../storage/database";
 import { z } from "zod";
 import {
   requirePlatformStaffAccess,
@@ -142,7 +143,7 @@ async function sha256Text(value: string): Promise<string> {
 }
 
 async function publisherAccess(
-  db: D1Database,
+  db: SqlDatabase,
   session: PublicationSession,
   now: Date,
 ): Promise<PlatformStaffAccess> {
@@ -313,7 +314,7 @@ async function buildReadingRows(
 }
 
 async function loadPublication(
-  db: D1Database,
+  db: SqlDatabase,
   reviewId: string,
 ): Promise<PublicationRow | null> {
   return db.prepare(`
@@ -327,7 +328,7 @@ async function loadPublication(
 }
 
 async function loadPublicationState(
-  db: D1Database,
+  db: SqlDatabase,
   review: ApprovedLegalSourceReview,
 ): Promise<PublicationStateRow | null> {
   return db.prepare(`
@@ -353,7 +354,7 @@ async function loadPublicationState(
 }
 
 async function loadReadingRows(
-  db: D1Database,
+  db: SqlDatabase,
   versionId: string,
 ): Promise<PublishedReadingRow[]> {
   const result = await db.prepare(`
@@ -656,7 +657,7 @@ export async function publishApprovedLegalSource(
     predecessor,
     activatedAt: publishedAt,
   });
-  const statements: D1PreparedStatement[] = [];
+  const statements: SqlStatement[] = [];
   for (const row of readingRows) {
     statements.push(
       env.DB.prepare(`

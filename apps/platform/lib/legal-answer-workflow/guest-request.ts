@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import { createHash } from "node:crypto";
 import { answerFailureCode } from "./failure";
 import { isDeepStrictEqual } from "node:util";
@@ -25,7 +26,7 @@ const hash = (value: unknown) => createHash("sha256").update(JSON.stringify(valu
 
 /** Guest account policy and encrypted persistence surround the same fresh evidence workflow. */
 export async function executeGuestAnswer(input: z.infer<typeof fieldsSchema> & {
-  db: D1Database; session: GuestAiSession; keyring: IdentityKeyring;
+  db: SqlDatabase; session: GuestAiSession; keyring: IdentityKeyring;
   submittedAt: number; deadlineMs: number; signal: AbortSignal;
   onBudgetSelected?: LegalRequest["onBudgetSelected"];
   onProgress?: LegalRequest["onProgress"];

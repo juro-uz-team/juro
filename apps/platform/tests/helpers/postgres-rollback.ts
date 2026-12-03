@@ -1,7 +1,8 @@
 import { PostgresDatabase, type PostgresStatement, type SqlResult } from "../../lib/storage/postgres";
+import type { PoolClient } from "pg";
 
 /** Run real prepared statements and batches on one rollback-only test connection. */
-export async function withPostgresRollback<T>(operation: (db: PostgresDatabase) => Promise<T>): Promise<T> {
+export async function withPostgresRollback<T>(operation: (db: PostgresDatabase, client: PoolClient) => Promise<T>): Promise<T> {
   const db = new PostgresDatabase(process.env.DATABASE_URL!, "app");
   const client = await db.pool.connect();
   const execute = db.execute.bind(db);
@@ -24,7 +25,7 @@ export async function withPostgresRollback<T>(operation: (db: PostgresDatabase) 
   };
   try {
     await client.query("BEGIN");
-    return await operation(db);
+    return await operation(db, client);
   } finally {
     await client.query("ROLLBACK");
     client.release();

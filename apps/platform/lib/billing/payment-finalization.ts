@@ -1,3 +1,4 @@
+import type { SqlDatabase, SqlStatement } from "../storage/database";
 import { sha256 } from "../auth/crypto";
 import { buildCapturedPaymentLedger } from "./ledger";
 import { subscriptionEntitlementsConfigSchema, type sandboxPaymentEventSchema } from "./input";
@@ -62,7 +63,7 @@ function safeIdPart(value: string): string {
 }
 
 export async function finalizeSandboxPayment(
-  db: D1Database,
+  db: SqlDatabase,
   event: SandboxPaymentEvent,
   rawBody: string,
   now = new Date(),
@@ -200,7 +201,7 @@ export async function finalizeSandboxPayment(
   }));
   const uniqueAccounts = [...new Map(ledgerAccountRows.map((row) => [row.id, row])).values()];
 
-  const statements: D1PreparedStatement[] = [
+  const statements: SqlStatement[] = [
     db.prepare(`INSERT INTO payment_provider_events(
       id,provider,provider_event_id,event_type,payload_sha256,signature_verified,internal_status,
       order_id,payment_attempt_id,received_at,processed_at

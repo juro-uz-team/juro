@@ -1,3 +1,4 @@
+import type { SqlDatabase, SqlStatement } from "../../lib/storage/database";
 import { readFileSync, readdirSync } from "node:fs";
 import { DatabaseSync } from "node:sqlite";
 
@@ -119,7 +120,7 @@ function projectCompanyCaseAccess(sqlite: DatabaseSync): void {
 
 function createSqliteD1Fixture(lastMigrationIndex = Number.POSITIVE_INFINITY, localDocumentConversion = false): {
   sqlite: DatabaseSync;
-  d1: D1Database;
+  d1: SqlDatabase;
 } {
   const sqlite = new DatabaseSync(":memory:");
   sqlite.exec("PRAGMA foreign_keys = ON");
@@ -147,7 +148,7 @@ function createSqliteD1Fixture(lastMigrationIndex = Number.POSITIVE_INFINITY, lo
     prepare(sql: string) {
       return new SqliteStatement(sqlite, sql);
     },
-    async batch(batchStatements: D1PreparedStatement[]) {
+    async batch(batchStatements: SqlStatement[]) {
       sqlite.exec("BEGIN IMMEDIATE");
       try {
         const results = batchStatements.map((statement) =>
@@ -160,13 +161,13 @@ function createSqliteD1Fixture(lastMigrationIndex = Number.POSITIVE_INFINITY, lo
         throw error;
       }
     },
-  } as unknown as D1Database;
+  } as unknown as SqlDatabase;
   return { sqlite, d1 };
 }
 
 export function sqliteD1FixtureFromDirectory(root: URL): {
   sqlite: DatabaseSync;
-  d1: D1Database;
+  d1: SqlDatabase;
 } {
   const migrationFiles = readdirSync(root, { withFileTypes: true })
     .filter((entry) => entry.isFile() && /^\d+_.+\.sql$/u.test(entry.name))
@@ -183,7 +184,7 @@ export function sqliteD1FixtureFromDirectory(root: URL): {
     prepare(sql: string) {
       return new SqliteStatement(sqlite, sql);
     },
-    async batch(batchStatements: D1PreparedStatement[]) {
+    async batch(batchStatements: SqlStatement[]) {
       sqlite.exec("BEGIN IMMEDIATE");
       try {
         const results = batchStatements.map((statement) =>
@@ -196,21 +197,21 @@ export function sqliteD1FixtureFromDirectory(root: URL): {
         throw error;
       }
     },
-  } as unknown as D1Database;
+  } as unknown as SqlDatabase;
   return { sqlite, d1 };
 }
 
 export function sqliteD1Fixture(): {
   sqlite: DatabaseSync;
-  d1: D1Database;
+  d1: SqlDatabase;
 } {
   return createSqliteD1Fixture();
 }
 
 export function batchBarrier(
-  db: D1Database,
+  db: SqlDatabase,
   participants = 2,
-): D1Database {
+): SqlDatabase {
   let arrived = 0;
   let release: (() => void) | null = null;
   const ready = new Promise<void>((resolve) => {
@@ -218,13 +219,13 @@ export function batchBarrier(
   });
   return {
     prepare: db.prepare.bind(db),
-    async batch(batchStatements: D1PreparedStatement[]) {
+    async batch(batchStatements: SqlStatement[]) {
       arrived += 1;
       if (arrived >= participants) release?.();
       else await ready;
       return db.batch(batchStatements);
     },
-  } as unknown as D1Database;
+  } as unknown as SqlDatabase;
 }
 
 export function localDocumentConversionFixture() {

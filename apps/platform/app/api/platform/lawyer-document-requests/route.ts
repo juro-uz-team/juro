@@ -2,7 +2,7 @@ import { z } from "zod";
 import { parseJsonRequest } from "../../../../lib/auth/input";
 import { assertSafeWrite, requireApiUser, withApiErrors } from "../../../../lib/document-builder/auth/api";
 import { addNotification, isoNow } from "../../../../lib/document-builder/storage/db";
-import { requireD1 } from "../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../lib/document-builder/storage/runtime";
 import { lawyerText } from "../../../../lib/platform/lawyer-localization";
 import { activeLawyerWorkspaceParticipant } from "../../../../lib/platform/lawyer-workspace-access";
 import { lawyerDocumentRequestOperationSchema, lawyerWorkspaceOperationError } from "../../../../lib/platform/lawyer-workspace-operations";
@@ -15,7 +15,7 @@ export const GET = withApiErrors(async function GET(request: Request) {
   const user = await requireApiUser();
   const requestId = new URL(request.url).searchParams.get("requestId")?.trim() || "";
   if (!z.string().uuid().safeParse(requestId).success) return response({ code: "INVALID_INPUT" }, 400);
-  const db = requireD1();
+  const db = requireDatabase();
   const participant = await activeLawyerWorkspaceParticipant(db, user.id, requestId);
   if (!participant) return response({ code: "REQUEST_UNAVAILABLE" }, 404);
   const [requests, documents] = await Promise.all([
@@ -40,7 +40,7 @@ export const POST = withApiErrors(async function POST(request: Request) {
   const parsed = await parseJsonRequest(request, lawyerDocumentRequestOperationSchema, 8_192);
   const locale = parsed.ok ? parsed.data.locale : "ru";
   if (!parsed.ok) return response({ code: "INVALID_INPUT", error: lawyerWorkspaceOperationError(locale, "INVALID_INPUT") }, parsed.error === "payload_too_large" ? 413 : 400);
-  const db = requireD1();
+  const db = requireDatabase();
   const now = isoNow();
   const participant = await activeLawyerWorkspaceParticipant(db, user.id, parsed.data.requestId, now);
   if (!participant) return response({ code: "REQUEST_UNAVAILABLE", error: lawyerWorkspaceOperationError(locale, "REQUEST_UNAVAILABLE") }, 404);

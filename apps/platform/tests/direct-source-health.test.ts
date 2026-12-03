@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../lib/storage/database";
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -15,7 +16,7 @@ test("direct Lex health accepts only an HTTPS text response and records no sourc
       };
     },
     batch: async (statements: Array<{ run: () => Promise<unknown> }>) => Promise.all(statements.map((statement) => statement.run())),
-  } as unknown as D1Database;
+  } as unknown as SqlDatabase;
   let request: RequestInit | undefined;
   const health = await runDirectLegalSourceHealthCheck({
     db,
@@ -40,7 +41,7 @@ test("direct Lex health marks redirects unavailable rather than following them",
   const db = {
     prepare() { return { bind() { return { run: async () => ({ results: [], success: true, meta: { changes: 1 } }) }; } }; },
     batch: async (statements: Array<{ run: () => Promise<unknown> }>) => Promise.all(statements.map((statement) => statement.run())),
-  } as unknown as D1Database;
+  } as unknown as SqlDatabase;
   const health = await runDirectLegalSourceHealthCheck({
     db,
     environment: "staging",

@@ -1,5 +1,5 @@
 import { requireApiUser, withApiErrors } from "../../../../../../../lib/document-builder/auth/api";
-import { requireD1, requireR2 } from "../../../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase, requireObjectStore } from "../../../../../../../lib/document-builder/storage/runtime";
 import { AnalysisExportError, exportForDownload, recordAnalysisExportDownload, verifyExportObject } from "../../../../../../../lib/document-analysis/exporter";
 import { recordAnalysisReportDownload, reportExportForDownload, verifyReportObject } from "../../../../../../../lib/document-analysis/report-exporter";
 import { workspaceForUser } from "../../../../../../../lib/platform/workspace";
@@ -9,7 +9,7 @@ export const GET = withApiErrors(async function GET(_request: Request, context: 
   const workspace = await workspaceForUser(user);
   const { exportId } = await context.params;
   try {
-    const db = requireD1();
+    const db = requireDatabase();
     const report = await db.prepare(
       `SELECT 1 AS found FROM analysis_report_exports
        WHERE id=? AND workspace_id=? AND owner_user_id=? LIMIT 1`,
@@ -18,8 +18,8 @@ export const GET = withApiErrors(async function GET(_request: Request, context: 
       ? await reportExportForDownload(db, { exportId, workspaceId: workspace.id, userId: user.id })
       : await exportForDownload(db, { exportId, workspaceId: workspace.id, userId: user.id });
     const object = report?.found
-      ? await verifyReportObject(requireR2(), record as Awaited<ReturnType<typeof reportExportForDownload>>)
-      : await verifyExportObject(requireR2(), record as Awaited<ReturnType<typeof exportForDownload>>);
+      ? await verifyReportObject(requireObjectStore(), record as Awaited<ReturnType<typeof reportExportForDownload>>)
+      : await verifyExportObject(requireObjectStore(), record as Awaited<ReturnType<typeof exportForDownload>>);
     if (report?.found) {
       await recordAnalysisReportDownload(db, record as Awaited<ReturnType<typeof reportExportForDownload>>, user.id);
     } else {

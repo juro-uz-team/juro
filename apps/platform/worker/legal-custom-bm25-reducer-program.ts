@@ -1,6 +1,6 @@
 // This program is injected into the private reducer Container. It deliberately
 // uses only Node built-ins plus GNU sort from the pinned Debian Node image.
-// Inputs and outputs cross the Container boundary only through the scoped R2
+// Inputs and outputs cross the Container boundary only through the scoped object storage
 // outbound handler in legal-custom-current-build-worker.ts.
 export const CUSTOM_CURRENT_REDUCER_PROGRAM = String.raw`
 import fs from "node:fs";

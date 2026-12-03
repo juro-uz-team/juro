@@ -7,7 +7,7 @@ import {
   withApiErrors,
 } from "../../../../lib/document-builder/auth/api";
 import { isoNow } from "../../../../lib/document-builder/storage/db";
-import { requireD1 } from "../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../lib/document-builder/storage/runtime";
 import { comparisonForUser } from "../../../../lib/document-comparison/storage";
 import { consultationBookingSchema } from "../../../../lib/platform/consultation";
 import { requireSelectedWorkspace, workspaceForContentEditor } from "../../../../lib/platform/workspace";
@@ -22,7 +22,7 @@ function response(body: unknown, status = 200) {
 export const GET = withApiErrors(async function GET(request: Request) {
   const user = await requireApiUser();
   const workspace = await requireSelectedWorkspace(user, request.headers.get("x-juro-workspace-id"));
-  const db = requireD1();
+  const db = requireDatabase();
   const [slots, bookings, entitlements] = await Promise.all([
     db.prepare(
       "SELECT s.id,s.specialist_type AS specialistType,s.starts_at AS startsAt,s.ends_at AS endsAt,s.timezone FROM consultation_slots s LEFT JOIN consultation_bookings b ON b.slot_id=s.id AND b.status NOT IN ('cancelled','completed') WHERE s.status='available' AND s.starts_at>? AND b.id IS NULL ORDER BY s.starts_at LIMIT 60",
@@ -54,7 +54,7 @@ export const POST = withApiErrors(async function POST(request: Request) {
   const locale = parsed.data.locale;
   const message = (ru: string, uz: string, en: string) =>
     locale === "ru" ? ru : locale === "uz" ? uz : en;
-  const db = requireD1();
+  const db = requireDatabase();
   const entitlements = await workspaceEntitlements(db, workspace.id);
   if (!entitlements.lawyerHandoff) {
     return response({

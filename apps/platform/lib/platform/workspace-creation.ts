@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import { z } from "zod";
 
 const safeBusinessName = (maximum: number) => z.string()
@@ -42,7 +43,7 @@ function idsForRequest(requestId: string) {
 }
 
 async function creationForRequest(
-  db: D1Database,
+  db: SqlDatabase,
   userId: string,
   requestId: string,
 ): Promise<WorkspaceCreationRow | null> {
@@ -64,7 +65,7 @@ async function creationForRequest(
 }
 
 export async function createBusinessWorkspaceInDatabase(
-  db: D1Database,
+  db: SqlDatabase,
   userId: string,
   input: CreateBusinessWorkspaceInput,
   now = new Date().toISOString(),

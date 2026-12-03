@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../../lib/storage/database";
 import type {
   LegalEvidenceBucket,
   LegalEvidenceObject,
@@ -84,7 +85,7 @@ export const representativeProvision = {
 } as const;
 
 export async function importCurrentRepresentativeProvision(dependencies: {
-  db: D1Database;
+  db: SqlDatabase;
   bucket: LegalEvidenceBucket;
 }) {
   const imported = await importProvisionRendition(dependencies, representativeProvision);

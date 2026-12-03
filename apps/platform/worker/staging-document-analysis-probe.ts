@@ -81,7 +81,7 @@ function stagingDocumentAnalysisProbeIdempotencyKey(probeExecutionKey: string): 
 }
 
 /**
- * Claims the one-shot gate before any scanner, R2, or provider side effect.
+ * Claims the one-shot gate before any scanner, object storage, or provider side effect.
  * `scheduled_runs.idempotency_key` is durable and unique, so concurrent cron
  * invocations cannot both run the same probe window. We intentionally do not
  * reclaim a stale or failed row automatically: repeating a costly probe after

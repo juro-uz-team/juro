@@ -2,7 +2,7 @@ import { assertSafeWrite, requireApiUser } from "../../../../../../../../lib/doc
 import { apiError, badRequest, forbidden, jsonResponse } from "../../../../../../../../lib/document-builder/auth/responses";
 import { DocumentVersionError, documentVersionIdempotencyKeySchema, restoreDocumentVersion, restoreDocumentVersionSchema } from "../../../../../../../../lib/document-builder/document-versions";
 import { requireOwner } from "../../../../../../../../lib/document-builder/permissions";
-import { requireD1, requireR2 } from "../../../../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase, requireObjectStore } from "../../../../../../../../lib/document-builder/storage/runtime";
 
 export const dynamic = "force-dynamic";
 type Context = { params: Promise<{ id: string; versionId: string }> };
@@ -18,7 +18,7 @@ export async function POST(request: Request, context: Context): Promise<Response
     if (!parsed.success) return badRequest("Не удалось проверить запрос восстановления.", "INVALID_DOCUMENT_RESTORE");
     const idempotency = documentVersionIdempotencyKeySchema.safeParse(request.headers.get("idempotency-key"));
     if (!idempotency.success) return badRequest("Для восстановления требуется корректный Idempotency-Key.", "INVALID_IDEMPOTENCY_KEY");
-    const result = await restoreDocumentVersion({ db: requireD1(), bucket: requireR2(), documentId: id, versionId, workspaceId: access.workspaceId, ownerUserId: user.id, revision: parsed.data.revision, idempotencyKey: idempotency.data });
+    const result = await restoreDocumentVersion({ db: requireDatabase(), bucket: requireObjectStore(), documentId: id, versionId, workspaceId: access.workspaceId, ownerUserId: user.id, revision: parsed.data.revision, idempotencyKey: idempotency.data });
     return jsonResponse(result);
   } catch (error) {
     if (!(error instanceof DocumentVersionError)) return apiError(error);

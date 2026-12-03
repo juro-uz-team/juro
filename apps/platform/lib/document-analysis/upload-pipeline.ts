@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import { z } from "zod";
 import { sanitizeFileName } from "../document-builder/storage/file-validation";
 
@@ -143,7 +144,7 @@ export async function hashUploadIntent(intent: DocumentAnalysisUploadIntent): Pr
 }
 
 export async function initializeDocumentAnalysisUpload(input: {
-  db: D1Database;
+  db: SqlDatabase;
   workspaceId: string;
   userId: string;
   idempotencyKey: string;
@@ -315,7 +316,7 @@ function isDocumentAnalysisQuotaError(error: unknown): boolean {
 }
 
 export async function documentAnalysisUploadForUser(
-  db: D1Database,
+  db: SqlDatabase,
   analysisId: string,
   workspaceId: string,
   userId: string,

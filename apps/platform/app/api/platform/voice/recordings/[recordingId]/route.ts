@@ -1,5 +1,5 @@
 import { assertSafeWrite, withApiErrors } from "../../../../../../lib/document-builder/auth/api";
-import { requireD1, requireQuarantineR2, requireR2, runtimeEnv } from "../../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase, requireQuarantineStore, requireObjectStore, runtimeEnv } from "../../../../../../lib/document-builder/storage/runtime";
 import {
   deleteVoiceRecording,
   markVoiceUploaded,
@@ -26,7 +26,7 @@ async function contextFor(request: Request, context: Context) {
   if (!owner) throw new Error("WORKSPACE_UNAVAILABLE");
   const user = {id: owner.userId}, workspace = {id: owner.workspaceId};
   const { recordingId } = await context.params;
-  const recording = await voiceRecordingForUser(requireD1(), recordingId, workspace.id, user.id);
+  const recording = await voiceRecordingForUser(requireDatabase(), recordingId, workspace.id, user.id);
   return { user, workspace, recording };
 }
 
@@ -36,7 +36,7 @@ export const PUT = withApiErrors(async function PUT(request: Request, context: C
   if (!state.recording) return voiceProblem("VOICE_RECORDING_NOT_FOUND", 404, locale);
   try {
     await assertOperationalFeatureEnabled({
-      db: requireD1(),
+      db: requireDatabase(),
       environment: operationalEnvironment(runtimeEnv().APP_ENV),
       key: "voice_mode",
     });
@@ -53,22 +53,22 @@ export const PUT = withApiErrors(async function PUT(request: Request, context: C
       return voiceProblem("VOICE_UPLOAD_INTEGRITY_FAILED", 422, locale);
     }
     if (state.recording.status === "uploaded") {
-      const existing = await requireQuarantineR2().head(state.recording.quarantineKey);
+      const existing = await requireQuarantineStore().head(state.recording.quarantineKey);
       if (existing?.size === state.recording.sizeBytes) return voiceResponse({ recording: publicVoiceRecording(state.recording) });
     }
     if (state.recording.status !== "initiated") {
       return voiceProblem("VOICE_UPLOAD_STATE_INVALID", 409, locale);
     }
-    const stored = await requireQuarantineR2().put(state.recording.quarantineKey, request.body, {
+    const stored = await requireQuarantineStore().put(state.recording.quarantineKey, request.body, {
       httpMetadata: { contentType: state.recording.mimeType },
       customMetadata: { sha256: state.recording.sha256, lifecycle: "voice-quarantine" },
     });
     if (!stored || stored.size !== state.recording.sizeBytes) {
-      await requireQuarantineR2().delete(state.recording.quarantineKey);
+      await requireQuarantineStore().delete(state.recording.quarantineKey);
       return voiceProblem("VOICE_UPLOAD_INTEGRITY_FAILED", 422, locale);
     }
-    await markVoiceUploaded({ db: requireD1(), recording: state.recording });
-    const updated = await voiceRecordingForUser(requireD1(), state.recording.id, state.workspace.id, state.user.id);
+    await markVoiceUploaded({ db: requireDatabase(), recording: state.recording });
+    const updated = await voiceRecordingForUser(requireDatabase(), state.recording.id, state.workspace.id, state.user.id);
     return voiceResponse({ recording: updated ? publicVoiceRecording(updated) : publicVoiceRecording(state.recording) });
   } catch (error) {
     if (error instanceof OperationalFeatureError) {
@@ -85,7 +85,7 @@ export const PATCH = withApiErrors(async function PATCH(request: Request, contex
   try {
     const transcript = parseVoiceTranscript(await request.json());
     await saveEditedVoiceTranscript({
-      db: requireD1(), keyring: voiceKeyring(runtimeEnv().IDENTITY_KEYRING),
+      db: requireDatabase(), keyring: voiceKeyring(runtimeEnv().IDENTITY_KEYRING),
       recording: state.recording, transcript,
     });
     return voiceResponse({ ok: true });
@@ -100,7 +100,7 @@ export const DELETE = withApiErrors(async function DELETE(request: Request, cont
   if (!state.recording) return voiceResponse({ ok: true });
   try {
     await deleteVoiceRecording({
-      db: requireD1(), bucket: requireR2(), quarantineBucket: requireQuarantineR2(),
+      db: requireDatabase(), bucket: requireObjectStore(), quarantineBucket: requireQuarantineStore(),
       recording: state.recording,
     });
     return voiceResponse({ ok: true });

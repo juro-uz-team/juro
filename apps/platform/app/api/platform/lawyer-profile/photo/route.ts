@@ -5,8 +5,8 @@ import {
 } from "../../../../../lib/document-builder/auth/api";
 import { isoNow } from "../../../../../lib/document-builder/storage/db";
 import {
-  requireD1,
-  requireR2,
+  requireDatabase,
+  requireObjectStore,
   runtimeEnv,
 } from "../../../../../lib/document-builder/storage/runtime";
 import { malwareScannerResponseSchema } from "../../../../../lib/document-analysis/malware-scanner";
@@ -168,7 +168,7 @@ async function scanProfilePhoto(
 }
 
 async function ownProfile(userId: string): Promise<ProfileForPhoto | null> {
-  return requireD1()
+  return requireDatabase()
     .prepare(
       `SELECT p.id,p.marketplace_status AS marketplaceStatus,
       CASE WHEN u.locale='uz' THEN 'uz' WHEN u.locale='en' THEN 'en' ELSE 'ru' END AS locale,
@@ -196,7 +196,7 @@ export const GET = withApiErrors(async function GET() {
     return response({ code: "NOT_AVAILABLE" }, 404);
   }
   const user = await requireApiUser();
-  const photo = await requireD1()
+  const photo = await requireDatabase()
     .prepare(
       `SELECT profile_photo_key AS profilePhotoKey,profile_photo_mime AS profilePhotoMime,
       profile_photo_sha256 AS profilePhotoSha256,profile_photo_size_bytes AS profilePhotoSizeBytes
@@ -210,7 +210,7 @@ export const GET = withApiErrors(async function GET() {
     .first<StoredProfilePhoto>();
   if (!photo) return response({ code: "PROFILE_PHOTO_UNAVAILABLE" }, 404);
 
-  const object = await requireR2().get(photo.profilePhotoKey);
+  const object = await requireObjectStore().get(photo.profilePhotoKey);
   if (!object || object.size !== photo.profilePhotoSizeBytes) {
     return response({ code: "PROFILE_PHOTO_UNAVAILABLE" }, 404);
   }
@@ -261,7 +261,7 @@ export const POST = withApiErrors(async function POST(request: Request) {
   if (scanVerdict !== "clean")
     return response({ code: "MALWARE_SCANNER_UNAVAILABLE" }, 503);
   const objectKey = `lawyer-profiles/${user.id}/${checksum}.${spec.extension}`;
-  const bucket = requireR2();
+  const bucket = requireObjectStore();
   let createdObject = false;
   if (!(await bucket.head(objectKey))) {
     const stored = await bucket.put(objectKey, bytes, {
@@ -295,7 +295,7 @@ export const POST = withApiErrors(async function POST(request: Request) {
   });
   const workspace = await workspaceForUser(user);
   const now = isoNow();
-  const db = requireD1();
+  const db = requireDatabase();
   const auditId = crypto.randomUUID();
   const statusChanged = profile.marketplaceStatus !== marketplaceStatus;
   const notification = localizedLawyerProfileStatusNotification(

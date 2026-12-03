@@ -1,7 +1,7 @@
 import { parseJsonRequest } from "../../../../../lib/auth/input";
 import { assertSafeWrite } from "../../../../../lib/auth/safe-write";
 import { requirePlatformStaffRequest, withPlatformStaffErrors } from "../../../../../lib/auth/staff-http";
-import { requireD1 } from "../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../../lib/document-builder/storage/runtime";
 import {
   documentEvaluationReviewRequestSchema,
   DocumentEvaluationReviewError,
@@ -29,7 +29,7 @@ async function postDocumentEvaluation(request: Request): Promise<Response> {
   }
   try {
     return json(await executeDocumentEvaluationReview({
-      db: requireD1(), staff, request: parsed.data,
+      db: requireDatabase(), staff, request: parsed.data,
     }));
   } catch (error) {
     if (!(error instanceof DocumentEvaluationReviewError)) throw error;

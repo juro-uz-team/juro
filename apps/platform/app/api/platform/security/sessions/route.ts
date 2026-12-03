@@ -3,7 +3,7 @@ import {
   requireApiUser,
   withApiErrors,
 } from "../../../../../lib/document-builder/auth/api";
-import { requireD1 } from "../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../../lib/document-builder/storage/runtime";
 import {
   clearDeviceContinuityCookie,
   clearSessionCookie,
@@ -24,7 +24,7 @@ function response(body: unknown, status = 200, headers?: HeadersInit) {
 
 export const GET = withApiErrors(async function GET(request: Request) {
   const user = await requireApiUser(request);
-  const db = requireD1();
+  const db = requireDatabase();
   const now = new Date().toISOString();
   const current = await localSessionFromCookie(
     db,
@@ -88,7 +88,7 @@ export const DELETE = withApiErrors(async function DELETE(request: Request) {
       400,
     );
   }
-  const db = requireD1();
+  const db = requireDatabase();
   const current = await localSessionFromCookie(
     db,
     request.headers.get("cookie"),

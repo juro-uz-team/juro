@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../lib/storage/database";
 import assert from "node:assert/strict";
 import test from "node:test";
 
@@ -90,7 +91,7 @@ test("historical metadata batches one immutable source query and uses the accept
           part: null, chapter: null, section: null, sequence: 2 },
       ] }; },
     }; },
-  }; } } as unknown as D1Database;
+  }; } } as unknown as SqlDatabase;
   const sources = [source(), source({ legacyRenditionId: "rendition:history:2",
     sourceId: "source:history:2", legalIdentitySha256: digest("1"),
     snapshotProvisionId: `audit:${digest("1")}`, normalized: {

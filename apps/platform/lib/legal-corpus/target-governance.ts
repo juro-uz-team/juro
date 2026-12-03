@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import { z } from "zod";
 
 import { legalEvaluationCorpus } from "../../evaluation/legal-evaluation-corpus";
@@ -268,7 +269,7 @@ function evaluateMetrics(failures: string[], prefix: string, row: z.infer<typeof
 }
 
 export async function recordSearchReleaseGovernance(
-  dependencies: { db: D1Database },
+  dependencies: { db: SqlDatabase },
   untrustedEvidence: z.input<typeof evidenceSchema>,
 ): Promise<{ passed: boolean; failures: string[] }> {
   const evidence = evidenceSchema.parse(untrustedEvidence);
@@ -614,7 +615,7 @@ export async function recordSearchReleaseGovernance(
 }
 
 export async function assertSearchReleaseGovernanceReady(
-  db: D1Database,
+  db: SqlDatabase,
   releaseId: string,
   asOf?: string,
 ): Promise<{ governanceId: string; reconciliationRunId: string; boundedVerification: boolean;
@@ -653,7 +654,7 @@ const observationSchema = z.object({
 }).strict();
 
 export async function recordReleaseObservation(
-  dependencies: { db: D1Database },
+  dependencies: { db: SqlDatabase },
   untrustedInput: z.input<typeof observationSchema>,
 ): Promise<void> {
   const input = observationSchema.parse(untrustedInput);
@@ -679,7 +680,7 @@ const windowSchema = z.object({
 }).strict();
 
 export async function evaluatePersistedObservationWindow(
-  dependencies: { db: D1Database },
+  dependencies: { db: SqlDatabase },
   untrustedInput: z.input<typeof windowSchema>,
 ) {
   const input = windowSchema.parse(untrustedInput);

@@ -1,7 +1,7 @@
 import { parseJsonRequest } from "../../../../../../lib/auth/input";
 import { assertSafeWrite } from "../../../../../../lib/auth/safe-write";
 import { requirePlatformStaffRequest, withPlatformStaffErrors } from "../../../../../../lib/auth/staff-http";
-import { requireD1, runtimeEnv } from "../../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase, runtimeEnv } from "../../../../../../lib/document-builder/storage/runtime";
 import { lawyerProfileModerationSchema } from "../../../../../../lib/platform/lawyer-profile";
 import { isLawyerProfileDirectoryPreviewEnabled } from "../../../../../../lib/platform/lawyer-profile-preview";
 import { LawyerProfileModerationError, moderateLawyerProfile } from "../../../../../../lib/platform/lawyer-profile-moderation-service";
@@ -15,7 +15,7 @@ async function getLawyerProfile(request: Request, context: Context) {
   await requirePlatformStaffRequest(request, "lawyer.profiles.moderate", { freshMfaWithinMs: 15 * 60 * 1000 });
   const profileId = z.string().uuid().safeParse((await context.params).profileId);
   if (!profileId.success) return Response.json({ code: "NOT_FOUND" }, { status: 404 });
-  const db = requireD1();
+  const db = requireDatabase();
   const profile = await db.prepare(
     `SELECT p.id,p.display_name AS displayName,p.specialties_json AS specialtiesJson,
       p.languages_json AS languagesJson,p.status,p.marketplace_status AS marketplaceStatus,
@@ -86,7 +86,7 @@ async function patchLawyerProfile(request: Request, context: Context) {
   const profileId = z.string().uuid().safeParse((await context.params).profileId);
   if (!profileId.success) return Response.json({ code: "NOT_FOUND" }, { status: 404 });
   try {
-    const result = await moderateLawyerProfile(requireD1(), {
+    const result = await moderateLawyerProfile(requireDatabase(), {
       profileId: profileId.data,
       moderatorUserId: staff.userId,
       decision: parsed.data.decision,

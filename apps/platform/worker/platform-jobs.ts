@@ -1,3 +1,4 @@
+import type { SqlDatabase, SqlResult } from "../lib/storage/database";
 import { z } from "zod";
 import {
   AccountDeletionPurgeError,
@@ -92,7 +93,7 @@ const identifierSchema = z
 
 /**
  * Queue bodies intentionally contain opaque identifiers only. Consumers must
- * reload tenant-scoped state from D1/R2; user content and object keys never
+ * reload tenant-scoped state from PostgreSQL/object storage; user content and object keys never
  * cross the queue boundary.
  */
 const tenantJobKinds = new Set<JobKind>([
@@ -254,7 +255,7 @@ type QueueBindingEnv = {
 };
 
 export type PlatformJobEnv = Omit<
-  Env,
+  PlatformRuntimeBindings,
   | "ASYNC_RUNTIME_ENABLED"
   | "CRON_ENABLED"
   | "LEGAL_LEX_INGESTION_ENABLED"
@@ -457,7 +458,7 @@ const DOCUMENT_ANALYSIS_JOB_LEASE_DURATION_MS = 12 * 60_000;
 
 /**
  * Production quick analyses can legitimately spend several minutes on one
- * bounded primary-plus-fallback attempt. Give only this job kind a longer D1
+ * bounded primary-plus-fallback attempt. Give only this job kind a longer PostgreSQL
  * lease while retaining headroom below the Queue consumer wall-time for
  * terminal persistence and acknowledgement.
  */
@@ -544,7 +545,7 @@ async function claimJob(
     input.now,
     jobLeaseDurationMs(input.envelope.kind),
   );
-  let result: D1Result<unknown>;
+  let result: SqlResult<unknown>;
   try {
     result = await env.DB.prepare(`
       INSERT INTO job_runs (
@@ -1102,7 +1103,7 @@ type DlqTerminalization =
   | "unmatched";
 
 async function latestOperationalRedriveVersion(
-  db: D1Database,
+  db: SqlDatabase,
   sourceJobId: string,
 ): Promise<number> {
   const row = await db.prepare(
@@ -1114,13 +1115,13 @@ async function latestOperationalRedriveVersion(
 }
 
 /**
- * Cloudflare has already exhausted the source queue retries before a message
+ * The queue has already exhausted the source queue retries before a message
  * reaches this consumer. Only the durable execution ledger becomes terminal.
  * Analysis/OCR/index/export records remain in their existing retryable state;
  * malware-scanned files remain quarantined. The existing audited operational
  * redrive is the only path that can republish the original identifiers. We
  * preserve the root error_code on job_runs; `dead_lettered` is the truthful
- * retry-exhausted state and must not replace the provider/scanner/D1 cause.
+ * retry-exhausted state and must not replace the provider/scanner/PostgreSQL cause.
  */
 async function terminalizeDlqJob(
   env: PlatformJobEnv,
@@ -1327,7 +1328,7 @@ async function processDlqMessage(
     await recordDlqEvidence(env, startedAt, "DLQ_UNMATCHED_MESSAGE");
     // A malformed or orphaned DLQ payload must not be silently discarded.
     // Keeping it retryable gives scheduled reconciliation a chance to fence a
-    // matching durable run that becomes visible after a transient D1 delay.
+    // matching durable run that becomes visible after a transient PostgreSQL delay.
     const delaySeconds = retryDelay(message.attempts);
     logEvent("error", {
       event: "queue.dlq_terminalization_unmatched",
@@ -1447,7 +1448,7 @@ async function processMessage(
       new Date().toISOString(),
     );
     // Reaching a consumer and completing durable job bookkeeping is actual
-    // evidence for the queue path and D1; it is not an inference from config.
+    // evidence for the queue path and PostgreSQL; it is not an inference from config.
     // Operational observations are throttled inside the helper so the
     // append-only health ledger cannot grow with every routine message.
     await Promise.all([

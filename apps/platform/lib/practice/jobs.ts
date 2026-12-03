@@ -4,7 +4,7 @@ import { syncGoogle } from "./calendar";
 import { insertInvoice } from "./finance";
 import { userIdentityById } from "../auth/identity-protection";
 import { runtimeIdentityProtection } from "../auth/identity-runtime";
-import { requireD1, runtimeEnv } from "../document-builder/storage/runtime";
+import { requireDatabase, runtimeEnv } from "../document-builder/storage/runtime";
 import { sendEmailRequest } from "../runtime/email";
 
 /** Called by JURO's existing five-minute job loop, never by a new scheduler. */
@@ -219,7 +219,7 @@ async function dispatchPracticeMail() {
         errorCode = "EMAIL_NOT_CONFIGURED";
       } else {
         const recipient = await userIdentityById(
-          requireD1(),
+          requireDatabase(),
           runtimeIdentityProtection(),
           claimed.user_id,
         );

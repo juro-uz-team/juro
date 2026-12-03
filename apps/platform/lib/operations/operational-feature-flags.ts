@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import { z } from "zod";
 
 export const operationalFeatureKeys = [
@@ -110,7 +111,7 @@ function publicVersion(row: StoredOperationalFeatureVersion): OperationalFeature
 }
 
 async function storedVersions(
-  db: D1Database,
+  db: SqlDatabase,
   environment: OperationalEnvironment,
   key?: OperationalFeatureKey,
 ): Promise<StoredOperationalFeatureVersion[]> {
@@ -126,7 +127,7 @@ async function storedVersions(
 }
 
 export async function verifyOperationalFeatureHistory(
-  db: D1Database,
+  db: SqlDatabase,
   environment: OperationalEnvironment,
   key?: OperationalFeatureKey,
 ): Promise<{ valid: boolean; checked: number }> {
@@ -157,7 +158,7 @@ export async function verifyOperationalFeatureHistory(
 }
 
 export async function readOperationalFeatureDashboard(input: {
-  db: D1Database;
+  db: SqlDatabase;
   environment: OperationalEnvironment;
 }): Promise<{ environment: OperationalEnvironment; integrity: { valid: boolean; checked: number }; features: OperationalFeatureVersion[]; history: OperationalFeatureVersion[] }> {
   const rows = await storedVersions(input.db, input.environment);
@@ -185,7 +186,7 @@ export async function readOperationalFeatureDashboard(input: {
 }
 
 export async function setOperationalFeature(input: {
-  db: D1Database;
+  db: SqlDatabase;
   environment: OperationalEnvironment;
   actorUserId: string;
   value: z.input<typeof setOperationalFeatureSchema>;
@@ -252,7 +253,7 @@ export async function setOperationalFeature(input: {
 }
 
 export async function assertOperationalFeatureEnabled(input: {
-  db: D1Database;
+  db: SqlDatabase;
   environment: OperationalEnvironment;
   key: OperationalFeatureKey;
 }): Promise<void> {

@@ -1,20 +1,18 @@
-import { CategorySpendingLedger } from "../ai/category-spending-ledger";
 import type { Pool } from "pg";
 import type { LegalRequest } from "./contracts";
 import type { ProvisionObjects } from "./evidence";
 import { createAnswerExecution } from "./execution";
-import { ProviderReceiptJournal } from "./receipt-journal";
 import type { parseAnswerRuntimeConfiguration } from "./runtime-configuration";
 import type { executeSignedInAnswer } from "./signed-request";
 import { openRegisteredEvidenceStore } from "./evidence-registration";
-import { OperatingUsageLedger } from "./operating-usage";
+import { openPostgresAnswerAccounting } from "./postgres-accounting";
 import { stableSourceSnapshotJson } from "../legal-corpus/source-snapshot";
 
 type Configuration = ReturnType<typeof parseAnswerRuntimeConfiguration>;
 type Store = Parameters<typeof createAnswerExecution>[0]["corpus"]["store"];
 
 export async function openConfiguredAnswerRuntime(configuration: Configuration, bindings: {
-  corpusPool: Pool; privateObjects: ProvisionObjects;
+  corpusPool: Pool; applicationPool: Pool; privateObjects: ProvisionObjects;
 }, deadlineAt: number, signal: AbortSignal) {
   const { store, manifest } = await openRegisteredEvidenceStore(bindings.corpusPool, configuration.generationSha256, deadlineAt, signal, { readOnly: true });
   if (configuration.corpus.additions.length) {
@@ -32,22 +30,31 @@ export async function openConfiguredAnswerRuntime(configuration: Configuration, 
     }
   }
   signal.throwIfAborted();
-  return createConfiguredAnswerRuntime(configuration, { store, privateObjects: bindings.privateObjects });
+  return createConfiguredAnswerRuntime(configuration, { store, privateObjects: bindings.privateObjects,
+    applicationPool: bindings.applicationPool });
+}
+
+async function openQualificationAccounting(configuration: Extract<Configuration, { purpose: "qualification" }>) {
+  if (!configuration.spendingCaps) throw new Error("ANSWER_SPENDING_CAP_REQUIRED");
+  const [{ CategorySpendingLedger }, { ProviderReceiptJournal }] = await Promise.all([
+    import("../ai/category-spending-ledger"), import("./receipt-journal"),
+  ]);
+  const ledger = new CategorySpendingLedger(configuration.ledgerPath, configuration.spendingCaps);
+  try {
+    const journal = new ProviderReceiptJournal(configuration.receiptPath);
+    return { ledger, receipt: async (record: Parameters<typeof journal.append>[0]) => { journal.append(record); },
+      close() { try { journal.close(); } finally { ledger.close(); } } };
+  } catch (error) { ledger.close(); throw error; }
 }
 
 /** One shared durable funding boundary per server runtime; request executions remain isolated. */
-export function createConfiguredAnswerRuntime(configuration: Configuration, bindings: {
-  store: Store; privateObjects: ProvisionObjects;
+export async function createConfiguredAnswerRuntime(configuration: Configuration, bindings: {
+  store: Store; privateObjects: ProvisionObjects; applicationPool?: Pool;
 }) {
   if (bindings.store.namespace !== `legal-prepared-${configuration.generationSha256}`) throw new Error("CITATION_STORE_IDENTITY");
-  if (configuration.purpose === "qualification" && !configuration.spendingCaps) throw new Error("ANSWER_SPENDING_CAP_REQUIRED");
-  const ledger = configuration.spendingCaps
-    ? new CategorySpendingLedger(configuration.ledgerPath, configuration.spendingCaps,
-      configuration.purpose === "production" ? ["operating"] : ["diagnostic", "final"])
-    : new OperatingUsageLedger(configuration.ledgerPath);
-  let journal: ProviderReceiptJournal;
-  try { journal = new ProviderReceiptJournal(configuration.receiptPath); }
-  catch (error) { ledger.close(); throw error; }
+  const accounting = configuration.purpose === "qualification"
+    ? await openQualificationAccounting(configuration)
+    : await openPostgresAnswerAccounting(bindings.applicationPool ?? missingApplicationPool(), configuration.spendingCaps);
   let closed = false;
   return {
     dependencies(mode: LegalRequest["mode"]): Parameters<typeof executeSignedInAnswer>[1] {
@@ -59,8 +66,8 @@ export function createConfiguredAnswerRuntime(configuration: Configuration, bind
           if (closed) throw new Error("ANSWER_RUNTIME_CLOSED");
           if (input.model !== model || input.request.mode !== mode) throw new Error("ANSWER_MODEL_ROUTE_MISMATCH");
           return createAnswerExecution({ ...input, apiKey: configuration.apiKey,
-            corpus: { ...configuration.corpus, store: bindings.store }, ledger,
-            receipt: async record => { journal.append(record); }, embeddingInputRate: configuration.embeddingInputRate,
+            corpus: { ...configuration.corpus, store: bindings.store }, ledger: accounting.ledger,
+            receipt: accounting.receipt, embeddingInputRate: configuration.embeddingInputRate,
             generation: { purpose: configuration.purpose, phase: configuration.phase, rates: configuration.generationRates[model],
               reasoningEffort: configuration.reasoningEffort?.[model],
               serviceTier: configuration.serviceTier?.[model], continuationServiceTier: configuration.continuationServiceTier?.[model], fastRates: configuration.fastGenerationRates?.[model],
@@ -76,7 +83,11 @@ export function createConfiguredAnswerRuntime(configuration: Configuration, bind
     close() {
       if (closed) return;
       closed = true;
-      try { journal.close(); } finally { ledger.close(); }
+      accounting.close();
     },
   };
+}
+
+function missingApplicationPool(): never {
+  throw new Error("ANSWER_ACCOUNTING_DATABASE_REQUIRED");
 }

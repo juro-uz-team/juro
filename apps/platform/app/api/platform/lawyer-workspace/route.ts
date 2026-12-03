@@ -1,5 +1,5 @@
 import { requireApiUser, withApiErrors } from "../../../../lib/document-builder/auth/api";
-import { requireD1 } from "../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../lib/document-builder/storage/runtime";
 
 function response(body: unknown, status = 200) {
   return Response.json(body, { status, headers: { "cache-control": "private, no-store", pragma: "no-cache" } });
@@ -7,7 +7,7 @@ function response(body: unknown, status = 200) {
 
 export const GET = withApiErrors(async function GET() {
   const user = await requireApiUser();
-  const db = requireD1();
+  const db = requireDatabase();
   const account = await db.prepare(
     "SELECT account_type AS accountType FROM user_profiles WHERE id=? LIMIT 1",
   ).bind(user.id).first<{ accountType: string }>();

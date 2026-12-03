@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../lib/storage/database";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {createPreparedQueryEmbedding} from "../lib/legal-corpus/prepared-query-embedding";
@@ -7,7 +8,7 @@ function fixture(options:{exhausted?:boolean;usageFailure?:boolean;response?:()=
   const database={prepare(sql:string){return {bind(...values:unknown[]){bindings.push(values);return {
     async first(){calls.push("reserve");options.abortAfterReserve?.abort();return options.exhausted?null:{reservedUsdMicros:1065};},
     async run(){calls.push(sql.includes("query_usage")?"usage":"receipt");return {success:!options.usageFailure};},
-  };}};}} as unknown as D1Database;
+  };}};}} as unknown as SqlDatabase;
   const vector=Array.from({length:3072},(_,index)=>index===0?1:0);
   const embeddingFetch:typeof fetch=async(url,init)=>{
     calls.push("fetch");assert.equal(url,"https://api.openai.com/v1/embeddings");request=init;

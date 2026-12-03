@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import { randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
 import { z } from "zod";
@@ -26,7 +27,7 @@ export type CitationRecord = {
   accessMode: "direct" | "approved_package";
 };
 
-export function citationStatements(input: { db: D1Database; now: string; citations: readonly CitationRecord[] } & (
+export function citationStatements(input: { db: SqlDatabase; now: string; citations: readonly CitationRecord[] } & (
   { aiRunId: string; conversationId: string; messageId: string; guestRunId?: never }
   | { guestRunId: string; aiRunId?: never; conversationId?: never; messageId?: never }
 )) {
@@ -53,7 +54,7 @@ export function citationStatements(input: { db: D1Database; now: string; citatio
   });
 }
 
-export async function readSavedCitationReceipt(input: { db: D1Database; workspaceId: string; userId: string;
+export async function readSavedCitationReceipt(input: { db: SqlDatabase; workspaceId: string; userId: string;
   messageId: string; sourceId?: string; sourceUrl?: string; article?: string }) {
   if (!input.sourceId && !input.sourceUrl) throw new Error("CITATION_SELECTION_REQUIRED");
   const rows = await input.db.prepare(`SELECT r.id AS referenceId,r.evidence_receipt_json AS receiptJson,r.excerpt AS excerpt,

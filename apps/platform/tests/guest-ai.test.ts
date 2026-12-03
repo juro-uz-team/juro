@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../lib/storage/database";
 import { legalAnswerDeadlineMs } from "../lib/legal-answer-workflow/deadline";
 import { AI_RESERVATION_TTL_MS } from "../lib/ai/reservation-policy";
 import assert from "node:assert/strict";
@@ -44,7 +45,7 @@ function requestForCookie(cookie: string): Request {
 }
 
 function reservationInput(
-  db: D1Database,
+  db: SqlDatabase,
   session: Awaited<ReturnType<typeof resolveGuestAiSession>>,
   identityKeyring: ReturnType<typeof keyring>,
   idempotencyKey: string,
@@ -298,7 +299,7 @@ test("guest retention is inert before migration 0065", async () => {
       inspected = sql;
       return { async first() { return { count: 0 }; } };
     },
-  } as unknown as D1Database;
+  } as unknown as SqlDatabase;
   assert.deepEqual(await purgeExpiredGuestAiSessions({ db, now: NOW }), {
     eligible: 0,
     purged: 0,

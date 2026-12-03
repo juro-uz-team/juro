@@ -28,7 +28,7 @@ test("historical membership pages produce bounded point reads without changing i
     reads.push(key);
     const value = objects.get(key);
     return value ? {size: value.length, async arrayBuffer() {return value.slice().buffer;}} : null;
-  }} as unknown as R2Bucket;
+  }} as unknown as ObjectStore;
   const layout = await buildCustomMembershipLookup({bucket, releaseId, sourceInventorySha256,
     write: async (reference, value) => {objects.set(reference.key, value);}});
   reads.length = 0;
@@ -74,7 +74,7 @@ test("existing three-nibble membership roots remain readable", async () => {
   const bucket = {async get(key: string) {
     const value = objects.get(key);
     return value ? {size: value.length, async arrayBuffer() {return value.slice().buffer;}} : null;
-  }} as unknown as R2Bucket;
+  }} as unknown as ObjectStore;
   const result = await resolveCustomMembershipLookup({bucket, releaseId, sourceInventorySha256, reference, itemKeys: [itemKey]});
   assert.deepEqual([...result], [[itemKey, {ordinal: 7, legalIdentitySha256: "b".repeat(64)}]]);
   assert.deepEqual(await createCustomMembershipLookupReader(bucket)({releaseId, sourceInventorySha256, reference, itemKeys: [itemKey]}), result);
@@ -108,7 +108,7 @@ test("fine membership layout preserves every accepted identity and reads only re
       try { await new Promise(resolve => setTimeout(resolve, 1)); return value.slice().buffer; }
       finally { activeBodies -= 1; }
     }} : null;
-  }} as unknown as R2Bucket;
+  }} as unknown as ObjectStore;
   const layout = await buildCustomMembershipLookup({bucket, releaseId, sourceInventorySha256,
     write: async (reference, value) => {objects.set(reference.key, value);}});
   assert.equal(layout.memberCount, members.length);

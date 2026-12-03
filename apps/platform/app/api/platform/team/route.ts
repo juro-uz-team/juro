@@ -14,7 +14,7 @@ import {
 import { runtimeIdentityProtection } from "../../../../lib/auth/identity-runtime";
 import { assertSafeWrite, requireApiUser, withApiErrors } from "../../../../lib/document-builder/auth/api";
 import { isoNow } from "../../../../lib/document-builder/storage/db";
-import { requireD1, runtimeEnv } from "../../../../lib/document-builder/storage/runtime";
+import { requireDatabase, runtimeEnv } from "../../../../lib/document-builder/storage/runtime";
 import { canManageTeam, isWorkspaceRole, requireTeamManager } from "../../../../lib/platform/permissions";
 import { isLocale, type PlatformLocale } from "../../../../lib/platform/routing";
 import { requireSelectedWorkspace } from "../../../../lib/platform/workspace";
@@ -116,7 +116,7 @@ function renderInvitationEmail(locale: PlatformLocale, email: string, inviteUrl:
 export const GET = withApiErrors(async function GET(request: Request) {
   const user = await requireApiUser();
   const workspace = await requireSelectedWorkspace(user, request.headers.get("x-juro-workspace-id"));
-  const db = requireD1();
+  const db = requireDatabase();
   const [workspaceRow, members] = await db.batch([
     db.prepare("SELECT id,name,full_name AS fullName,short_name AS shortName,type,locale FROM workspaces WHERE id=? LIMIT 1").bind(workspace.id),
     db.prepare(
@@ -214,7 +214,7 @@ export const PATCH = withApiErrors(async function PATCH(request: Request) {
   const user = await requireApiUser();
   const workspace = await requireSelectedWorkspace(user, request.headers.get("x-juro-workspace-id"));
   requireTeamManager(workspace.role);
-  const db = requireD1();
+  const db = requireDatabase();
   if (workspace.type !== "business" || (await workspaceEntitlements(db, workspace.id)).readOnly) {
     return response({ code: "REASSIGNMENT_UNAVAILABLE" }, 403);
   }
@@ -254,7 +254,7 @@ export const POST = withApiErrors(async function POST(request: Request) {
   const body = await request.json().catch(() => null) as { email?: string; role?: string; locale?: string; workspaceId?: string } | null;
   const workspace = await requireSelectedWorkspace(user, request.headers.get("x-juro-workspace-id") ?? body?.workspaceId);
   requireTeamManager(workspace.role);
-  const terms = await workspaceEntitlements(requireD1(), workspace.id);
+  const terms = await workspaceEntitlements(requireDatabase(), workspace.id);
   if (terms.readOnly) {
     return response({ code: "WORKSPACE_TERM_EXPIRED" }, 403);
   }
@@ -281,7 +281,7 @@ export const POST = withApiErrors(async function POST(request: Request) {
     if (!permitted) return response({ error: copy.invalidRole }, 403);
   }
 
-  const db = requireD1();
+  const db = requireDatabase();
   const identityContext = runtimeIdentityProtection();
   const emailHash = await sha256(email);
   const existingUserId = await userIdByEmail(db, identityContext, email);

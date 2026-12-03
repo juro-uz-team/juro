@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../lib/storage/database";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
@@ -28,7 +29,7 @@ function fixture() {
 }
 
 test("production demo availability is explicit and cannot imply a real provider", () => {
-  assert.deepEqual(paymentDemoStatus({ APP_ENV: "production", DB: {} as D1Database, PAYMENT_PRODUCTION_DEMO_ENABLED: "true" }), {
+  assert.deepEqual(paymentDemoStatus({ APP_ENV: "production", DB: {} as SqlDatabase, PAYMENT_PRODUCTION_DEMO_ENABLED: "true" }), {
     enabled: true,
     provider: "demo",
     isSimulation: true,
@@ -36,7 +37,7 @@ test("production demo availability is explicit and cannot imply a real provider"
     entitlementsActivated: false,
     reason: "ready",
   });
-  assert.equal(paymentDemoStatus({ APP_ENV: "production", DB: {} as D1Database }).enabled, false);
+  assert.equal(paymentDemoStatus({ APP_ENV: "production", DB: {} as SqlDatabase }).enabled, false);
 });
 
 test("demo schema bounds amounts, flow types and lifecycle actions", () => {

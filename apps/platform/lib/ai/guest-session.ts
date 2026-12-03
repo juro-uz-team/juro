@@ -1,3 +1,4 @@
+import type { SqlDatabase, SqlStatement } from "../storage/database";
 import { randomToken } from "../auth/crypto";
 import {
   identityLookupHmac,
@@ -13,7 +14,7 @@ export const GUEST_AI_SESSION_TTL_MS = 24 * 60 * 60 * 1_000;
 export const GUEST_AI_RESERVATION_TTL_MS = AI_RESERVATION_TTL_MS;
 
 export async function renewGuestAiReservation(input: {
-  db: D1Database; session: GuestAiSession; runId: string; now?: number;
+  db: SqlDatabase; session: GuestAiSession; runId: string; now?: number;
 }): Promise<boolean> {
   const time = input.now ?? Date.now();
   const now = new Date(time).toISOString();
@@ -233,7 +234,7 @@ export function clearGuestSessionCookie(requestUrl: string): string {
 }
 
 export async function createGuestAiSession(input: {
-  db: D1Database;
+  db: SqlDatabase;
   keyring: IdentityKeyring;
   connectingIp: string | null;
   locale: AiOutputLocale;
@@ -301,7 +302,7 @@ export async function createGuestAiSession(input: {
 }
 
 export async function resolveGuestAiSession(input: {
-  db: D1Database;
+  db: SqlDatabase;
   keyring: IdentityKeyring;
   request: Request;
   now?: Date | string;
@@ -332,7 +333,7 @@ export async function resolveGuestAiSession(input: {
 }
 
 async function runForIdempotency(
-  db: D1Database,
+  db: SqlDatabase,
   sessionId: string,
   idempotencyKey: string,
 ): Promise<GuestAiRun | null> {
@@ -359,7 +360,7 @@ export type GuestRunReservation =
   | { kind: "failed"; run: GuestAiRun };
 
 export async function reserveGuestAiRun(input: {
-  db: D1Database;
+  db: SqlDatabase;
   session: GuestAiSession;
   idempotencyKey: string;
   requestHash: string;
@@ -522,7 +523,7 @@ export async function reserveGuestAiRun(input: {
 }
 
 export async function completeGuestAiRun(input: {
-  db: D1Database;
+  db: SqlDatabase;
   keyring: IdentityKeyring;
   run: GuestAiRun;
   resultJson: string;
@@ -536,7 +537,7 @@ export async function completeGuestAiRun(input: {
   cachedInputTokens: number;
   attempts: number;
   latencyMs: number;
-  additionalStatements?: D1PreparedStatement[];
+  additionalStatements?: SqlStatement[];
   sourceVersionHash?: string;
   legalDatabaseAsOf?: string;
   now?: Date | string;
@@ -627,7 +628,7 @@ export async function completeGuestAiRun(input: {
 }
 
 export async function failGuestAiRun(input: {
-  db: D1Database;
+  db: SqlDatabase;
   run: GuestAiRun;
   errorCode: string;
   now?: Date | string;
@@ -691,7 +692,7 @@ export async function revealGuestAiRunQuestion(input: {
 }
 
 export async function latestGuestAiRun(
-  db: D1Database,
+  db: SqlDatabase,
   sessionId: string,
 ): Promise<GuestAiRun | null> {
   const row = await db.prepare(
@@ -712,7 +713,7 @@ export async function latestGuestAiRun(
 }
 
 export async function latestGuestAiClarificationRun(
-  db: D1Database,
+  db: SqlDatabase,
   sessionId: string,
 ): Promise<GuestAiRun | null> {
   const row = await db.prepare(
@@ -735,7 +736,7 @@ export async function latestGuestAiClarificationRun(
 
 /** All completed clarifications in the authenticated guest session, in order.
  * Keeping the original question matters when more than one clarification is needed. */
-export async function guestAiClarificationRuns(db:D1Database,session:GuestAiSession):Promise<GuestAiRun[]> {
+export async function guestAiClarificationRuns(db:SqlDatabase,session:GuestAiSession):Promise<GuestAiRun[]> {
   const rows=await db.prepare(`SELECT r.idempotency_key AS idempotencyKey FROM guest_ai_runs r
     JOIN guest_ai_sessions s ON s.id=r.session_id
     WHERE s.id=? AND s.token_hmac=? AND s.expires_at>? AND r.status='completed'
@@ -746,7 +747,7 @@ export async function guestAiClarificationRuns(db:D1Database,session:GuestAiSess
 }
 
 export async function purgeExpiredGuestAiSessions(input: {
-  db: D1Database;
+  db: SqlDatabase;
   now?: Date | string;
   limit?: number;
 }): Promise<{ eligible: number; purged: number; reservationsReleased: number }> {

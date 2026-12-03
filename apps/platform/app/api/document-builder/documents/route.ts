@@ -4,7 +4,7 @@ import { assertSafeWrite, requireApiUser } from "../../../../lib/document-builde
 import { apiError, badRequest, jsonResponse } from "../../../../lib/document-builder/auth/responses";
 import { createStoredDocument } from "../../../../lib/document-builder/storage/documents";
 import { createConfiguredDocument } from "../../../../lib/document-builder/storage/configured-documents";
-import { requireD1 } from "../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../lib/document-builder/storage/runtime";
 import type { DocumentRecord, FileRecord, ReceiptAnswers } from "../../../../lib/document-builder/types";
 import type { QuestionnaireAnswers } from "../../../../lib/document-builder/registry";
 import {
@@ -43,7 +43,7 @@ interface DocumentListRow {
 export async function GET(request: Request): Promise<Response> {
   try {
     const user = await requireApiUser();
-    const db = requireD1();
+    const db = requireDatabase();
     const workspace = await requireSelectedWorkspace(user, request.headers.get("x-juro-workspace-id"));
     const url = new URL(request.url);
     const requestedFolder = url.searchParams.get("folder") ?? "all";
@@ -150,7 +150,7 @@ export async function POST(request: Request): Promise<Response> {
     const workspace = await workspaceForContentEditor(user, request.headers.get("x-juro-workspace-id"));
     const body = await request.json() as { sourceDocumentId?: string };
     if (!body.sourceDocumentId) return badRequest("Не указан исходный документ.");
-    const db = requireD1();
+    const db = requireDatabase();
     const source = await db.prepare(
       `SELECT d.title, d.template_id AS templateId,d.template_code AS templateCode,d.template_version AS templateVersion, d.language, a.answers_json AS answersJson, c.auto_content AS autoContent,
        c.final_content AS finalContent, c.manually_edited AS manuallyEdited

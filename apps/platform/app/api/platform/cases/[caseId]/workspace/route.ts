@@ -3,7 +3,7 @@ import { parseJsonRequest } from "../../../../../../lib/auth/input";
 import { assertSafeWrite, requireApiUser, withApiErrors } from "../../../../../../lib/document-builder/auth/api";
 import { documentVisibilityScope } from "../../../../../../lib/document-builder/permissions/document-visibility";
 import { parseJson } from "../../../../../../lib/document-builder/storage/db";
-import { requireD1 } from "../../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../../../lib/document-builder/storage/runtime";
 import { canManageTeam } from "../../../../../../lib/platform/permissions";
 import { requireSelectedWorkspace, workspaceForContentEditor } from "../../../../../../lib/platform/workspace";
 import { workspaceEntitlements } from "../../../../../../lib/billing/entitlements";
@@ -19,7 +19,7 @@ export const GET = withApiErrors(async function GET(
   const user = await requireApiUser();
   const { caseId } = await params;
   const workspace = await requireSelectedWorkspace(user, request.headers.get("x-juro-workspace-id"));
-  const db = requireD1();
+  const db = requireDatabase();
   const owned = await db.prepare(
     "SELECT id,owner_user_id AS ownerUserId FROM cases WHERE id=? AND workspace_id=? AND case_visible_to(id,?) AND archived_at IS NULL LIMIT 1",
   ).bind(caseId, workspace.id, user.id).first<{ id: string; ownerUserId: string }>();
@@ -166,7 +166,7 @@ export const POST = withApiErrors(async function POST(
   assertSafeWrite(request);
   const user = await requireApiUser();
   const workspace = await workspaceForContentEditor(user, request.headers.get("x-juro-workspace-id"));
-  const db = requireD1();
+  const db = requireDatabase();
   if (workspace.type !== "business" || (await workspaceEntitlements(db, workspace.id)).planCode !== "company") {
     return response({ code: "PLAN_LIMIT" }, 403);
   }
@@ -193,7 +193,7 @@ export const PATCH = withApiErrors(async function PATCH(
   const { caseId } = await params;
   const input = await parseJsonRequest(request, participantChange, 1_024);
   if (!input.ok) return response({ code: "INVALID_PARTICIPANT" }, 400);
-  const db = requireD1();
+  const db = requireDatabase();
   const { userId, assigned } = input.data;
   if (user.id === userId) return response({ code: "INVALID_PARTICIPANT" }, 400);
   const member = await db.prepare(`SELECT m.id FROM workspace_members m JOIN cases c ON c.workspace_id=m.workspace_id

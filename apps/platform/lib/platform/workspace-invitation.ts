@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import { z } from "zod";
 import type { PlatformLocale } from "./routing";
 
@@ -22,7 +23,7 @@ export type WorkspaceInvitationRecord = {
 };
 
 export async function workspaceInvitationByTokenHash(
-  db: D1Database,
+  db: SqlDatabase,
   tokenHash: string,
 ): Promise<WorkspaceInvitationRecord | null> {
   return db.prepare(
@@ -38,7 +39,7 @@ export async function workspaceInvitationByTokenHash(
 }
 
 export async function acceptWorkspaceInvitation(
-  db: D1Database,
+  db: SqlDatabase,
   input: {
     invitationId: string;
     tokenHash: string;
@@ -54,7 +55,7 @@ export async function acceptWorkspaceInvitation(
 }
 
 async function acceptWorkspaceInvitationRecord(
-  db: D1Database,
+  db: SqlDatabase,
   input: {
     invitationId: string; tokenHash: string; expectedEmailHash: string;
     expectedEmailLookupHash: string | null; expectedEmailLookupKeyVersion: string | null;

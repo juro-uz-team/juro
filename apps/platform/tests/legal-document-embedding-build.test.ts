@@ -35,7 +35,7 @@ class MemoryR2 {
     this.objects.set(key, { bytes: bytes.slice(), customMetadata: options.customMetadata });
     return { key };
   }
-  binding() { return this as unknown as R2Bucket; }
+  binding() { return this as unknown as ObjectStore; }
 }
 
 const configuration = {

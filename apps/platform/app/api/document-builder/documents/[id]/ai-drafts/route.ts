@@ -8,7 +8,7 @@ import { accountingPages, reserveSubscriptionUsage, settleSubscriptionUsage, Sub
 import { callOpenAiStructured } from "../../../../../../lib/document-builder/ai/openai";
 import { assertSafeWrite, requireApiUser, withApiErrors } from "../../../../../../lib/document-builder/auth/api";
 import { requireOwner } from "../../../../../../lib/document-builder/permissions";
-import { requireD1, runtimeEnv } from "../../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase, runtimeEnv } from "../../../../../../lib/document-builder/storage/runtime";
 import { assertOperationalFeatureEnabled } from "../../../../../../lib/operations/operational-feature-flags";
 import { workspaceForContentEditor } from "../../../../../../lib/platform/workspace";
 
@@ -33,7 +33,7 @@ export const GET = withApiErrors(async (_request: Request, { params }: Context) 
   const { id } = await params;
   const access = await requireOwner(id, user.id);
   if (!access?.workspaceId) return Response.json({ code: "NOT_FOUND" }, { status: 404, ...options });
-  const db = requireD1();
+  const db = requireDatabase();
   const terms = await workspaceEntitlements(db, access.workspaceId);
   const [usage, revisions] = await Promise.all([
     workspaceUsage(db, access.workspaceId, user.id, terms),
@@ -62,7 +62,7 @@ export const POST = withApiErrors(async (request: Request, { params }: Context) 
   const parsed = await parseJsonRequest(request, inputSchema, 36_000);
   if (!parsed.ok) return Response.json({ code: "INVALID_INPUT" }, { status: 400, ...options });
   const input = parsed.data;
-  const db = requireD1();
+  const db = requireDatabase();
   const requestHash = hash(JSON.stringify(input));
   const existing = await db.prepare(`SELECT request_hash AS requestHash,status,draft_text AS draft FROM builder_ai_drafts
     WHERE id=? AND document_id=? AND workspace_id=? AND user_id=?`)

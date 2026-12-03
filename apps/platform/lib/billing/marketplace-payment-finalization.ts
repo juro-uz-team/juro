@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import { sha256 } from "../auth/crypto";
 import { buildCapturedPaymentLedger } from "./ledger";
 import type { sandboxPaymentEventSchema } from "./input";
@@ -6,7 +7,7 @@ import type { z } from "zod";
 type Event = z.infer<typeof sandboxPaymentEventSchema>;
 type Row = { attemptId:string; amountMinor:number; orderId:string; workspaceId:string; customerUserId:string; proposalId:string; lawyerProfileId:string; lawyerUserId:string; lawyerBaseAmountMinor:number; lawyerVatAmountMinor:number; lawyerGrossAmountMinor:number; juroBaseAmountMinor:number; juroVatAmountMinor:number; juroGrossAmountMinor:number; clientTotalMinor:number; expectedProviderSettlementMinor:number; lawyerExpectedPayoutMinor:number; juroExpectedRevenueMinor:number; taxPolicyVersionId:string; pricingPolicyVersionId:string; };
 
-export async function finalizeMarketplaceServiceSandboxPayment(db:D1Database,event:Event,rawBody:string,now=new Date()) {
+export async function finalizeMarketplaceServiceSandboxPayment(db:SqlDatabase,event:Event,rawBody:string,now=new Date()) {
   const row=await db.prepare(`SELECT a.id AS attemptId,a.amount_minor AS amountMinor,o.id AS orderId,o.workspace_id AS workspaceId,o.customer_user_id AS customerUserId,p.id AS proposalId,p.lawyer_profile_id AS lawyerProfileId,p.lawyer_user_id AS lawyerUserId,s.lawyer_base_amount_minor AS lawyerBaseAmountMinor,s.lawyer_vat_amount_minor AS lawyerVatAmountMinor,s.lawyer_gross_amount_minor AS lawyerGrossAmountMinor,s.juro_base_amount_minor AS juroBaseAmountMinor,s.juro_vat_amount_minor AS juroVatAmountMinor,s.juro_gross_amount_minor AS juroGrossAmountMinor,s.client_total_minor AS clientTotalMinor,s.expected_provider_settlement_minor AS expectedProviderSettlementMinor,s.lawyer_expected_payout_minor AS lawyerExpectedPayoutMinor,s.juro_expected_revenue_minor AS juroExpectedRevenueMinor,s.tax_policy_version_id AS taxPolicyVersionId,s.pricing_policy_version_id AS pricingPolicyVersionId FROM payment_attempts a JOIN marketplace_orders o ON o.id=a.order_id JOIN order_agreements ag ON ag.order_id=o.id JOIN legal_service_proposals p ON p.id=ag.proposal_id JOIN pricing_snapshots s ON s.id=o.accepted_pricing_snapshot_id WHERE a.provider='sandbox' AND a.provider_attempt_id=? AND a.internal_status='client_action_required' AND o.status='AWAITING_PAYMENT' AND o.order_type='LEGAL_SERVICE' LIMIT 1`).bind(event.providerAttemptId).first<Row>();
   if(!row) throw new Error("PAYMENT_ATTEMPT_UNAVAILABLE");
   if(event.amountMinor!==row.amountMinor || event.amountMinor!==row.clientTotalMinor || event.currency!=="UZS") throw new Error("PAYMENT_AMOUNT_MISMATCH");

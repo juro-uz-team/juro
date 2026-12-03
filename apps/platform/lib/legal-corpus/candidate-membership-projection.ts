@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import {z} from "zod";
 import {buildCandidateMembershipTree, candidateMembershipMemberSchema, candidateMembershipRootSchema,
   verifyCandidateMembershipProof, candidateMembershipProofSchema, type CandidateMembershipProof} from "./candidate-membership-proof";
@@ -36,7 +37,7 @@ function partitionFor(itemKey: string): string {
   return Math.floor(Number.parseInt(match[1]!.slice(0, 2), 16) / 4).toString(16).padStart(2, "0");
 }
 
-async function readVerified(bucket: Pick<R2Bucket, "get">, reference: Reference, limit: number): Promise<unknown> {
+async function readVerified(bucket: Pick<ObjectStore, "get">, reference: Reference, limit: number): Promise<unknown> {
   if (reference.sizeBytes > limit) throw new TypeError("MEMBERSHIP_PROJECTION_ARTIFACT_INVALID");
   const object = await bucket.get(reference.key);
   if (!object || object.size !== reference.sizeBytes) throw new TypeError("MEMBERSHIP_PROJECTION_ARTIFACT_INVALID");
@@ -49,7 +50,7 @@ async function readVerified(bucket: Pick<R2Bucket, "get">, reference: Reference,
 
 /** Trust the accepted publication ledger, never a root supplied by a search hit. */
 export async function loadCandidateMembershipProjection(input: {
-  db: D1Database; bucket: Pick<R2Bucket, "get">; releaseId: string;
+  db: SqlDatabase; bucket: Pick<ObjectStore, "get">; releaseId: string;
 }): Promise<CandidateMembershipProjection | null> {
   const releaseId = searchReleaseIdSchema.parse(input.releaseId);
   const row = await input.db.prepare(`
@@ -92,7 +93,7 @@ export async function verifyProjectedCandidateMembership(input: {
 }
 
 export async function readCandidateMembershipProofs(input: {
-  bucket: Pick<R2Bucket, "get">; projection: CandidateMembershipProjection; itemKeys: readonly string[];
+  bucket: Pick<ObjectStore, "get">; projection: CandidateMembershipProjection; itemKeys: readonly string[];
 }): Promise<Map<string, CandidateMembershipProof>> {
   const proofs = new Map<string, CandidateMembershipProof>();
   const keys = [...new Set(input.itemKeys)];
@@ -114,7 +115,7 @@ export async function readCandidateMembershipProofs(input: {
 /** Authenticate one source partition at a time. Partial construction never
  * publishes a manifest; only a fully checked projection can be activated. */
 export async function buildCandidateMembershipProjection(input: {
-  bucket: Pick<R2Bucket, "get">; releaseId: string; inventoryReleaseId: string;
+  bucket: Pick<ObjectStore, "get">; releaseId: string; inventoryReleaseId: string;
   sourceInventorySha256: string; expectedMemberCount: number;
   write: (reference: Reference, bytes: Uint8Array) => Promise<void>;
   onProgress?: (progress: {partitions: number; members: number}) => void;

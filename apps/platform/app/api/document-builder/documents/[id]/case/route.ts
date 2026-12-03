@@ -4,7 +4,7 @@ import {
   changeDocumentCaseLink,
   documentCaseLinkInputSchema,
 } from "../../../../../../lib/document-builder/document-case-link";
-import { requireD1 } from "../../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../../../lib/document-builder/storage/runtime";
 import { workspaceForContentEditor } from "../../../../../../lib/platform/workspace";
 
 type Context = { params: Promise<{ id: string }> };
@@ -25,7 +25,7 @@ export const PUT = withApiErrors(async function PUT(request: Request, context: C
     const parsed = documentCaseLinkInputSchema.safeParse(await request.json());
     if (!parsed.success) return response({ code: "INVALID_INPUT", error: "Выберите доступное дело или снимите привязку." }, 400);
     const result = await changeDocumentCaseLink({
-      db: requireD1(),
+      db: requireDatabase(),
       workspaceId: workspace.id,
       userId: user.id,
       documentId: id,

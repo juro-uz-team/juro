@@ -1,4 +1,5 @@
-import { requireD1 } from "../document-builder/storage/runtime";
+import type { SqlDatabase } from "../storage/database";
+import { requireDatabase } from "../document-builder/storage/runtime";
 import { workspaceEntitlements, type WorkspaceEntitlements } from "./entitlements";
 
 export type UsageMetric = "drafts" | "pages";
@@ -33,7 +34,7 @@ export function selectAccountingPages(text: string, first: number, last: number)
 }
 
 export async function workspaceUsage(
-  db: D1Database, workspaceId: string, userId: string, terms: WorkspaceEntitlements,
+  db: SqlDatabase, workspaceId: string, userId: string, terms: WorkspaceEntitlements,
 ) {
   const [answers, documentUsage, capacity] = await Promise.all([
     db.prepare(`SELECT COALESCE(SUM(units),0) AS used FROM ai_usage_ledger
@@ -66,9 +67,9 @@ export type UsageOperation = {
 };
 
 export async function reserveSubscriptionUsage(input: UsageOperation & {
-  units: number; requestHash: string; db?: D1Database; resume?: boolean;
+  units: number; requestHash: string; db?: SqlDatabase; resume?: boolean;
 }) {
-  const db = input.db ?? requireD1();
+  const db = input.db ?? requireDatabase();
   const { workspaceId, userId, metric, operationId, units, requestHash } = input;
   const terms = await workspaceEntitlements(db, workspaceId);
   if (terms.readOnly) throw new SubscriptionLimitError("WORKSPACE_TERM_EXPIRED");
@@ -107,13 +108,13 @@ export async function reserveSubscriptionUsage(input: UsageOperation & {
   throw new SubscriptionLimitError(previous.status === "released" ? "PLAN_LIMIT" : "USAGE_CONFLICT");
 }
 
-export function settleSubscriptionUsage(db: D1Database, input: UsageOperation, consumed: boolean) {
+export function settleSubscriptionUsage(db: SqlDatabase, input: UsageOperation, consumed: boolean) {
   return db.prepare(`UPDATE subscription_usage SET status=? WHERE workspace_id=? AND user_id=?
     AND metric=? AND operation_id=? AND status='reserved'`)
     .bind(consumed ? "consumed" : "released", input.workspaceId, input.userId, input.metric, input.operationId);
 }
 
-export async function companyMemberUsage(db: D1Database, workspaceId: string, periodStart: string) {
+export async function companyMemberUsage(db: SqlDatabase, workspaceId: string, periodStart: string) {
   return (await db.prepare(`WITH activity AS (
     SELECT user_id,'answers' AS metric,units FROM ai_usage_ledger
       WHERE workspace_id=? AND period_start=? AND feature='legal_chat' AND status='consumed'

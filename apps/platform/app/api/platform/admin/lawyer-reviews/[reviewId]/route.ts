@@ -1,7 +1,7 @@
 import { parseJsonRequest } from "../../../../../../lib/auth/input";
 import { assertSafeWrite } from "../../../../../../lib/auth/safe-write";
 import { requirePlatformStaffRequest, withPlatformStaffErrors } from "../../../../../../lib/auth/staff-http";
-import { requireD1 } from "../../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../../../lib/document-builder/storage/runtime";
 import { lawyerText } from "../../../../../../lib/platform/lawyer-localization";
 import { assertReviewId, lawyerReviewModerationSchema } from "../../../../../../lib/platform/lawyer-review-moderation";
 import { LawyerReviewModerationServiceError, moderateLawyerReview } from "../../../../../../lib/platform/lawyer-review-moderation-service";
@@ -17,7 +17,7 @@ async function patchLawyerReview(request: Request, context: Context) {
   let reviewId: string;
   try { reviewId = assertReviewId(rawReviewId); } catch { return Response.json({ code: "NOT_FOUND" }, { status: 404 }); }
   try {
-    const result = await moderateLawyerReview(requireD1(), {
+    const result = await moderateLawyerReview(requireDatabase(), {
       reviewId,
       moderatorUserId: staff.userId,
       decision: parsed.data.decision,

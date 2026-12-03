@@ -1,13 +1,13 @@
 import { requireApiUser, withApiErrors } from "../../../../lib/document-builder/auth/api";
 import { documentVisibilityScope } from "../../../../lib/document-builder/permissions/document-visibility";
-import { requireD1 } from "../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../lib/document-builder/storage/runtime";
 import { canManageTeam } from "../../../../lib/platform/permissions";
 import { workspaceForUser } from "../../../../lib/platform/workspace";
 
 export const GET = withApiErrors(async function GET() {
   const user = await requireApiUser();
   const workspace = await workspaceForUser(user);
-  const db = requireD1();
+  const db = requireDatabase();
   const documentVisibility = documentVisibilityScope(user.id, workspace.id);
   const eventDocumentId = "json_extract(CASE WHEN json_valid(e.metadata_json) THEN e.metadata_json ELSE '{}' END, '$.documentId')";
   const auditDocumentId = "json_extract(CASE WHEN json_valid(audit_event.metadata_json) THEN audit_event.metadata_json ELSE '{}' END, '$.documentId')";

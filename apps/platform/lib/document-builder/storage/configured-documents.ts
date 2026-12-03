@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../../storage/database";
 import { assertTemplatePlan } from "../template-access";
 import { resolvedDocument } from "../registry/published";
 import type { DocumentDefinition, QuestionnaireAnswers } from "../registry";
@@ -6,7 +7,7 @@ import { renderConfiguredDocument, type BuilderLanguage } from "../registry/engi
 import type { GenericStoredDocument, UserProfile } from "../types";
 import { getDocumentAccess } from "../permissions";
 import { ensureConfiguredTemplateSeed, isoNow, parseJson } from "./db";
-import { requireD1 } from "./runtime";
+import { requireDatabase } from "./runtime";
 import { workspaceForContentEditor } from "../../platform/workspace";
 
 export interface CreateConfiguredDocumentInput {
@@ -29,7 +30,7 @@ export interface CreateConfiguredDocumentInput {
 }
 
 type CreateConfiguredDocumentDependencies = {
-  db?: D1Database;
+  db?: SqlDatabase;
   workspace?: { id: string };
 };
 
@@ -76,7 +77,7 @@ export async function createConfiguredDocument(
   input: CreateConfiguredDocumentInput,
   dependencies: CreateConfiguredDocumentDependencies = {},
 ): Promise<GenericStoredDocument> {
-  const db = dependencies.db ?? requireD1();
+  const db = dependencies.db ?? requireDatabase();
   const workspace = dependencies.workspace ?? await workspaceForContentEditor(user);
   await assertTemplatePlan(input.definition.code, input.language, workspace.id, db);
   await ensureConfiguredTemplateSeed(input.definition, db);
@@ -135,7 +136,7 @@ export async function createConfiguredDocument(
 export async function loadConfiguredDocument(documentId: string, userId: string): Promise<GenericStoredDocument | null> {
   const access = await getDocumentAccess(documentId, userId);
   if (!access?.canView) return null;
-  const row = await requireD1().prepare(
+  const row = await requireDatabase().prepare(
     `SELECT d.id, d.owner_user_id AS ownerUserId, d.template_id AS templateId, d.template_code AS templateCode,
       d.template_version AS templateVersion, d.language, d.title, d.category, d.status, d.lender_name AS lenderName,
       d.borrower_name AS borrowerName, d.is_favorite AS isFavorite, d.archived_at AS archivedAt,

@@ -6,7 +6,7 @@ import {
 } from "../../../../lib/document-builder/auth/api";
 import { isoNow } from "../../../../lib/document-builder/storage/db";
 import {
-  requireD1,
+  requireDatabase,
   runtimeEnv,
 } from "../../../../lib/document-builder/storage/runtime";
 import {
@@ -176,7 +176,7 @@ function serialize(
 }
 
 async function accountIsLawyer(userId: string) {
-  return requireD1()
+  return requireDatabase()
     .prepare(
       "SELECT 1 AS permitted FROM user_profiles WHERE id=? AND account_type IN ('lawyer','business') LIMIT 1",
     )
@@ -185,7 +185,7 @@ async function accountIsLawyer(userId: string) {
 }
 
 async function ownProfile(userId: string) {
-  return requireD1()
+  return requireDatabase()
     .prepare(
       `SELECT p.id,p.display_name AS displayName,p.specialties_json AS specialtiesJson,
        p.languages_json AS languagesJson,p.status,p.marketplace_status AS marketplaceStatus,
@@ -213,7 +213,7 @@ async function ownProfile(userId: string) {
 }
 
 async function ownModerationHistory(profileId: string) {
-  const history = await requireD1().prepare(
+  const history = await requireDatabase().prepare(
     `SELECT m.profile_revision AS profileRevision,v.submission_version AS submissionVersion,m.decision,m.reason,
       m.created_at AS createdAt
      FROM lawyer_profile_moderation m
@@ -332,7 +332,7 @@ export const POST = withApiErrors(async function POST(request: Request) {
   const workspace = await workspaceForUser(user);
   const now = isoNow();
   const id = crypto.randomUUID();
-  const db = requireD1();
+  const db = requireDatabase();
   const value = parsed.data;
   const notification = localizedLawyerProfileStatusNotification(
     locale,
@@ -513,7 +513,7 @@ export const PATCH = withApiErrors(async function PATCH(request: Request) {
   );
   const workspace = await workspaceForUser(user);
   const now = isoNow();
-  const db = requireD1();
+  const db = requireDatabase();
   const auditId = crypto.randomUUID();
   const statusChanged = profile.marketplaceStatus !== marketplaceStatus;
   const notification = localizedLawyerProfileStatusNotification(

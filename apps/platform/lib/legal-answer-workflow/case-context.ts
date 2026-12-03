@@ -1,9 +1,10 @@
+import type { SqlDatabase, SqlStatement } from "../storage/database";
 import { isDeepStrictEqual } from "node:util";
 import { listUserMemories } from "../ai/user-memory";
 import type { IdentityKeyring } from "../auth/keyring";
 import { withinSignal } from "./lifetime";
 
-type Actor = { db: D1Database; workspaceId: string; userId: string; conversationId: string | null };
+type Actor = { db: SqlDatabase; workspaceId: string; userId: string; conversationId: string | null };
 type Fact = { id: string; statement: string; status: "confirmed" | "rejected"; updatedAt: string };
 type MemoryVersion = { id: string; category: string; scope: string; workspaceId: string | null;
   ciphertext: string; iv: string; keyVersion: string; updatedAt: string };
@@ -54,7 +55,7 @@ export function caseContextPublicationStatements(input: Actor & { receipt: CaseC
   if (facts.length > 200 || memories.length > 100) throw new Error("CASE_CONTEXT_LIMIT");
   const unchanged = (count: number) => input.db.prepare(`SELECT CASE WHEN changes()=? THEN 1
     ELSE json_extract('CASE_CONTEXT_CHANGED','$') END AS unchanged`).bind(count);
-  const statements: D1PreparedStatement[] = [];
+  const statements: SqlStatement[] = [];
   if (facts.length) {
     statements.push(input.db.prepare(`UPDATE confirmed_facts SET id=id WHERE conversation_id=?
       AND EXISTS (SELECT 1 FROM conversations WHERE id=? AND workspace_id=? AND owner_user_id=? AND status='active')

@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import {classifyLegalSourceUrl} from "./source-fetch";
 import {finishIndexedRetrievalCleanup, indexedRetrievalRemainingMs} from "../runtime/indexed-retrieval";
 import {readLexPublisherObservation} from "./lex-document-status";
@@ -5,7 +6,7 @@ import {createD1SourceObservationStore} from "./source-observation-store";
 import {createSourceObservationReader, isFreshSourceObservation, sourceObservationSchema, type SourceObservation} from "./source-observation";
 
 export function createSharedSourceObservationRefresh(input: {
-  db: D1Database; readPublisher?: (url: string,previous?:SourceObservation) => Promise<SourceObservation>;
+  db: SqlDatabase; readPublisher?: (url: string,previous?:SourceObservation) => Promise<SourceObservation>;
   now?: () => number; wait?: () => Promise<void>;
 }) {
   const now = input.now ?? Date.now;
@@ -83,7 +84,7 @@ export function createSharedSourceObservationRefresh(input: {
   };
 }
 
-export function createSharedLexDocumentObservationReader(db: D1Database,readPublisher?: (url:string,previous?:SourceObservation)=>Promise<SourceObservation>) {
+export function createSharedLexDocumentObservationReader(db: SqlDatabase,readPublisher?: (url:string,previous?:SourceObservation)=>Promise<SourceObservation>) {
   return createSourceObservationReader({store: createD1SourceObservationStore(db),
     readPublisher: createSharedSourceObservationRefresh({db,readPublisher})});
 }

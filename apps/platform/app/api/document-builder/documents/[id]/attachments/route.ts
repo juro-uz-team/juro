@@ -4,7 +4,7 @@ import { requireOwner } from "../../../../../../lib/document-builder/permissions
 import { isoNow } from "../../../../../../lib/document-builder/storage/db";
 import { deletePrivateObject, MAX_FILE_SIZE, sanitizeFileName, validateUploadBytes } from "../../../../../../lib/document-builder/storage/files";
 import { QuarantinedUploadError, quarantineScanAndStorePrivateObject } from "../../../../../../lib/document-builder/storage/quarantined-upload";
-import { requireD1 } from "../../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../../../lib/document-builder/storage/runtime";
 import { ArchiveInspectionError } from "../../../../../../lib/document-analysis/archive-inspector";
 import { MULTIPART_OVERHEAD_BYTES, requiredContentLength } from "../../../../../../lib/request-body";
 
@@ -45,7 +45,7 @@ export async function POST(request: Request, context: Context): Promise<Response
     });
     const now = isoNow();
     const visible = form.get("visibleToCollaborator") === "true";
-    const db = requireD1();
+    const db = requireDatabase();
     try {
       await db.batch([
         db.prepare("INSERT INTO document_files (id, workspace_id, document_id, owner_user_id, kind, r2_key, file_name, mime_type, size_bytes, sha256, archived_at, created_at, updated_at) VALUES (?, ?, ?, ?, 'attachment', ?, ?, ?, ?, ?, NULL, ?, ?)")
@@ -83,7 +83,7 @@ export async function PATCH(request: Request, context: Context): Promise<Respons
     if (!(await requireOwner(id, user.id))) return forbidden();
     const body = await request.json() as { attachmentId?: string; visibleToCollaborator?: boolean };
     if (!body.attachmentId) return badRequest("Не указано вложение.");
-    const result = await requireD1().prepare("UPDATE document_attachments SET visible_to_collaborator = ? WHERE id = ? AND document_id = ?")
+    const result = await requireDatabase().prepare("UPDATE document_attachments SET visible_to_collaborator = ? WHERE id = ? AND document_id = ?")
       .bind(body.visibleToCollaborator ? 1 : 0, body.attachmentId, id).run();
     if (!result.meta.changes) return notFound("Вложение не найдено.");
     return jsonResponse({ updated: true, visibleToCollaborator: Boolean(body.visibleToCollaborator) });
@@ -100,7 +100,7 @@ export async function DELETE(request: Request, context: Context): Promise<Respon
     if (!(await requireOwner(id, user.id))) return forbidden();
     const body = await request.json() as { attachmentId?: string };
     if (!body.attachmentId) return badRequest("Не указано вложение.");
-    const db = requireD1();
+    const db = requireDatabase();
     const attachment = await db.prepare(
       "SELECT f.id AS fileId, f.r2_key AS r2Key FROM document_attachments a JOIN document_files f ON f.id = a.file_id WHERE a.id = ? AND a.document_id = ? LIMIT 1",
     ).bind(body.attachmentId, id).first<{ fileId: string; r2Key: string }>();

@@ -1,5 +1,5 @@
 import { requireApiUser, withApiErrors } from "../../../../../../../../lib/document-builder/auth/api";
-import { requireD1, requireR2 } from "../../../../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase, requireObjectStore } from "../../../../../../../../lib/document-builder/storage/runtime";
 import {
   AnalysisRevisionError,
   analysisVersionForDownload,
@@ -15,11 +15,11 @@ export const GET = withApiErrors(async function GET(
   const workspace = await workspaceForUser(user);
   const { analysisId, versionId } = await context.params;
   try {
-    const db = requireD1();
+    const db = requireDatabase();
     const record = await analysisVersionForDownload(db, {
       analysisId, versionId, workspaceId: workspace.id, userId: user.id,
     });
-    const object = await verifiedAnalysisVersionObject(requireR2(), record);
+    const object = await verifiedAnalysisVersionObject(requireObjectStore(), record);
     await db.prepare(
       `INSERT INTO workspace_audit_events
        (id,workspace_id,actor_user_id,entity_type,entity_id,action,metadata_json,created_at)

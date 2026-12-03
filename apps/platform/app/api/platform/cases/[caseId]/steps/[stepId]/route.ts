@@ -5,7 +5,7 @@ import {
   withApiErrors,
 } from "../../../../../../../lib/document-builder/auth/api";
 import { isoNow } from "../../../../../../../lib/document-builder/storage/db";
-import { requireD1 } from "../../../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../../../../lib/document-builder/storage/runtime";
 import { actionPlanStepPatchSchema } from "../../../../../../../lib/platform/action-plan";
 import { calculateDeadline } from "../../../../../../../lib/platform/deadline-calculator";
 import { taskStatusForPlanStep, taskStatusIsTerminal } from "../../../../../../../lib/platform/task-status";
@@ -39,7 +39,7 @@ export const PATCH = withApiErrors(async function PATCH(
     }, parsed.error === "payload_too_large" ? 413 : 400);
   }
 
-  const db = requireD1();
+  const db = requireDatabase();
   const workspace = await workspaceForContentEditor(user);
   const owned = await db.prepare(
     "SELECT s.plan_id AS planId,s.due_at AS dueAt,p.current_revision AS planRevision FROM action_plan_steps s JOIN action_plans p ON p.id=s.plan_id JOIN cases c ON c.id=p.case_id WHERE s.id=? AND c.id=? AND c.workspace_id=? AND case_visible_to(c.id,?) LIMIT 1",

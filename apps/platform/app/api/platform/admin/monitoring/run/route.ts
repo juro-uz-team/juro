@@ -1,5 +1,5 @@
 import { assertSafeWrite } from "../../../../../../lib/document-builder/auth/api";
-import { requireD1, runtimeEnv } from "../../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase, runtimeEnv } from "../../../../../../lib/document-builder/storage/runtime";
 import { runLexMetadataMonitor } from "../../../../../../lib/legal/metadata-monitor";
 import {
   requirePlatformStaffRequest,
@@ -15,7 +15,7 @@ export const POST = withPlatformStaffErrors(async function POST(request: Request
   const result = await runLexMetadataMonitor({
     ...env,
     APP_ENV: env.APP_ENV ?? "development",
-    DB: requireD1(),
+    DB: requireDatabase(),
   }, {
     runType: "manual_metadata_monitor",
     // A protected operator action is deliberately limited to one RSS feed and

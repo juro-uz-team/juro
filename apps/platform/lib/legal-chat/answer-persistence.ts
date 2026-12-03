@@ -1,3 +1,4 @@
+import type { SqlStatement } from "../storage/database";
 import {legalChatResponseSchema,type LegalChatResponse} from "../ai/legal-chat-schema";
 import {beginAiRunFinalization,completeAiRunStatements,sha256Json,type CompleteAiRunInput} from "../ai/run-store";
 import type {AiBranchInput} from "../ai/branch-store";
@@ -60,7 +61,7 @@ export async function saveSignedInLegalAnswer(input:Completion&{
   const sourceVersionHash=await citationVersionHash(result,input.sources);
   const contentSha256=[...new Uint8Array(await crypto.subtle.digest("SHA-256",
     new TextEncoder().encode(input.branch.question)))].map(byte=>byte.toString(16).padStart(2,"0")).join("");
-  const statements:D1PreparedStatement[]=[];
+  const statements:SqlStatement[]=[];
   if(input.conversationId===null) {
     statements.push(input.db.prepare(`INSERT INTO conversations
       (id,workspace_id,owner_user_id,title,locale,status,created_at,updated_at)

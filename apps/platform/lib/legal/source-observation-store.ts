@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import {classifyLegalSourceUrl} from "./source-fetch";
 import {sourceObservationSchema, type SourceObservationStore} from "./source-observation";
 
@@ -9,7 +10,7 @@ function currentOfficialUrl(value: string): string {
   return reference.canonicalUrl;
 }
 
-export function createD1SourceObservationStore(db: D1Database): SourceObservationStore {
+export function createD1SourceObservationStore(db: SqlDatabase): SourceObservationStore {
   return {
     async get(url) {
       const row = await db.prepare(`SELECT observation_version AS version, official_url AS officialUrl,

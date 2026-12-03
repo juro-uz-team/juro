@@ -1,3 +1,4 @@
+import type { SqlDatabase, SqlStatement } from "../storage/database";
 import { randomUUID } from "node:crypto";
 import { identityLookupHmac, protectIdentityValue, type IdentityKeyring } from "../auth/keyring";
 
@@ -41,9 +42,9 @@ function automaticFacts(question: string): MemoryFact[] {
 
 /** Called before batch execution; all writes and the opt-in check commit with the answer. */
 export async function automaticAnswerMemoryStatements(input: {
-  db: D1Database; keyring?: IdentityKeyring; userId: string; workspaceId: string;
+  db: SqlDatabase; keyring?: IdentityKeyring; userId: string; workspaceId: string;
   question: string; conversationId: string; requestMessageId: string; now: string;
-}): Promise<D1PreparedStatement[]> {
+}): Promise<SqlStatement[]> {
   const candidates = automaticFacts(input.question);
   if (!input.keyring || !candidates.length) return [];
   const statements = [

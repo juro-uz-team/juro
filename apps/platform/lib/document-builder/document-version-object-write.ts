@@ -1,3 +1,4 @@
+import type { SqlDatabase, SqlStatement } from "../storage/database";
 const DEFAULT_GRACE_MS = 10 * 60 * 1_000;
 const DEFAULT_BATCH_SIZE = 25;
 
@@ -35,7 +36,7 @@ export type BuilderVersionObjectReconciliation = {
 };
 
 export async function createBuilderVersionObjectWrite(
-  db: D1Database,
+  db: SqlDatabase,
   input: {
     workspaceId: string;
     ownerUserId: string;
@@ -96,7 +97,7 @@ export async function createBuilderVersionObjectWrite(
 }
 
 export async function builderVersionObjectWriteByRequest(
-  db: D1Database,
+  db: SqlDatabase,
   workspaceId: string,
   ownerUserId: string,
   idempotencyKeySha256: string,
@@ -107,10 +108,10 @@ export async function builderVersionObjectWriteByRequest(
 }
 
 export function beginBuilderVersionObjectAttachment(
-  db: D1Database,
+  db: SqlDatabase,
   write: BuilderVersionObjectWrite,
   now: string,
-): D1PreparedStatement {
+): SqlStatement {
   return db.prepare(
     `UPDATE builder_document_version_object_writes
      SET status='attaching',last_error_code=NULL,updated_at=?
@@ -123,7 +124,7 @@ export function beginBuilderVersionObjectAttachment(
 }
 
 export async function recordBuilderVersionObjectWriteFailure(
-  db: D1Database,
+  db: SqlDatabase,
   write: BuilderVersionObjectWrite,
   errorCode: "R2_PUT_FAILED" | "D1_ATTACH_CONFLICT",
 ): Promise<void> {
@@ -138,7 +139,7 @@ export async function recordBuilderVersionObjectWriteFailure(
 }
 
 export async function requireAttachedBuilderVersionObjectWrite(
-  db: D1Database,
+  db: SqlDatabase,
   writeId: string,
   versionId: string,
 ): Promise<void> {
@@ -150,8 +151,8 @@ export async function requireAttachedBuilderVersionObjectWrite(
 }
 
 export async function reconcileBuilderVersionObjectWrites(input: {
-  db: D1Database;
-  bucket: R2Bucket;
+  db: SqlDatabase;
+  bucket: ObjectStore;
   now?: string;
   graceMs?: number;
   limit?: number;
@@ -224,7 +225,7 @@ export async function reconcileBuilderVersionObjectWrites(input: {
   return summary;
 }
 
-async function markAttached(db: D1Database, writeId: string, versionId: string, now: string): Promise<number> {
+async function markAttached(db: SqlDatabase, writeId: string, versionId: string, now: string): Promise<number> {
   const result = await db.prepare(
     `UPDATE builder_document_version_object_writes
      SET status='attached',version_id=?,last_error_code=NULL,updated_at=?,reconciled_at=?
@@ -234,7 +235,7 @@ async function markAttached(db: D1Database, writeId: string, versionId: string, 
 }
 
 async function markDeleted(
-  db: D1Database,
+  db: SqlDatabase,
   row: BuilderVersionObjectWrite,
   now: string,
 ): Promise<number> {
@@ -262,7 +263,7 @@ async function markDeleted(
 }
 
 async function releaseForRetry(
-  db: D1Database,
+  db: SqlDatabase,
   writeId: string,
   errorCode: "OBJECT_IDENTITY_MISMATCH" | "OBJECT_DELETE_UNCONFIRMED" | "OBJECT_DELETE_FAILED",
   now: string,

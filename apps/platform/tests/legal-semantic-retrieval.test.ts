@@ -24,11 +24,11 @@ test("semantic legal retrieval queries only Lex and returns deterministic ids", 
     return Response.json({ data: [{ index: 0, embedding: embedding() }] });
   };
   const index = (matches: string[]) => ({
-    query: async (_vector: number[], options?: VectorizeQueryOptions) => {
+    query: async (_vector: number[], options?: VectorQueryOptions) => {
       observedFilters.push(options?.filter);
       return { count: matches.length, matches: matches.map((id, position) => ({ id, score: 1 - position / 10 })) };
     },
-  }) as unknown as VectorizeIndex;
+  }) as unknown as VectorIndex;
   try {
     const result = await semanticLegalChunkRanks({
       APP_ENV: "staging",
@@ -48,7 +48,7 @@ test("semantic legal retrieval queries only Lex and returns deterministic ids", 
 test("embedding or Vectorize failure cannot manufacture a semantic result", async () => {
   const originalFetch = globalThis.fetch;
   globalThis.fetch = async () => new Response("unavailable", { status: 503 });
-  const emptyIndex = { query: async () => ({ count: 0, matches: [] }) } as unknown as VectorizeIndex;
+  const emptyIndex = { query: async () => ({ count: 0, matches: [] }) } as unknown as VectorIndex;
   try {
     const result = await semanticLegalChunkRanks({
       APP_ENV: "staging",

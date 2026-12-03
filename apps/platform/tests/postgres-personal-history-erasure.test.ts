@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../lib/storage/database";
 import assert from "node:assert/strict";
 import { randomBytes, randomUUID } from "node:crypto";
 import test from "node:test";
@@ -45,11 +46,11 @@ test("native account completion redacts owned history while preserving other pro
       VALUES (?,?,'scheduled','immediate',?,?,'email_otp',?,?,?)`, request, user, subject.hash, subject.keyVersion, now, now, now);
     const input = { requestId: request, subjectHash: subject.hash, subjectKeyVersion: subject.keyVersion,
       eventType: "scheduled" as const, deletionMode: "immediate" as const, summary: { scheduledPurgeAt: now }, createdAt: now };
-    const runtimeDb = db as unknown as D1Database;
+    const runtimeDb = db as unknown as SqlDatabase;
     await accountDeletionLifecycleStatement(runtimeDb, input, await createAccountDeletionLifecycleRecord(runtimeDb, input)).run();
     const removed: string[] = [];
     const outcome = await executeAccountDeletionPurge({ DB: runtimeDb,
-      BUCKET: { delete: async (keys: string | string[]) => { removed.push(...(Array.isArray(keys) ? keys : [keys])); } } as unknown as R2Bucket,
+      BUCKET: { delete: async (keys: string | string[]) => { removed.push(...(Array.isArray(keys) ? keys : [keys])); } } as unknown as ObjectStore,
       ACCOUNT_DELETION_PURGE_ENABLED: "true", IDENTITY_KEYRING: keyring,
     }, request, { now: () => new Date(now) });
     assert.equal(outcome.status, "completed");

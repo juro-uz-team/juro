@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import type { LocalSession } from "./session-management";
 
 export const platformStaffRoles = [
@@ -111,7 +112,7 @@ function validTimestamp(value: string | null): value is string {
 }
 
 export async function requirePlatformStaffAccess(
-  db: D1Database,
+  db: SqlDatabase,
   session: Pick<
     LocalSession,
     "sessionId" | "userId" | "assuranceLevel" | "mfaVerifiedAt"

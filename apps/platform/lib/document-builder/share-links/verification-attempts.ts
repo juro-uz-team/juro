@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../../storage/database";
 export const SIGNED_SHARE_ATTEMPT_LIMIT = 5;
 export const SIGNED_SHARE_ATTEMPT_WINDOW_MS = 15 * 60_000;
 export const SIGNED_SHARE_LOCK_MS = 15 * 60_000;
@@ -8,7 +9,7 @@ export type SignedShareAttemptReservation = Readonly<{
 }>;
 
 export async function reserveSignedShareAttempt(
-  db: D1Database,
+  db: SqlDatabase,
   shareId: string,
   now = new Date(),
 ): Promise<SignedShareAttemptReservation | null> {

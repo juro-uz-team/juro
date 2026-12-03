@@ -1,6 +1,7 @@
+import type { SqlDatabase } from "../storage/database";
 import { createHash } from "node:crypto";
 
-type Actor = { db: D1Database; workspaceId: string; userId: string; conversationId: string };
+type Actor = { db: SqlDatabase; workspaceId: string; userId: string; conversationId: string };
 type Message = { id: string; role: string; content: string; createdAt: string };
 const digest = (value: string) => createHash("sha256").update(value).digest("hex");
 

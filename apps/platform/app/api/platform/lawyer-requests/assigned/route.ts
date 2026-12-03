@@ -1,5 +1,5 @@
 import { requireApiUser, withApiErrors } from "../../../../../lib/document-builder/auth/api";
-import { requireD1 } from "../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../../lib/document-builder/storage/runtime";
 
 function response(body: unknown, status = 200) {
   return Response.json(body, { status, headers: { "cache-control": "private, no-store", pragma: "no-cache" } });
@@ -7,7 +7,7 @@ function response(body: unknown, status = 200) {
 
 export const GET = withApiErrors(async function GET() {
   const user = await requireApiUser();
-  const db = requireD1();
+  const db = requireDatabase();
   const requests = await db.prepare(
     `SELECT r.id,r.status,r.anonymized_summary AS anonymizedSummary,r.created_at AS createdAt,
       json_extract(r.requested_scope_json,'$.paidTransfer') AS paidTransfer,

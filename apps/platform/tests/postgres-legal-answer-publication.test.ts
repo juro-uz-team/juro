@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../lib/storage/database";
 import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
@@ -22,7 +23,7 @@ test("PostgreSQL early allowance handles aggregate values and preserves replay a
 });
 
 async function publicationFixture(database: PostgresDatabase) {
-  const db = database as unknown as D1Database;
+  const db = database as unknown as SqlDatabase;
   const userId = randomUUID(), workspaceId = randomUUID(), now = new Date().toISOString();
   await database.batch([
     database.prepare("INSERT INTO user_profiles(id,email,created_at,updated_at) VALUES(?,?,?,?)")

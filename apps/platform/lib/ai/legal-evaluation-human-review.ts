@@ -1,3 +1,4 @@
+import type { SqlDatabase, SqlStatement } from "../storage/database";
 import { z } from "zod";
 
 import { LEGAL_EVALUATION_CORPUS_VERSION } from "../../evaluation/legal-evaluation-contract";
@@ -35,7 +36,7 @@ export class LegalEvaluationHumanReviewError extends Error {
   }
 }
 
-async function scope(db: D1Database, evaluationRunId: string): Promise<{ scopeDigest: string; rows: ScopeRow[] }> {
+async function scope(db: SqlDatabase, evaluationRunId: string): Promise<{ scopeDigest: string; rows: ScopeRow[] }> {
   const result = await db.prepare(
     `SELECT attempt.id AS attemptId,attempt.scenario_id AS scenarioId,attempt.ai_run_id AS aiRunId,
       attempt.prompt_sha256 AS promptSha256,attempt.response_sha256 AS responseSha256,
@@ -64,7 +65,7 @@ async function scope(db: D1Database, evaluationRunId: string): Promise<{ scopeDi
   return { scopeDigest: (await sha256Json({ evaluationRunId, corpusVersion: LEGAL_EVALUATION_CORPUS_VERSION, rows: digestRows })).toUpperCase(), rows };
 }
 
-async function existing(db: D1Database, evaluationRunId: string, scopeDigest: string, reviewerUserId: string) {
+async function existing(db: SqlDatabase, evaluationRunId: string, scopeDigest: string, reviewerUserId: string) {
   return db.prepare(
     `SELECT id,event_hash AS eventHash,created_at AS createdAt,reviewer_user_id AS reviewerUserId,disposition
      FROM legal_evaluation_human_attestations
@@ -72,7 +73,7 @@ async function existing(db: D1Database, evaluationRunId: string, scopeDigest: st
   ).bind(evaluationRunId, scopeDigest, reviewerUserId).first<StoredAttestation>();
 }
 
-async function materializedRecords(db: D1Database, evaluationRunId: string, reviewerUserId: string) {
+async function materializedRecords(db: SqlDatabase, evaluationRunId: string, reviewerUserId: string) {
   const result = await db.prepare(
     `SELECT event_hash AS eventHash FROM legal_evaluation_human_review_records
      WHERE evaluation_run_id=? AND reviewer_user_id=? ORDER BY created_at,id`,
@@ -81,7 +82,7 @@ async function materializedRecords(db: D1Database, evaluationRunId: string, revi
 }
 
 async function materialize(input: {
-  db: D1Database; staff: PlatformStaffAccess; evaluationRunId: string;
+  db: SqlDatabase; staff: PlatformStaffAccess; evaluationRunId: string;
   attestation: StoredAttestation; rows: ScopeRow[]; now: Date;
 }) {
   if (input.attestation.disposition !== "confirmed_correct") {
@@ -94,7 +95,7 @@ async function materialize(input: {
   if (prior.length !== 0) throw new LegalEvaluationHumanReviewError("LEGAL_EVALUATION_HUMAN_REVIEW_INTEGRITY_FAILED");
   const createdBase = input.now.getTime();
   let previousHash = ZERO_HASH;
-  const statements: D1PreparedStatement[] = [];
+  const statements: SqlStatement[] = [];
   for (const [index, row] of input.rows.entries()) {
     const createdAt = new Date(createdBase + index).toISOString();
     const event = {
@@ -125,7 +126,7 @@ async function materialize(input: {
   return { action: "materialize" as const, materializedCount: input.rows.length, eventHash: previousHash.toLowerCase(), replay: false };
 }
 
-export async function executeLegalEvaluationHumanReview(input: { db: D1Database; staff: PlatformStaffAccess; request: LegalEvaluationHumanReviewRequest; now?: Date }) {
+export async function executeLegalEvaluationHumanReview(input: { db: SqlDatabase; staff: PlatformStaffAccess; request: LegalEvaluationHumanReviewRequest; now?: Date }) {
   if (input.staff.capability !== "ai.quality.review" || !input.staff.assignmentIds[0] || !input.staff.mfaVerifiedAt) throw new LegalEvaluationHumanReviewError("LEGAL_EVALUATION_HUMAN_REVIEW_INTEGRITY_FAILED");
   const now = input.now ?? new Date();
   if (!Number.isFinite(now.getTime())) throw new LegalEvaluationHumanReviewError("LEGAL_EVALUATION_HUMAN_REVIEW_INVALID");

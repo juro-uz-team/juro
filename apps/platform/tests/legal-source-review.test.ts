@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../lib/storage/database";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { PlatformStaffAccessError } from "../lib/auth/staff-access";
@@ -51,7 +52,7 @@ class FakeR2Bucket {
     return object ? { key, size: object.bytes.byteLength } : null;
   }
 
-  async get(key: string): Promise<R2ObjectBody | null> {
+  async get(key: string): Promise<StoredObjectBody | null> {
     const object = this.objects.get(key);
     if (!object) return null;
     const bytes = object.bytes.slice();
@@ -81,13 +82,13 @@ class FakeR2Bucket {
       json: async <T>() => JSON.parse(new TextDecoder().decode(bytes)) as T,
       blob: async () => new Blob([bytes]),
       writeHttpMetadata() {},
-    } as R2ObjectBody;
+    } as StoredObjectBody;
   }
 
   async put(
     key: string,
     value: unknown,
-    options?: R2PutOptions,
+    options?: ObjectWriteOptions,
   ): Promise<{ key: string }> {
     let bytes: Uint8Array;
     if (value instanceof Uint8Array) bytes = value.slice();
@@ -109,12 +110,12 @@ class FakeR2Bucket {
 const REVIEW_AT = new Date("2026-07-28T01:10:00.000Z");
 
 function reviewEnv(
-  db: D1Database,
+  db: SqlDatabase,
   bucket: FakeR2Bucket,
 ): LegalSourceReviewEnv & LegalSourceAcquisitionEnv {
   return {
     DB: db,
-    BUCKET: bucket as unknown as R2Bucket,
+    BUCKET: bucket as unknown as ObjectStore,
     APP_ENV: "development",
     LEGAL_ADVICE_INGESTION_ENABLED: "false",
   };
@@ -846,8 +847,8 @@ test("publication atomically creates verified reading rows and immutable evidenc
         EMBEDDING_MODEL: "text-embedding-3-large",
         LEX_UZ_INDEX: { upsert: async (vectors: IndexedVector[]) => {
           upserted.push(...vectors); return { ids: vectors.map((vector: IndexedVector) => vector.id) };
-        } } as unknown as VectorizeIndex,
-        ADVICE_UZ_INDEX: { upsert: async () => ({ ids: [] }) } as unknown as VectorizeIndex,
+        } } as unknown as VectorIndex,
+        ADVICE_UZ_INDEX: { upsert: async () => ({ ids: [] }) } as unknown as VectorIndex,
       }, result.versionId, { now: new Date("2026-07-28T01:15:30.000Z") });
       assert.equal(indexed.indexedChunks, result.chunkCount);
       assert.equal(upserted.length, result.chunkCount);

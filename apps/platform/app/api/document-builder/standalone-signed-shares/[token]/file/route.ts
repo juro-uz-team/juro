@@ -1,7 +1,7 @@
 import { apiError, forbidden, notFound } from "../../../../../../lib/document-builder/auth/responses";
 import { sha256 } from "../../../../../../lib/document-builder/share-links/crypto";
 import { getPrivateObject, sanitizeFileName } from "../../../../../../lib/document-builder/storage/files";
-import { requireD1 } from "../../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../../../lib/document-builder/storage/runtime";
 
 export const dynamic = "force-dynamic";
 type Context = { params: Promise<{ token: string }> };
@@ -21,7 +21,7 @@ export async function GET(request: Request, context: Context): Promise<Response>
     const session = cookieValue(request, "juro_signed_share_session");
     if (!session) return forbidden("Доступ запрещён");
     const [tokenHash, sessionHash] = await Promise.all([sha256(token), sha256(session)]);
-    const record = await requireD1().prepare(
+    const record = await requireDatabase().prepare(
       `SELECT f.r2_key AS r2Key, f.file_name AS fileName, s.expires_at AS expiresAt,
        s.deactivated_at AS deactivatedAt, s.deleted_at AS deletedAt, f.archived_at AS archivedAt,
        ss.expires_at AS sessionExpiresAt

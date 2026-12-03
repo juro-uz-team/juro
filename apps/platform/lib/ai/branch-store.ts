@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 export const AI_MESSAGE_OPERATIONS = ["new", "follow_up", "edit", "regenerate"] as const;
 
 export type AiMessageOperation = (typeof AI_MESSAGE_OPERATIONS)[number];
@@ -34,7 +35,7 @@ export class AiBranchInputError extends Error {
 }
 
 export async function listAiBranches(input: {
-  db: D1Database;
+  db: SqlDatabase;
   conversationId: string;
   workspaceId: string;
   userId: string;
@@ -63,7 +64,7 @@ export async function listAiBranches(input: {
  * presented as another version of the previous answer.
  */
 export async function listAiAnswerVersions(input: {
-  db: D1Database;
+  db: SqlDatabase;
   conversationId: string;
   workspaceId: string;
   userId: string;
@@ -126,7 +127,7 @@ export async function listAiAnswerVersions(input: {
 }
 
 export async function deleteAiConversation(input: {
-  db: D1Database;
+  db: SqlDatabase;
   conversationId: string;
   workspaceId: string;
   userId: string;
@@ -154,7 +155,7 @@ export async function deleteAiConversation(input: {
   // message_versions.source_message_id and message_branches.forked_from_message_id
   // use ON DELETE SET NULL, while both tables intentionally reject updates.
   // Remove those immutable dependants first so the conversation cascade never
-  // attempts a forbidden FK-driven update. D1 batch keeps the sequence atomic.
+  // attempts a forbidden FK-driven update. PostgreSQL batch keeps the sequence atomic.
   const claimed = () => input.db.prepare(`SELECT CASE WHEN changes()=1 THEN 1
     ELSE json_extract('CONVERSATION_DELETE_FENCE_FAILED','$') END AS owned`);
   try { await input.db.batch([
@@ -229,7 +230,7 @@ export async function deleteAiConversation(input: {
     if (busy) return "busy";
     throw error;
   }
-  // D1 batch metadata is not a reliable deletion acknowledgement across all
+  // PostgreSQL batch metadata is not a reliable deletion acknowledgement across all
   // runtimes. Read the tenant-owned row after the atomic batch instead.
   const remaining = await input.db.prepare(
     `SELECT EXISTS(

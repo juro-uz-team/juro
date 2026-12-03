@@ -4,7 +4,7 @@ import {
   requireApiUser,
   withApiErrors,
 } from "../../../../../../lib/document-builder/auth/api";
-import { requireD1 } from "../../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../../../lib/document-builder/storage/runtime";
 import {
   LawyerPhoneContactError,
   revealLawyerRequestPhone,
@@ -33,7 +33,7 @@ export const POST = withApiErrors(async function POST(
   }
   try {
     const phone = await revealLawyerRequestPhone({
-      db: requireD1(),
+      db: requireDatabase(),
       identity: runtimeIdentityProtection(),
       requestId,
       userId: user.id,

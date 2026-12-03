@@ -1,3 +1,4 @@
+import type { SqlDatabase, SqlResult, SqlStatement } from "../storage/database";
 import { sha256 } from "./crypto";
 
 const GENESIS_HASH = "0".repeat(64);
@@ -52,7 +53,7 @@ function canonicalJson(value: Record<string, unknown> | null | undefined) {
 }
 
 async function chainHead(
-  db: D1Database,
+  db: SqlDatabase,
   userId: string,
 ): Promise<string> {
   const row = await db.prepare(
@@ -71,7 +72,7 @@ async function chainHead(
 }
 
 export async function createSecurityEventRecord(
-  db: D1Database,
+  db: SqlDatabase,
   input: SecurityEventInput,
 ): Promise<SecurityEventRecord> {
   const id = input.id ?? crypto.randomUUID();
@@ -97,11 +98,11 @@ export async function createSecurityEventRecord(
 }
 
 function eventStatement(
-  db: D1Database,
+  db: SqlDatabase,
   input: SecurityEventInput,
   record: SecurityEventRecord,
   guard?: SecurityEventGuard,
-): D1PreparedStatement {
+): SqlStatement {
   if (
     guard
     && (
@@ -154,16 +155,16 @@ function isChainConflict(error: unknown): boolean {
 }
 
 /**
- * Runs state changes and their audit event in one D1 transaction. The unique
+ * Runs state changes and their audit event in one PostgreSQL transaction. The unique
  * (user_id, previous_hash) index rejects chain forks; a concurrent writer is
  * retried against the new head.
  */
 export async function batchWithSecurityEvent(
-  db: D1Database,
+  db: SqlDatabase,
   input: SecurityEventInput,
-  statements: (record: SecurityEventRecord) => D1PreparedStatement[],
+  statements: (record: SecurityEventRecord) => SqlStatement[],
   eventGuard?: SecurityEventGuard,
-): Promise<D1Result[]> {
+): Promise<SqlResult[]> {
   let lastError: unknown;
   for (let attempt = 0; attempt < MAX_CHAIN_RETRIES; attempt += 1) {
     const record = await createSecurityEventRecord(db, input);

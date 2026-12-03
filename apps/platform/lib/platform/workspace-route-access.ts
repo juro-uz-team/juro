@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 export type WorkspaceRouteOption = {
   id: string;
   name: string;
@@ -18,7 +19,7 @@ type WorkspaceAccessRow = {
 };
 
 export async function workspaceForUserByIdInDatabase(
-  db: D1Database,
+  db: SqlDatabase,
   userId: string,
   workspaceId: string,
   options: { activate?: boolean; source?: WorkspaceRouteSource } = {},

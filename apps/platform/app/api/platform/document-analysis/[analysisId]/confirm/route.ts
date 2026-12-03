@@ -3,7 +3,7 @@ import { parseJsonRequest } from "../../../../../../lib/auth/input";
 import { workspaceEntitlements } from "../../../../../../lib/billing/entitlements";
 import { SubscriptionLimitError, workspaceUsage } from "../../../../../../lib/billing/usage";
 import { assertSafeWrite, requireApiUser, withApiErrors } from "../../../../../../lib/document-builder/auth/api";
-import { requireD1 } from "../../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../../../lib/document-builder/storage/runtime";
 import { workspaceForContentEditor } from "../../../../../../lib/platform/workspace";
 
 export const POST = withApiErrors(async function POST(
@@ -14,7 +14,7 @@ export const POST = withApiErrors(async function POST(
   const user = await requireApiUser();
   const workspace = await workspaceForContentEditor(user, request.headers.get("x-juro-workspace-id"));
   const { analysisId } = await params;
-  const db = requireD1();
+  const db = requireDatabase();
   const input = await parseJsonRequest(request, z.object({
     pages: z.number().int().positive(),
     first: z.number().int().positive().optional(),

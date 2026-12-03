@@ -13,7 +13,7 @@ import {
   requireApiUser,
   withApiErrors,
 } from "../../../../../../lib/document-builder/auth/api";
-import { requireD1 } from "../../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../../../lib/document-builder/storage/runtime";
 
 function response(body: unknown, status = 200, cookies: string[] = []) {
   const headers = new Headers({
@@ -49,7 +49,7 @@ export const DELETE = withApiErrors(async function DELETE(
       400,
     );
   }
-  const db = requireD1();
+  const db = requireDatabase();
   const current = await localSessionFromCookie(
     db,
     request.headers.get("cookie"),

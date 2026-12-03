@@ -4,7 +4,7 @@ export type LegalSemanticSearchEnv = {
   APP_ENV?: "development" | "staging" | "production";
   OPENAI_API_KEY?: string;
   EMBEDDING_MODEL?: string;
-  LEX_UZ_INDEX?: VectorizeIndex;
+  LEX_UZ_INDEX?: VectorIndex;
 };
 
 export type LegalSemanticSearchResult = {
@@ -60,7 +60,7 @@ async function embedQuery(
 }
 
 /**
- * Returns only deterministic vector ids. Callers must still use D1 to reload
+ * Returns only deterministic vector ids. Callers must still use PostgreSQL to reload
  * and cryptographically revalidate current publication evidence before a
  * result enters a legal prompt.
  */

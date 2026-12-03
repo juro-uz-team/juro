@@ -1,3 +1,4 @@
+import type { SqlDatabase, SqlStatement } from "../storage/database";
 import { legalAnswerDeadlineMs } from "./deadline";
 import { createHash, randomUUID } from "node:crypto";
 import { isDeepStrictEqual } from "node:util";
@@ -14,7 +15,7 @@ import type { IdentityKeyring } from "../auth/keyring";
 
 type SignedPublication = {
   submittedAt: number; deadlineMs: number;
-  db: D1Database; workspaceId: string; userId: string; runId: string; ledgerId: string;
+  db: SqlDatabase; workspaceId: string; userId: string; runId: string; ledgerId: string;
   idempotencyKey: string; conversationId: string | null; question: string;
   model: string; response: LegalChatResponse; signal: AbortSignal;
   citations?: readonly CitationRecord[];
@@ -54,7 +55,7 @@ export async function persistSignedInAnswer(input: SignedPublication) {
     THEN 1 ELSE json_extract('PUBLICATION_DEADLINE_EXCEEDED','$') END AS live`).bind(deadlineAt);
   const claimed = () => input.db.prepare(`SELECT CASE WHEN changes()=1 THEN 1
     ELSE json_extract('PUBLICATION_FENCE_FAILED','$') END AS owned`);
-  const statements: D1PreparedStatement[] = [
+  const statements: SqlStatement[] = [
     deadlineFence(),
     // A matching no-op write locks membership until commit, including against revocation.
     input.db.prepare(`UPDATE workspace_members SET updated_at=updated_at

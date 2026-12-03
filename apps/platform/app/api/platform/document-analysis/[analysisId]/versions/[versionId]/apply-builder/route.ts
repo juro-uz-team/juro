@@ -1,7 +1,8 @@
+import type { SqlDatabase } from "../../../../../../../../lib/storage/database";
 import { z } from "zod";
 import { assertSafeWrite, requireApiUser, withApiErrors } from "../../../../../../../../lib/document-builder/auth/api";
 import { jsonResponse } from "../../../../../../../../lib/document-builder/auth/responses";
-import { requireD1, requireR2 } from "../../../../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase, requireObjectStore } from "../../../../../../../../lib/document-builder/storage/runtime";
 import { applyProjectedDocumentContentVersion } from "../../../../../../../../lib/document-builder/document-versions";
 import {
   AnalysisRevisionError,
@@ -33,7 +34,7 @@ export const POST = withApiErrors(async function POST(
   if (!/^[A-Za-z0-9._:-]{16,200}$/.test(idempotencyKey)) {
     return jsonResponse({ code: "BUILDER_ANALYSIS_IDEMPOTENCY_REQUIRED", error: "Повторите действие из интерфейса конструктора." }, { status: 400 });
   }
-  const db = requireD1();
+  const db = requireDatabase();
   const source = await builderSource(db, analysisId, workspace.id, user.id);
   if (!source) return jsonResponse({ code: "BUILDER_ANALYSIS_SOURCE_NOT_FOUND", error: "Этот анализ не связан с вашим документом конструктора." }, { status: 404 });
   if (parsed.data.sourceRevision !== source.sourceRevision) {
@@ -46,11 +47,11 @@ export const POST = withApiErrors(async function POST(
     if (analysisVersion.sourceKind !== "corrected") {
       return jsonResponse({ code: "BUILDER_ANALYSIS_VERSION_INVALID", error: "В конструктор можно применить только исправленную версию." }, { status: 409 });
     }
-    const object = await verifiedAnalysisVersionObject(requireR2(), analysisVersion);
+    const object = await verifiedAnalysisVersionObject(requireObjectStore(), analysisVersion);
     const finalContent = await object.text();
     const result = await applyProjectedDocumentContentVersion({
       db,
-      bucket: requireR2(),
+      bucket: requireObjectStore(),
       documentId: source.documentId,
       workspaceId: workspace.id,
       ownerUserId: user.id,
@@ -85,7 +86,7 @@ export const POST = withApiErrors(async function POST(
 });
 
 async function builderSource(
-  db: D1Database,
+  db: SqlDatabase,
   analysisId: string,
   workspaceId: string,
   userId: string,

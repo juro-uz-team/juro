@@ -1,3 +1,4 @@
+import type { SqlDatabase, SqlStatement } from "../storage/database";
 import { aiAnswerCeilingQuery, effectiveAiAnswerLimit, type AnswerPeriod } from "../billing/entitlements";
 import { AI_RESERVATION_TTL_MS } from "./reservation-policy";
 
@@ -46,7 +47,7 @@ export class AiRunConflictError extends Error {
 }
 
 type ReserveInput = {
-  db: D1Database;
+  db: SqlDatabase;
   workspaceId: string;
   userId: string;
   idempotencyKey: string;
@@ -142,7 +143,7 @@ export async function reserveAiRun(input: ReserveInput): Promise<AiRunReservatio
 }
 
 async function resolveExistingReservation(
-  db: D1Database,
+  db: SqlDatabase,
   registryKey: string,
   requestHash: string,
   workspaceId: string,
@@ -189,7 +190,7 @@ async function resolveExistingReservation(
 }
 
 export async function readAiRunStatus(input: {
-  db: D1Database;
+  db: SqlDatabase;
   workspaceId: string;
   userId: string;
   idempotencyKey: string;
@@ -247,7 +248,7 @@ export async function readAiRunStatus(input: {
 }
 
 async function expireStaleReservation(
-  db: D1Database,
+  db: SqlDatabase,
   registryKey: string,
   row: { status: string; resultRef: string | null; updatedAt: string },
 ): Promise<boolean> {
@@ -288,7 +289,7 @@ export async function beginAiRunFinalization(input: Pick<CompleteAiRunInput, "db
 /** Renew only an unexpired reservation owned by this execution. A delayed
  * heartbeat cannot revive an expired, cancelled or finalized run. */
 export async function renewAiRunReservation(input: {
-  db: D1Database; runId: string; workspaceId: string; userId: string; now?: number;
+  db: SqlDatabase; runId: string; workspaceId: string; userId: string; now?: number;
 }): Promise<boolean> {
   const time = input.now ?? Date.now();
   const now = new Date(time).toISOString();
@@ -308,7 +309,7 @@ export async function renewAiRunReservation(input: {
 }
 
 export type CompleteAiRunInput = {
-  db: D1Database;
+  db: SqlDatabase;
   runId: string;
   ledgerId: string;
   workspaceId: string;
@@ -331,7 +332,7 @@ export type CompleteAiRunInput = {
   legalDatabaseAsOf?: string;
 };
 
-export function completeAiRunStatements(input: CompleteAiRunInput): D1PreparedStatement[] {
+export function completeAiRunStatements(input: CompleteAiRunInput): SqlStatement[] {
   const now = isoNow();
   const registryKey = `legal-chat:${input.workspaceId}:${input.userId}:${input.idempotencyKey}`;
   return [
@@ -375,7 +376,7 @@ export async function completeAiRun(input: CompleteAiRunInput): Promise<void> {
 }
 
 export async function failAiRun(input: {
-  db: D1Database;
+  db: SqlDatabase;
   runId: string;
   ledgerId: string;
   workspaceId: string;

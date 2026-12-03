@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import {LegalContextCapacityError} from "./context-capacity";
 import { AI_MESSAGE_OPERATIONS, AiBranchInputError, listAiAnswerVersions,
   type AiBranchInput, type AiMessageOperation } from "../ai/branch-store";
@@ -27,7 +28,7 @@ export function contextTurns(turns: readonly AiConversationTurn[], operations: R
   return active;
 }
 
-type ConversationOwner = { db: D1Database; workspaceId: string; userId: string; conversationId: string | null };
+type ConversationOwner = { db: SqlDatabase; workspaceId: string; userId: string; conversationId: string | null };
 type SelectedTurn = { branchId: string | null; requestMessageId: string; responseMessageId: string; question: string; createdAt: string };
 const CONTEXT_BRANCH_LIMIT=200;
 const CONTEXT_READ_PAGE=40;

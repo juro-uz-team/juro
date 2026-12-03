@@ -1,3 +1,4 @@
+import type { SqlDatabase, SqlStatement } from "../storage/database";
 import { z } from "zod";
 import { workspaceEntitlements } from "../billing/entitlements";
 import { sanitizeFileName } from "../document-builder/storage/file-validation";
@@ -71,8 +72,8 @@ export type BuilderAnalysisResult = {
 };
 
 export async function startBuilderDocumentAnalysis(input: {
-  db: D1Database;
-  bucket: R2Bucket;
+  db: SqlDatabase;
+  bucket: ObjectStore;
   workspaceId: string;
   userId: string;
   documentId: string;
@@ -141,7 +142,7 @@ export async function startBuilderDocumentAnalysis(input: {
     fileName,
     sizeBytes: bytes.byteLength,
   };
-  const statements: D1PreparedStatement[] = [
+  const statements: SqlStatement[] = [
     input.db.prepare(
       `INSERT INTO document_files
        (id,workspace_id,document_id,owner_user_id,kind,r2_key,file_name,mime_type,size_bytes,sha256,archived_at,created_at,updated_at)
@@ -211,8 +212,8 @@ function isDocumentAnalysisQuotaError(error: unknown): boolean {
 }
 
 async function finalizeSnapshot(
-  db: D1Database,
-  bucket: R2Bucket,
+  db: SqlDatabase,
+  bucket: ObjectStore,
   handoff: HandoffRow,
   bytes: Uint8Array,
   replayed: boolean,
@@ -272,7 +273,7 @@ async function finalizeSnapshot(
   return publicResult(ready, replayed);
 }
 
-async function assertEntitled(db: D1Database, workspaceId: string, mode: BuilderAnalysisMode): Promise<void> {
+async function assertEntitled(db: SqlDatabase, workspaceId: string, mode: BuilderAnalysisMode): Promise<void> {
   const entitlements = await workspaceEntitlements(db, workspaceId);
   if ((mode === "full" && !entitlements.fullDocumentAnalysis)
     || (mode === "expert" && !entitlements.expertDocumentAnalysis)) {
@@ -281,7 +282,7 @@ async function assertEntitled(db: D1Database, workspaceId: string, mode: Builder
 }
 
 async function loadDocument(
-  db: D1Database,
+  db: SqlDatabase,
   documentId: string,
   workspaceId: string,
   userId: string,
@@ -300,7 +301,7 @@ async function loadDocument(
 }
 
 async function loadHandoff(
-  db: D1Database,
+  db: SqlDatabase,
   workspaceId: string,
   userId: string,
   idempotencyKeySha256: string,
@@ -318,7 +319,7 @@ async function loadHandoff(
   ).bind(workspaceId, userId, idempotencyKeySha256).first<HandoffRow>();
 }
 
-async function loadHandoffById(db: D1Database, id: string): Promise<HandoffRow | null> {
+async function loadHandoffById(db: SqlDatabase, id: string): Promise<HandoffRow | null> {
   return db.prepare(
     `SELECT handoff.id,handoff.workspace_id AS workspaceId,handoff.user_id AS userId,
       handoff.document_id AS documentId,handoff.document_revision AS documentRevision,
@@ -344,7 +345,7 @@ function assertReplayMatches(
   }
 }
 
-async function putVerifiedSnapshot(bucket: R2Bucket, row: HandoffRow, bytes: Uint8Array): Promise<void> {
+async function putVerifiedSnapshot(bucket: ObjectStore, row: HandoffRow, bytes: Uint8Array): Promise<void> {
   let object = await bucket.head(row.r2Key);
   if (!object) {
     object = await bucket.put(row.r2Key, bytes, {
@@ -367,7 +368,7 @@ async function putVerifiedSnapshot(bucket: R2Bucket, row: HandoffRow, bytes: Uin
   }
 }
 
-async function recordFailure(db: D1Database, row: HandoffRow, code: string): Promise<void> {
+async function recordFailure(db: SqlDatabase, row: HandoffRow, code: string): Promise<void> {
   await db.prepare(
     `UPDATE builder_document_analysis_handoffs
      SET attempt_count=attempt_count+1,last_error_code=?,updated_at=?

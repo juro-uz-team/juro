@@ -38,7 +38,7 @@ import {
 } from "../../../../../lib/document-builder/auth/api";
 import { localizedRequestFormatError } from "../../../../../lib/auth/request-locale";
 import {
-  requireD1,
+  requireDatabase,
   runtimeEnv,
 } from "../../../../../lib/document-builder/storage/runtime";
 import { renderJuroAuthEmail } from "../../../../../lib/auth/transactional-email";
@@ -129,7 +129,7 @@ async function recentEmailChangeSession(
     minimumAssurance: "primary",
     now,
   });
-  if (await hasActiveMfa(requireD1(), session.userId)) {
+  if (await hasActiveMfa(requireDatabase(), session.userId)) {
     requireRecentLocalSession(session, {
       now,
       minimumAssurance: "mfa",
@@ -306,7 +306,7 @@ export const GET = withApiErrors(async function GET(request: Request) {
     }
     throw error;
   }
-  const active = await activeEmailChangeStatus(requireD1(), {
+  const active = await activeEmailChangeStatus(requireDatabase(), {
     identityContext: runtimeIdentityProtection(),
     userId: session.userId,
     sessionId: session.sessionId,
@@ -338,7 +338,7 @@ export const POST = withApiErrors(async function POST(request: Request) {
   if (body.action === "cancel") {
     try {
       const session = await localSessionForRequest(request);
-      await invalidateEmailChangeChallenge(requireD1(), {
+      await invalidateEmailChangeChallenge(requireDatabase(), {
         challengeId: body.challengeId,
         userId: session.userId,
         sessionId: session.sessionId,
@@ -369,7 +369,7 @@ export const POST = withApiErrors(async function POST(request: Request) {
     if (response) return response;
     throw error;
   }
-  const db = requireD1();
+  const db = requireDatabase();
 
   if (body.action === "request_codes") {
     const newEmail = normalizeEmail(body.newEmail);

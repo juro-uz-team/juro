@@ -1,11 +1,11 @@
 import { assertSafeWrite, requireApiUser } from "../../../../../lib/document-builder/auth/api";
 import { apiError, badRequest, forbidden, jsonResponse, notFound } from "../../../../../lib/document-builder/auth/responses";
 import { addActivity, addNotification, isoNow } from "../../../../../lib/document-builder/storage/db";
-import { requireR2 } from "../../../../../lib/document-builder/storage/runtime";
+import { requireObjectStore } from "../../../../../lib/document-builder/storage/runtime";
 import { getDocumentAccess, loadStoredDocument, requireOwner } from "../../../../../lib/document-builder/permissions";
 import { ACCEPTED_COLLABORATOR_JOIN_SQL } from "../../../../../lib/document-builder/permissions/collaboration-policy";
 import { workspaceForContentEditor } from "../../../../../lib/platform/workspace";
-import { requireD1 } from "../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../../lib/document-builder/storage/runtime";
 import { saveDocumentSchema } from "../../../../../lib/document-builder/validation/schema";
 import { createDocumentVersion } from "../../../../../lib/document-builder/document-versions";
 
@@ -23,7 +23,7 @@ export async function GET(request: Request, context: Context): Promise<Response>
     }
     const document = await loadStoredDocument(id, user.id);
     if (!document) return notFound();
-    const db = requireD1();
+    const db = requireDatabase();
     if (document.accessRole === "collaborator") {
       const collaboration = await db.prepare(
         "SELECT id, opened_at AS openedAt FROM document_collaborators WHERE document_id = ? AND user_id = ? LIMIT 1",
@@ -69,7 +69,7 @@ export async function PUT(request: Request, context: Context): Promise<Response>
     if (access.workspaceId) await workspaceForContentEditor(user, access.workspaceId);
     const parsed = saveDocumentSchema.safeParse(await request.json());
     if (!parsed.success) return badRequest("Не удалось проверить данные документа.", "INVALID_DOCUMENT");
-    const db = requireD1();
+    const db = requireDatabase();
     if (parsed.data.revision && parsed.data.revision !== access.document.revision) {
       return jsonResponse({ error: "Документ был изменён в другой вкладке. Обновите страницу перед сохранением.", code: "REVISION_CONFLICT", currentRevision: access.document.revision }, { status: 409 });
     }
@@ -103,7 +103,7 @@ export async function PATCH(request: Request, context: Context): Promise<Respons
     const access = await requireOwner(id, user.id);
     if (!access) return forbidden();
     const body = await request.json() as { action?: string; title?: string; value?: boolean };
-    const db = requireD1();
+    const db = requireDatabase();
     const now = isoNow();
     if (body.action === "rename") {
       const title = body.title?.trim();
@@ -136,7 +136,7 @@ export async function PATCH(request: Request, context: Context): Promise<Respons
       if (access.document.status !== "Готов") return badRequest("Подтвердить можно документ со статусом «Готов».");
       if (!access.workspaceId) return forbidden();
       await createDocumentVersion({
-        db, bucket: requireR2(), documentId: id, workspaceId: access.workspaceId,
+        db, bucket: requireObjectStore(), documentId: id, workspaceId: access.workspaceId,
         ownerUserId: user.id, revision: access.document.revision, source: "approval",
         idempotencyKey: `builder-auto-approval-${id}-${access.document.revision}-${user.id}`,
       });
@@ -150,7 +150,7 @@ export async function PATCH(request: Request, context: Context): Promise<Respons
       }
       if (!access.workspaceId) return forbidden();
       await createDocumentVersion({
-        db, bucket: requireR2(), documentId: id, workspaceId: access.workspaceId,
+        db, bucket: requireObjectStore(), documentId: id, workspaceId: access.workspaceId,
         ownerUserId: user.id, revision: access.document.revision, source: "signature",
         idempotencyKey: `builder-auto-signature-${id}-${access.document.revision}-${user.id}`,
       });
@@ -171,7 +171,7 @@ export async function DELETE(request: Request, context: Context): Promise<Respon
     const { id } = await context.params;
     const access = await requireOwner(id, user.id);
     if (!access) return forbidden();
-    const db = requireD1();
+    const db = requireDatabase();
     const url = new URL(request.url);
     const signedPolicy = url.searchParams.get("signed");
     const signed = access.document.signedFileId
@@ -189,7 +189,7 @@ export async function DELETE(request: Request, context: Context): Promise<Respon
         .bind(standaloneName, isoNow(), signed.id).run();
     }
     await db.prepare("DELETE FROM documents WHERE id = ? AND owner_user_id = ?").bind(id, user.id).run();
-    if (keysToDelete.length) await requireR2().delete(keysToDelete);
+    if (keysToDelete.length) await requireObjectStore().delete(keysToDelete);
     return jsonResponse({ deleted: true, preservedSignedFileId: signedPolicy === "keep" ? signed?.id ?? null : null });
   } catch (error) {
     return apiError(error);

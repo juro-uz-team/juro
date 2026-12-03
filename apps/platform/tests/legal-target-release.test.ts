@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../lib/storage/database";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import test from "node:test";
@@ -35,7 +36,7 @@ function stagingEvaluationDb(overrides: {
   history?: Record<string, unknown>;
   reconciliation?: Record<string, unknown>;
   currentGovernance?: Record<string, unknown> | null;
-} = {}): D1Database {
+} = {}): SqlDatabase {
   const currentId = "release:staging:current:evaluation-v1";
   const historyId = "release:staging:history:evaluation-v1";
   const report = { releaseId: historyId, corpusSnapshotId: "snapshot:staging:evaluation-v1",
@@ -82,7 +83,7 @@ function stagingEvaluationDb(overrides: {
         throw new Error(`Unexpected SQL: ${sql}`);
       } };
     },
-  } as unknown as D1Database;
+  } as unknown as SqlDatabase;
 }
 
 test("staging evaluation resolves one exact compatible off-side Activation Set", async () => {

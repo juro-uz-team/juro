@@ -2,7 +2,7 @@ import { requireApiUser, withApiErrors } from "../../../../../lib/document-build
 import { userIdentityById } from "../../../../../lib/auth/identity-protection";
 import { runtimeIdentityProtection } from "../../../../../lib/auth/identity-runtime";
 import { authLocaleFromRequest } from "../../../../../lib/auth/request-locale";
-import { requireD1, runtimeEnv } from "../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase, runtimeEnv } from "../../../../../lib/document-builder/storage/runtime";
 import { workspaceForUser } from "../../../../../lib/platform/workspace";
 import {
   listUserMemories,
@@ -15,7 +15,7 @@ export const GET = withApiErrors(async function GET(request: Request) {
   const locale = authLocaleFromRequest(request);
   const user = await requireApiUser(request);
   const workspace = await workspaceForUser(user);
-  const db = requireD1();
+  const db = requireDatabase();
   const identity = await userIdentityById(
     db,
     runtimeIdentityProtection(),

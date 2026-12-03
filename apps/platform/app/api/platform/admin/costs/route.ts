@@ -15,7 +15,7 @@ import {
   providerCircuitMutationSchema,
   setProviderCircuitState,
 } from "../../../../../lib/ai/provider-cost-control";
-import { requireD1, runtimeEnv } from "../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase, runtimeEnv } from "../../../../../lib/document-builder/storage/runtime";
 
 const privateHeaders = { "cache-control": "private, no-store", pragma: "no-cache" };
 const mutationSchema = z.discriminatedUnion("action", [
@@ -36,7 +36,7 @@ function environment(): "development" | "staging" | "production" {
 
 async function getCosts(request: Request): Promise<Response> {
   await requirePlatformStaffRequest(request, "staff.operations.manage", { freshMfaWithinMs: 15 * 60 * 1000 });
-  return json(await readAiCostDashboard({ db: requireD1(), environment: environment() }));
+  return json(await readAiCostDashboard({ db: requireDatabase(), environment: environment() }));
 }
 
 async function postCosts(request: Request): Promise<Response> {
@@ -49,7 +49,7 @@ async function postCosts(request: Request): Promise<Response> {
   try {
     if (parsed.data.action === "price") {
       const created = await createAiModelPriceVersion({
-        db: requireD1(),
+        db: requireDatabase(),
         actorUserId: staff.userId,
         value: parsed.data.value,
       });
@@ -57,7 +57,7 @@ async function postCosts(request: Request): Promise<Response> {
     }
     if (parsed.data.action === "policy") {
       const created = await createCostGuardPolicyVersion({
-        db: requireD1(),
+        db: requireDatabase(),
         environment: environment(),
         actorUserId: staff.userId,
         value: parsed.data.value,
@@ -65,7 +65,7 @@ async function postCosts(request: Request): Promise<Response> {
       return json(created, 201);
     }
     const changed = await setProviderCircuitState({
-      db: requireD1(),
+      db: requireDatabase(),
       environment: environment(),
       provider: parsed.data.value.provider,
       state: parsed.data.value.state,

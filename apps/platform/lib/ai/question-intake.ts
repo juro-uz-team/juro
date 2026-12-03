@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import { z } from "zod";
 
 import { randomToken, sha256 } from "../auth/crypto";
@@ -53,7 +54,7 @@ export function questionIntakeKeyring(raw: string | null | undefined): IdentityK
 }
 
 export async function issueQuestionIntake(input: {
-  db: D1Database;
+  db: SqlDatabase;
   keyring: IdentityKeyring;
   workspaceId: string;
   userId: string;
@@ -116,7 +117,7 @@ export async function issueQuestionIntake(input: {
 }
 
 export async function openQuestionIntake(input: {
-  db: D1Database;
+  db: SqlDatabase;
   keyring: IdentityKeyring;
   workspaceId: string;
   userId: string;
@@ -167,7 +168,7 @@ export async function openQuestionIntake(input: {
 }
 
 export async function finalizeQuestionIntake(input: {
-  db: D1Database;
+  db: SqlDatabase;
   workspaceId: string;
   userId: string;
   handle: unknown;
@@ -206,7 +207,7 @@ export async function finalizeQuestionIntake(input: {
 }
 
 export async function purgeExpiredQuestionIntakes(input: {
-  db: D1Database;
+  db: SqlDatabase;
   now?: string;
   limit?: number;
 }): Promise<{ eligible: number; purged: number }> {
@@ -234,7 +235,7 @@ function questionContext(workspaceId: string, userId: string, id: string) {
   };
 }
 
-async function questionIntakeSchemaAvailable(db: D1Database): Promise<boolean> {
+async function questionIntakeSchemaAvailable(db: SqlDatabase): Promise<boolean> {
   const row = await db.prepare(
     "SELECT COUNT(*) AS count FROM sqlite_master WHERE type='table' AND name='ai_question_intakes'",
   ).first<{ count: number }>();

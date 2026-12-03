@@ -1,3 +1,4 @@
+import type { SqlDatabase, SqlStatement } from "../storage/database";
 import { z } from "zod";
 import { recordProviderUsage } from "../ai/provider-usage";
 
@@ -31,7 +32,7 @@ export class UserDocumentVectorError extends Error {
 }
 
 export type UserDocumentVectorEnv = Pick<
-  Env,
+  PlatformRuntimeBindings,
   "APP_ENV" | "DB" | "BUCKET" | "USER_DOCUMENTS_INDEX"
 > & {
   OPENAI_API_KEY?: string;
@@ -271,7 +272,7 @@ export function chunkUserDocument(text: string): Chunk[] {
 }
 
 export function scheduleUserDocumentIndexStatements(
-  db: D1Database,
+  db: SqlDatabase,
   input: {
     analysisId: string;
     documentVersionId: string;
@@ -281,7 +282,7 @@ export function scheduleUserDocumentIndexStatements(
     language: "ru" | "uz" | "mixed" | "unknown";
     now: string;
   },
-): D1PreparedStatement[] {
+): SqlStatement[] {
   const jobId = `user-document-index-${input.documentVersionId}`;
   const idempotencyKey = `user-document-index:${input.documentVersionId}:${input.sourceHash.slice(0, 16)}`;
   return [
@@ -328,15 +329,15 @@ export function scheduleUserDocumentIndexStatements(
  * when a deployment has not approved automatic private-corpus ingestion.
  */
 export function scheduleTrustedUserDocumentIndexStatements(
-  env: { DB: D1Database; LEGAL_CORPUS_USER_UPLOAD_AUTO_TRUST?: string },
+  env: { DB: SqlDatabase; LEGAL_CORPUS_USER_UPLOAD_AUTO_TRUST?: string },
   input: Parameters<typeof scheduleUserDocumentIndexStatements>[1],
-): D1PreparedStatement[] {
+): SqlStatement[] {
   return env.LEGAL_CORPUS_USER_UPLOAD_AUTO_TRUST === "true"
     ? scheduleUserDocumentIndexStatements(env.DB, input)
     : [];
 }
 
-async function loadIndexJob(db: D1Database, jobId: string, workspaceId: string): Promise<IndexJobRow | null> {
+async function loadIndexJob(db: SqlDatabase, jobId: string, workspaceId: string): Promise<IndexJobRow | null> {
   return db.prepare(
     `SELECT job.id,job.analysis_id AS analysisId,job.document_version_id AS documentVersionId,
       job.workspace_id AS workspaceId,job.owner_user_id AS ownerUserId,job.source_hash AS sourceHash,
@@ -419,7 +420,7 @@ export async function executeUserDocumentIndexJob(
     const vectorIds = await Promise.all(chunks.map((chunk) => vectorId(env, row, chunk.index)));
     // Persist every deterministic vector ID before the first external write.
     // A failed/aborted upsert therefore remains discoverable by account and
-    // analysis retention instead of becoming an untracked Vectorize orphan.
+    // analysis retention instead of becoming an untracked vector index orphan.
     await env.DB.batch(chunks.map((chunk, index) => env.DB.prepare(
       `INSERT OR IGNORE INTO user_document_vector_chunks
        (id,job_id,vector_id,chunk_index,char_start,char_end,page,status,mutation_id,submitted_at,deleted_at)
@@ -466,7 +467,7 @@ export async function executeUserDocumentIndexJob(
       }
     }
 
-    const statements: D1PreparedStatement[] = chunks.map((chunk, index) => env.DB.prepare(
+    const statements: SqlStatement[] = chunks.map((chunk, index) => env.DB.prepare(
       `UPDATE user_document_vector_chunks
        SET mutation_id=?,submitted_at=?,deleted_at=NULL
        WHERE id=? AND job_id=? AND vector_id=? AND chunk_index=? AND status='submitted'`,
@@ -541,12 +542,12 @@ async function deleteSupersededVectors(env: UserDocumentVectorEnv, current: Inde
   ]);
 }
 
-function metadataString(metadata: Record<string, VectorizeVectorMetadata> | undefined, key: string): string | null {
+function metadataString(metadata: Record<string, VectorMetadata> | undefined, key: string): string | null {
   const value = metadata?.[key];
   return typeof value === "string" ? value : null;
 }
 
-function metadataNumber(metadata: Record<string, VectorizeVectorMetadata> | undefined, key: string): number | null {
+function metadataNumber(metadata: Record<string, VectorMetadata> | undefined, key: string): number | null {
   const value = metadata?.[key];
   return typeof value === "number" && Number.isFinite(value) ? value : null;
 }
@@ -569,7 +570,7 @@ export async function searchUserDocumentEvidence(
     { workspaceId: input.workspaceId, userId: input.userId, feature: "document_search" },
     options.signal,
   );
-  let matches: VectorizeMatches;
+  let matches: VectorMatches;
   try {
     matches = await env.USER_DOCUMENTS_INDEX.query(embedding!, {
       namespace: input.workspaceId,
@@ -683,7 +684,7 @@ export async function searchUserDocuments(
 }
 
 export async function deleteUserDocumentVectorsForOwner(
-  env: { DB: D1Database; USER_DOCUMENTS_INDEX?: VectorizeIndex },
+  env: { DB: SqlDatabase; USER_DOCUMENTS_INDEX?: VectorIndex },
   userId: string,
   now = new Date().toISOString(),
 ): Promise<number> {
@@ -721,7 +722,7 @@ export async function deleteUserDocumentVectorsForOwner(
 }
 
 export async function deleteUserDocumentVectorsForAnalysis(
-  env: { DB: D1Database; USER_DOCUMENTS_INDEX?: VectorizeIndex },
+  env: { DB: SqlDatabase; USER_DOCUMENTS_INDEX?: VectorIndex },
   input: { analysisId: string; workspaceId: string; userId: string },
   now = new Date().toISOString(),
 ): Promise<number> {

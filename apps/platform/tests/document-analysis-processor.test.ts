@@ -1,3 +1,4 @@
+import type { SqlDatabase, SqlStatement } from "../lib/storage/database";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
@@ -61,7 +62,7 @@ test("document consumer refuses quarantined files before any R2 or AI read", asy
   await assert.rejects(
     executeDocumentAnalysisJob({
       DB: fixture.db,
-      BUCKET: { async get() { r2Reads += 1; return null; } } as unknown as R2Bucket,
+      BUCKET: { async get() { r2Reads += 1; return null; } } as unknown as ObjectStore,
     }, "analysis-a", "workspace-a", {
       analyze: async () => { aiCalls += 1; throw new Error("must not run"); },
     }),
@@ -224,7 +225,7 @@ test("document analysis carries a safe provider diagnostic into its worker bound
             },
           };
         },
-      } as unknown as R2Bucket,
+      } as unknown as ObjectStore,
     }, "analysis-a", "workspace-a", {
       extract: async () => ({
         fileName: "contract.pdf",
@@ -303,7 +304,7 @@ test("safe retrying document analysis persists normalized result, usage, audit a
         derived.set(key, stored);
         return r2Metadata(key, stored);
       },
-    } as unknown as R2Bucket,
+    } as unknown as ObjectStore,
   };
   const dependencies = {
     extract: async () => ({
@@ -386,7 +387,7 @@ test("a ZIP member requiring OCR schedules the tenant-scoped package OCR queue",
         async get() {
           return { async arrayBuffer() { return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength); } };
         },
-      } as unknown as R2Bucket,
+      } as unknown as ObjectStore,
     }, "analysis-a", "workspace-a", {
       extract: async () => {
         throw new ComparisonProcessingError("OCR_REQUIRED", "synthetic image member");
@@ -428,7 +429,7 @@ test("an expanded ZIP beyond the inline memory budget fails terminally without p
         async get() {
           return { async arrayBuffer() { return bytes.buffer.slice(bytes.byteOffset, bytes.byteOffset + bytes.byteLength); } };
         },
-      } as unknown as R2Bucket,
+      } as unknown as ObjectStore,
     }, "analysis-a", "workspace-a", {
       extract: async () => {
         throw new PackageExtractionError("synthetic capacity boundary");
@@ -480,7 +481,7 @@ test("large quick analysis uses one bounded representative provider request", as
         stored.set(key, version);
         return r2Metadata(key, version);
       },
-    } as unknown as R2Bucket,
+    } as unknown as ObjectStore,
   }, "analysis-a", "workspace-a", {
       extract: async () => ({
         fileName: "contract.pdf",
@@ -578,10 +579,10 @@ class TestStatement {
   private bindings() { return this.values as Array<null | number | bigint | string>; }
 }
 
-function sqliteD1(sqlite: DatabaseSync): D1Database {
+function sqliteD1(sqlite: DatabaseSync): SqlDatabase {
   return {
     prepare(sql: string) { return new TestStatement(sqlite, sql); },
-    async batch(statements: D1PreparedStatement[]) {
+    async batch(statements: SqlStatement[]) {
       sqlite.exec("BEGIN IMMEDIATE");
       try {
         const results = statements.map((statement) => (statement as unknown as TestStatement).run());
@@ -592,7 +593,7 @@ function sqliteD1(sqlite: DatabaseSync): D1Database {
         throw error;
       }
     },
-  } as unknown as D1Database;
+  } as unknown as SqlDatabase;
 }
 
 async function sha256Hex(value: Uint8Array): Promise<string> {

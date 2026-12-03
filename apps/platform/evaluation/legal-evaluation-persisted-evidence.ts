@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../lib/storage/database";
 import { z } from "zod";
 
 import { legalChatResponseSchema } from "../lib/ai/legal-chat-schema";
@@ -177,7 +178,7 @@ function assertResultMatchesStoredOutput(
   }
 }
 
-async function persistedRow(db: D1Database, aiRunId: string): Promise<PersistedEvidenceRow> {
+async function persistedRow(db: SqlDatabase, aiRunId: string): Promise<PersistedEvidenceRow> {
   const row = await db.prepare(
     `SELECT run.id AS aiRunId,run.status AS runStatus,run.provider,run.model,
       run.instruction_hash AS instructionHash,run.legal_database_as_of AS legalDatabaseAsOf,
@@ -213,7 +214,7 @@ async function persistedRow(db: D1Database, aiRunId: string): Promise<PersistedE
 }
 
 export async function exportLegalEvaluationPersistedEvidence(input: {
-  db: D1Database;
+  db: SqlDatabase;
   resultsEnvelope: LegalEvaluationResultsEnvelope;
   now?: Date;
   scenarios?: readonly LegalEvaluationScenario[];

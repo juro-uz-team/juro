@@ -1,3 +1,4 @@
+import type { SqlDatabase, SqlResult } from "../storage/database";
 import {
   emailChangeCodeMatches,
   emailChangeCurrentEmailMatches,
@@ -201,7 +202,7 @@ function isActiveChallengeConflict(error: unknown): boolean {
 }
 
 async function blockedReservation(
-  db: D1Database,
+  db: SqlDatabase,
   input: {
     userId: string;
     newEmail: string;
@@ -270,7 +271,7 @@ async function blockedReservation(
 }
 
 export async function reserveEmailChangeChallenge(
-  db: D1Database,
+  db: SqlDatabase,
   input: {
     identityContext: IdentityProtectionContext;
     id: string;
@@ -377,7 +378,7 @@ export async function reserveEmailChangeChallenge(
     input.userId,
     ...targetProfile.bindings,
   ];
-  let results: D1Result[];
+  let results: SqlResult[];
   try {
     results = await db.batch([
       db.prepare(
@@ -466,7 +467,7 @@ export async function reserveEmailChangeChallenge(
 }
 
 export async function markEmailChangeCodesQueued(
-  db: D1Database,
+  db: SqlDatabase,
   input: {
     challengeId: string;
     userId: string;
@@ -493,7 +494,7 @@ export async function markEmailChangeCodesQueued(
 }
 
 export async function invalidateEmailChangeChallenge(
-  db: D1Database,
+  db: SqlDatabase,
   input: {
     challengeId: string;
     userId: string;
@@ -516,7 +517,7 @@ export async function invalidateEmailChangeChallenge(
 }
 
 async function loadChallenge(
-  db: D1Database,
+  db: SqlDatabase,
   input: {
     challengeId: string;
     userId: string;
@@ -558,7 +559,7 @@ async function loadChallenge(
 }
 
 async function validatedChallenge(
-  db: D1Database,
+  db: SqlDatabase,
   context: IdentityProtectionContext,
   input: {
     challengeId: string;
@@ -681,7 +682,7 @@ function profileIdentityFence(
 }
 
 async function currentProfile(
-  db: D1Database,
+  db: SqlDatabase,
   userId: string,
 ): Promise<UserIdentityRow | null> {
   return db.prepare(
@@ -691,7 +692,7 @@ async function currentProfile(
 }
 
 export async function activeEmailChangeStatus(
-  db: D1Database,
+  db: SqlDatabase,
   input: {
     identityContext: IdentityProtectionContext;
     userId: string;
@@ -734,7 +735,7 @@ export async function activeEmailChangeStatus(
 }
 
 export async function confirmEmailChange(
-  db: D1Database,
+  db: SqlDatabase,
   input: {
     identityContext: IdentityProtectionContext;
     challengeId: string;
@@ -975,7 +976,7 @@ export async function confirmEmailChange(
     oldOtpPairs,
   );
   const newOtp = otpEmailPredicate(newEmail, newOtpPairs);
-  let results: D1Result[];
+  let results: SqlResult[];
   try {
     results = await batchWithSecurityEvent(
       db,

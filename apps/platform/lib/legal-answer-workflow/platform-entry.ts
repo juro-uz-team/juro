@@ -1,7 +1,7 @@
 import { stat } from "node:fs/promises";
 import { legalAnswerDeadlineMs } from "./deadline";
-import { corpusDatabase } from "../storage/connection";
-import { requireD1, requireR2, runtimeEnv } from "../document-builder/storage/runtime";
+import { corpusDatabase, database } from "../storage/connection";
+import { requireDatabase, requireObjectStore, runtimeEnv } from "../document-builder/storage/runtime";
 import { workspaceEntitlements, resolveAiAnswerCycleLimit, type AnswerPeriod } from "../billing/entitlements";
 import { assertOperationalFeatureEnabled, operationalEnvironment, OperationalFeatureError,
   operationalFeatureMessage, operationalLocaleFromRequest } from "../operations/operational-feature-flags";
@@ -52,7 +52,7 @@ async function loadConfiguration() {
 
 async function operationalRejection(request: Request, signal: AbortSignal): Promise<Response | null> {
   try {
-    const db = requireD1(), environment = operationalEnvironment(runtimeEnv().APP_ENV);
+    const db = requireDatabase(), environment = operationalEnvironment(runtimeEnv().APP_ENV);
     await runIndexedRetrieval(signal, () => Promise.all((["ai_chat", "ai_openai_primary", "ai_lex_web_discovery"] as const)
       .map(key => assertOperationalFeatureEnabled({ db, environment, key }))));
     return null;
@@ -69,10 +69,11 @@ function openService(config: Configuration, deadlineAt: number, signal: AbortSig
   if (existing) return existing;
   const service = openConfiguredAnswerRuntime(config, {
     corpusPool: corpusDatabase().pool,
+    applicationPool: database().pool,
     privateObjects: { async get(key, caller) {
       if (!caller) throw new Error("PRIVATE_DOCUMENT_LIFETIME_REQUIRED");
       return runIndexedRetrieval(caller, async () => {
-        const object = await requireR2().get(key);
+        const object = await requireObjectStore().get(key);
         if (!object) return null;
         if (object.size < 1 || object.size > maximumPrivateDocumentBytes) throw new Error("PRIVATE_DOCUMENT_CONTEXT_LIMIT");
         return new Uint8Array(await withinSignal(caller, () => object.arrayBuffer()));
@@ -132,7 +133,7 @@ export async function guestLegalAnswerPost(request: Request): Promise<Response> 
   const publicOrigin = env.APP_URL ?? new URL(request.url).origin;
   return handleGuestAnswerHttp(request, { publicOrigin, submittedAt, deadlineMs: legalAnswerDeadlineMs,
     async authenticate(incoming, payload, signal) {
-      const db = requireD1(), keyring = parseIdentityKeyring(env.IDENTITY_KEYRING);
+      const db = requireDatabase(), keyring = parseIdentityKeyring(env.IDENTITY_KEYRING);
       try { return { db, keyring, session: await resolveGuestAiSession({ db, keyring, request: incoming }) }; }
       catch (error) {
         if (!(error instanceof GuestAiError)
@@ -167,7 +168,7 @@ export async function guestLegalAnswerGet(request: Request): Promise<Response> {
   let providerConfigured = false;
   try { await withinSignal(signal, loadConfiguration); providerConfigured = true; } catch { /* Saved results remain accessible. */ }
   try {
-    return await handleGuestAnswerBootstrap(request, { db: requireD1(), keyring: parseIdentityKeyring(env.IDENTITY_KEYRING),
+    return await handleGuestAnswerBootstrap(request, { db: requireDatabase(), keyring: parseIdentityKeyring(env.IDENTITY_KEYRING),
       enabled: guestAiEnabled({ GUEST_AI_ENABLED: env.GUEST_AI_ENABLED ?? "false" }), providerConfigured,
       siteKey: env.TURNSTILE_SITE_KEY ?? null, publicOrigin: env.APP_URL ?? new URL(request.url).origin });
   } catch {
@@ -219,7 +220,7 @@ export async function platformSavedCitationGet(request: Request, context: { para
         }, performance.now() + Math.max(0, deadlineAt - Date.now()));
       }
       return runIndexedRetrieval(signal, async () => {
-        const object = await requireR2().get(key);
+        const object = await requireObjectStore().get(key);
         if (!object) return null;
         if (object.size < 1 || object.size > evidenceObjectMaximum(key)) throw new Error("CITATION_OBJECT_BOUND");
         return new Uint8Array(await withinSignal(signal, () => object.arrayBuffer()));

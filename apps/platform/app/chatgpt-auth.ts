@@ -6,7 +6,7 @@ import { hasActiveMfa } from "../lib/auth/mfa-service";
 import { getSessionUser } from "../lib/auth/session";
 import { logoutPendingFromCookie } from "../lib/auth/session-token";
 import {
-  requireD1,
+  requireDatabase,
   runtimeEnv,
 } from "../lib/document-builder/storage/runtime";
 
@@ -48,7 +48,7 @@ export async function getAuthPrincipal(request?: Request): Promise<AuthPrincipal
   if (!email) return null;
 
   try {
-    const db = requireD1();
+    const db = requireDatabase();
     const localUserId = await userIdByEmail(
       db,
       runtimeIdentityProtection(),

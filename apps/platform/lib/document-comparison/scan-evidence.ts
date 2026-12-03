@@ -1,4 +1,5 @@
-import { requireR2 } from "../document-builder/storage/runtime";
+import type { SqlDatabase } from "../storage/database";
+import { requireObjectStore } from "../document-builder/storage/runtime";
 import { ComparisonProcessingError } from "./types";
 
 export type ComparisonFileRecord = {
@@ -10,7 +11,7 @@ export type ComparisonFileRecord = {
 };
 
 export async function comparisonFileForOwner(
-  db: D1Database,
+  db: SqlDatabase,
   fileId: string,
   workspaceId: string,
   ownerUserId: string,
@@ -41,7 +42,7 @@ function checksumHex(value: ArrayBuffer | undefined): string | null {
 
 export function assertComparisonFileScanEvidence(
   file: ComparisonFileRecord,
-  object: R2Object,
+  object: StoredObject,
 ): void {
   const metadata = object.customMetadata ?? {};
   const clean = Boolean(
@@ -66,7 +67,7 @@ export function assertComparisonFileScanEvidence(
 
 export async function assertStoredComparisonFileIsClean(
   file: ComparisonFileRecord,
-  bucket: R2Bucket = requireR2(),
+  bucket: ObjectStore = requireObjectStore(),
 ): Promise<void> {
   const object = await bucket.head(file.r2Key);
   if (!object) {
@@ -79,14 +80,14 @@ export async function assertStoredComparisonFileIsClean(
 }
 
 export async function assertComparisonSourceFilesClean(
-  db: D1Database,
+  db: SqlDatabase,
   input: {
     versionOneFileId: string;
     versionTwoFileId: string;
     workspaceId: string;
     ownerUserId: string;
   },
-  bucket: R2Bucket = requireR2(),
+  bucket: ObjectStore = requireObjectStore(),
 ): Promise<[ComparisonFileRecord, ComparisonFileRecord]> {
   const files = await Promise.all([
     comparisonFileForOwner(db, input.versionOneFileId, input.workspaceId, input.ownerUserId),
@@ -97,9 +98,9 @@ export async function assertComparisonSourceFilesClean(
 }
 
 export async function assertComparisonSourceFilesCleanById(
-  db: D1Database,
+  db: SqlDatabase,
   input: { comparisonId: string; workspaceId: string; ownerUserId: string },
-  bucket: R2Bucket = requireR2(),
+  bucket: ObjectStore = requireObjectStore(),
 ): Promise<[ComparisonFileRecord, ComparisonFileRecord]> {
   const comparison = await db.prepare(
     `SELECT version_one_file_id AS versionOneFileId,version_two_file_id AS versionTwoFileId

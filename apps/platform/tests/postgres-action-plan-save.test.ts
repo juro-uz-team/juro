@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../lib/storage/database";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { saveAiActionPlanToCase } from "../lib/ai/action-plan-save";
@@ -40,7 +41,7 @@ test("PostgreSQL saves, replays and appends confirmed practical steps and tasks"
     "INSERT INTO conversation_messages (id,conversation_id,author_type,content,structured_json,created_at) VALUES (?,?,?,?,?,?)",
   ).bind(ASSISTANT_MESSAGE_ID, CONVERSATION_ID, "assistant", structuredAnswer.answer, JSON.stringify(structuredAnswer), NOW).run();
 
- const input={db:db as unknown as D1Database,workspaceId:WORKSPACE_ID,userId:USER_ID,assistantMessageId:ASSISTANT_MESSAGE_ID,caseTitle:"Confirmed matter name",now:NOW};
+ const input={db:db as unknown as SqlDatabase,workspaceId:WORKSPACE_ID,userId:USER_ID,assistantMessageId:ASSISTANT_MESSAGE_ID,caseTitle:"Confirmed matter name",now:NOW};
  const first=await saveAiActionPlanToCase(input);
  assert.equal(first.taskCount,2);
  assert.equal(await db.prepare("SELECT title FROM cases WHERE id=?").bind(first.caseId).first("title"),"Confirmed matter name");

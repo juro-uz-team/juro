@@ -1,3 +1,4 @@
+import type { SqlDatabase, SqlStatement } from "../lib/storage/database";
 import assert from "node:assert/strict";
 import { readFile } from "node:fs/promises";
 import { DatabaseSync } from "node:sqlite";
@@ -300,7 +301,7 @@ test("migration 0039 guards tenant links, hashes, and immutable branch evidence"
   assert.throws(() => sqlite.prepare("UPDATE message_versions SET version_number=3 WHERE id='version-1'").run(), /MESSAGE_VERSION_IMMUTABLE/);
 });
 
-async function branchDatabase(): Promise<{ sqlite: DatabaseSync; d1: D1Database }> {
+async function branchDatabase(): Promise<{ sqlite: DatabaseSync; d1: SqlDatabase }> {
   const sqlite = new DatabaseSync(":memory:");
   sqlite.exec(`
     PRAGMA foreign_keys=ON;
@@ -344,10 +345,10 @@ class SqliteStatement {
   private bindings() { return this.values as Array<null | number | bigint | string>; }
 }
 
-function sqliteD1(sqlite: DatabaseSync): D1Database {
+function sqliteD1(sqlite: DatabaseSync): SqlDatabase {
   return {
     prepare(sql: string) { return new SqliteStatement(sqlite, sql); },
-    async batch<T = unknown>(statements: D1PreparedStatement[]) {
+    async batch<T = unknown>(statements: SqlStatement[]) {
       sqlite.exec("BEGIN");
       try {
         const results = statements.map((statement) => (statement as unknown as SqliteStatement).run());
@@ -359,5 +360,5 @@ function sqliteD1(sqlite: DatabaseSync): D1Database {
         throw error;
       }
     },
-  } as unknown as D1Database;
+  } as unknown as SqlDatabase;
 }

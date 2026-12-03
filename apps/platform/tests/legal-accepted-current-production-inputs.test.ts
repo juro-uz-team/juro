@@ -44,7 +44,7 @@ test("production metadata reads only the accepted normalized title and preserves
   const source = { ...accepted, normalized: { ...accepted.normalized,
     sha256: await customCurrentSha256(bytes), sizeBytes: bytes.byteLength } };
   const bucket = { get: async (key: string) => key === source.normalized.key
-    ? { size: bytes.byteLength, arrayBuffer: async () => bytes.buffer } : null } as unknown as R2Bucket;
+    ? { size: bytes.byteLength, arrayBuffer: async () => bytes.buffer } : null } as unknown as ObjectStore;
   assert.deepEqual(await readAcceptedProductionCurrentMetadata(source, bucket,
     { articleNumber: "1", articleTitle: null, hierarchy: ["Chapter A"] }), {
     documentTitle: "Accepted title", articleNumber: "1", articleTitle: null, hierarchy: ["Chapter A"],

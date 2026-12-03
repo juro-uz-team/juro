@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import { validAdminOrigin } from "./admin-origin";
 import { randomToken, sha256 } from "./crypto";
 import type { PlatformStaffAccess } from "./staff-access";
@@ -23,7 +24,7 @@ function environment(value: unknown): AdminHandoffEnvironment | null {
  * is persisted. Consuming it is an atomic, one-use operation in the admin API.
  */
 export async function issueAdminDomainHandoff(
-  db: D1Database,
+  db: SqlDatabase,
   input: {
     staff: PlatformStaffAccess;
     appEnvironment: unknown;

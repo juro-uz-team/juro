@@ -1,6 +1,7 @@
 import { Pool, types, type PoolClient, type QueryResultRow } from "pg";
 import { postgresSql } from "./sql";
 import {retrievalQuery} from "./retrieval-connection";
+import type { SqlDatabase, SqlStatement } from "./database";
 
 /** Preserve retry identities without exposing PostgreSQL's bound-row error detail. */
 function databaseError(error: unknown): Error {
@@ -38,7 +39,7 @@ function bindParameters(source: string, previousChanges?: number): string {
   });
 }
 
-export class PostgresStatement {
+export class PostgresStatement implements SqlStatement {
   constructor(readonly database: PostgresDatabase, readonly sql: string, readonly parameters: unknown[] = []) {}
 
   bind(...parameters: unknown[]): PostgresStatement {
@@ -53,7 +54,9 @@ export class PostgresStatement {
     return this.all<T>();
   }
 
-  async first<T = Record<string, unknown>>(column?: string): Promise<T | null> {
+  first<T = unknown>(column: string): Promise<T | null>;
+  first<T = Record<string, unknown>>(): Promise<T | null>;
+  async first<T>(column?: string): Promise<T | null> {
     const row = (await this.all<Record<string, unknown>>()).results[0];
     if (!row) return null;
     if (column !== undefined) {
@@ -70,7 +73,7 @@ export class PostgresStatement {
   }
 }
 
-export class PostgresDatabase {
+export class PostgresDatabase implements SqlDatabase {
   readonly pool: Pool;
 
   constructor(connectionString: string, schema = "public", readOnly = false) {
@@ -126,8 +129,6 @@ export class PostgresDatabase {
     }
   }
 
-  /** PostgreSQL reads use the same primary; there is no replica session token. */
-  withSession() { return this; }
   async exec(sql: string) { await this.pool.query(sql); }
   async close() { await this.pool.end(); }
 }

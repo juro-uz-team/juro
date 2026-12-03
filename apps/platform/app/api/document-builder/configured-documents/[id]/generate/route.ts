@@ -13,7 +13,7 @@ import { renderConfiguredDocument } from "../../../../../../lib/document-builder
 import { loadConfiguredDocument } from "../../../../../../lib/document-builder/storage/configured-documents";
 import { addActivity, isoNow } from "../../../../../../lib/document-builder/storage/db";
 import { putPrivateObject, sanitizeFileName } from "../../../../../../lib/document-builder/storage/files";
-import { requireD1, requireR2, runtimeEnv } from "../../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase, requireObjectStore, runtimeEnv } from "../../../../../../lib/document-builder/storage/runtime";
 import { createDocumentVersion } from "../../../../../../lib/document-builder/document-versions";
 import { recordDocumentBuilderCompletionEvidence } from "../../../../../../worker/dependency-health-evidence";
 
@@ -43,13 +43,13 @@ export async function POST(request: Request, context: Context): Promise<Response
     const pdf = await generatePdf(paragraphs, regularFont, boldFont, footerMark);
     const baseName = sanitizeFileName(document.title).replace(/\.(?:docx|pdf|zip)$/i, "");
     const zip = generateZip([{ name: `${baseName}.docx`, bytes: docx }, { name: `${baseName}.pdf`, bytes: pdf }]);
-    const db = requireD1();
+    const db = requireDatabase();
     const old = await db.prepare("SELECT r2_key AS r2Key FROM document_files WHERE document_id = ? AND kind IN ('docx', 'pdf', 'zip')").bind(id).all<{ r2Key: string }>();
     const now = isoNow();
     const files = { docx: crypto.randomUUID(), pdf: crypto.randomUUID(), zip: crypto.randomUUID() };
     const prefix = `users/${user.id}/documents/${id}/generated`;
     const keys = { docx: `${prefix}/${files.docx}.docx`, pdf: `${prefix}/${files.pdf}.pdf`, zip: `${prefix}/${files.zip}.zip` };
-    const bucket = requireR2();
+    const bucket = requireObjectStore();
     await createDocumentVersion({
       db, bucket, documentId: id, workspaceId: access.workspaceId,
       ownerUserId: user.id, revision: document.revision, source: "finalize",

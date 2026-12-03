@@ -1,13 +1,13 @@
 import { requireApiUser, withApiErrors } from "../../../../../../lib/document-builder/auth/api";
 import { getPrivateObject } from "../../../../../../lib/document-builder/storage/files";
-import { requireD1 } from "../../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../../../lib/document-builder/storage/runtime";
 import { workspaceForUser } from "../../../../../../lib/platform/workspace";
 
 export const GET = withApiErrors(async function GET(_request: Request, { params }: { params: Promise<{ fileId: string }> }) {
   const user = await requireApiUser();
   const workspace = await workspaceForUser(user);
   const { fileId } = await params;
-  const file = await requireD1().prepare(
+  const file = await requireDatabase().prepare(
     `SELECT f.r2_key AS r2Key,f.file_name AS fileName,f.mime_type AS mimeType
      FROM document_files f WHERE f.id=? AND f.workspace_id=? AND f.owner_user_id=? AND (
        (f.kind IN ('analysis_safe','review_upload') AND EXISTS (

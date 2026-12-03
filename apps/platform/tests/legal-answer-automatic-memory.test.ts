@@ -1,3 +1,4 @@
+import type { SqlStatement } from "../lib/storage/database";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { legalAnswerStorageFixture } from "./helpers/legal-answer-storage";
@@ -37,7 +38,7 @@ test("automatic memory respects opt-out at commit and stores no sensitive or quo
       fixture.sqlite.exec("INSERT INTO user_memory_settings VALUES('u',1,'2026-01-01','2026-01-01')");
       if (scenario === "disabled") fixture.sqlite.exec("UPDATE user_memory_settings SET automatic_enabled=0");
       const db = new Proxy(fixture.d1, { get(target, property) {
-        if (property === "batch") return async (statements: D1PreparedStatement[]) => {
+        if (property === "batch") return async (statements: SqlStatement[]) => {
           if (scenario === "concurrent-opt-out") fixture.sqlite.exec("UPDATE user_memory_settings SET automatic_enabled=0");
           return target.batch(statements);
         };

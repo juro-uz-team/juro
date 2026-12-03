@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 // Scheduled legal monitoring is a Lex.uz-only user-facing service. Advice.uz
 // may inform internal editorial work but must never affect monitoring health.
 const SOURCE_KINDS = ["lex"] as const;
@@ -13,7 +14,7 @@ type CorpusRun = {
 
 export type LegalCorpusAlertEnv = {
   APP_ENV: Environment;
-  DB: D1Database;
+  DB: SqlDatabase;
 };
 
 export type LegalCorpusAlertSummary = {
@@ -28,7 +29,7 @@ function canonicalNow(value: Date): string {
 }
 
 async function latestSuccessfulRun(
-  db: D1Database,
+  db: SqlDatabase,
   environment: Environment,
   sourceKind: SourceKind,
 ): Promise<CorpusRun | null> {
@@ -48,7 +49,7 @@ async function latestSuccessfulRun(
 }
 
 async function unalertedFailedRuns(
-  db: D1Database,
+  db: SqlDatabase,
   environment: Environment,
   sourceKind: SourceKind,
 ): Promise<CorpusRun[]> {
@@ -71,7 +72,7 @@ async function unalertedFailedRuns(
 }
 
 async function createAlert(input: {
-  db: D1Database;
+  db: SqlDatabase;
   environment: Environment;
   sourceKind: SourceKind;
   sourceSyncRunId: string | null;

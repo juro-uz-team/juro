@@ -1,3 +1,4 @@
+import type { SqlStatement } from "../../../../lib/storage/database";
 import { workspaceEntitlements } from "../../../../lib/billing/entitlements";
 import { SubscriptionLimitError } from "../../../../lib/billing/usage";
 import { getDocumentAccess } from "../../../../lib/document-builder/permissions";
@@ -15,7 +16,7 @@ import {
   QuarantinedUploadError,
   quarantineScanAndStorePrivateObject,
 } from "../../../../lib/document-builder/storage/quarantined-upload";
-import { requireD1 } from "../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../lib/document-builder/storage/runtime";
 import { ArchiveInspectionError } from "../../../../lib/document-analysis/archive-inspector";
 import type { ComparisonLocale } from "../../../../lib/document-comparison/types";
 import { isLocale } from "../../../../lib/platform/routing";
@@ -64,7 +65,7 @@ async function prepareFile(input: {
   workspaceId: string;
   userId: string;
 }): Promise<PreparedFile> {
-  const db = requireD1();
+  const db = requireDatabase();
   const existingId = String(input.form.get(input.existingField) || "").trim();
   if (existingId) {
     const existing = await db.prepare(
@@ -137,7 +138,7 @@ async function prepareFile(input: {
 export const GET = withApiErrors(async function GET(request: Request) {
   const user = await requireApiUser();
   const workspace = await requireSelectedWorkspace(user, request.headers.get("x-juro-workspace-id"));
-  const db = requireD1();
+  const db = requireDatabase();
   const [comparisons, reusableFiles] = await db.batch([
     db.prepare(
       `SELECT c.id,c.status,c.stage,c.summary_json AS summaryJson,c.error_code AS errorCode,
@@ -166,7 +167,7 @@ export const POST = withApiErrors(async function POST(request: Request) {
   let locale = requestLocale(request);
   const user = await requireApiUser();
   const workspace = await workspaceForContentEditor(user, request.headers.get("x-juro-workspace-id"));
-  if (!(await workspaceEntitlements(requireD1(), workspace.id)).documentComparison) {
+  if (!(await workspaceEntitlements(requireDatabase(), workspace.id)).documentComparison) {
     throw new SubscriptionLimitError("PLAN_LIMIT");
   }
   const bodyLength = requiredContentLength(request, (2 * MAX_FILE_SIZE) + MULTIPART_OVERHEAD_BYTES);
@@ -230,9 +231,9 @@ export const POST = withApiErrors(async function POST(request: Request) {
       }
     }
 
-    const db = requireD1();
+    const db = requireDatabase();
     const now = isoNow();
-    const statements: D1PreparedStatement[] = [];
+    const statements: SqlStatement[] = [];
     for (const file of prepared) {
       if (!file.created) continue;
       statements.push(db.prepare(

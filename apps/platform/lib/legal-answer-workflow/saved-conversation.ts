@@ -1,7 +1,8 @@
+import type { SqlDatabase } from "../storage/database";
 import { listAiBranches, listAiAnswerVersions } from "../ai/branch-store";
 import { withinSignal } from "./lifetime";
 
-type Input = { db: D1Database; workspaceId: string; userId: string; conversationId: string;
+type Input = { db: SqlDatabase; workspaceId: string; userId: string; conversationId: string;
   branchId?: string; signal: AbortSignal };
 type Turn = { branchId: string | null; parentBranchId: string | null; requestMessageId: string;
   responseMessageId: string; question: string; answer: string; resultJson: string | null; createdAt: string;

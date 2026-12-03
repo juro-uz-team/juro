@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import {
   isLawyerMarketplaceProfileComplete,
   type LawyerMarketplaceStatus,
@@ -87,7 +88,7 @@ function targetFor(
 }
 
 export async function transitionLawyerProfileLifecycle(
-  db: D1Database,
+  db: SqlDatabase,
   input: {
     profileId: string;
     actorUserId: string | null;

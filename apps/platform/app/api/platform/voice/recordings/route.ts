@@ -1,5 +1,5 @@
 import { assertSafeWrite, withApiErrors } from "../../../../../lib/document-builder/auth/api";
-import { requireD1, runtimeEnv } from "../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase, runtimeEnv } from "../../../../../lib/document-builder/storage/runtime";
 import {
   hashVoiceIntent,
   initializeVoiceRecording,
@@ -18,7 +18,7 @@ export const POST = withApiErrors(async function POST(request: Request) {
   const locale = voiceLocale(request);
   try {
     try {
-      await assertOperationalFeatureEnabled({ db: requireD1(), environment: operationalEnvironment(runtimeEnv().APP_ENV), key: "voice_mode" });
+      await assertOperationalFeatureEnabled({ db: requireDatabase(), environment: operationalEnvironment(runtimeEnv().APP_ENV), key: "voice_mode" });
     } catch (error) {
       if (!(error instanceof OperationalFeatureError)) throw error;
       return voiceResponse({ code: error.code, error: operationalFeatureMessage(locale) }, 503);
@@ -29,7 +29,7 @@ export const POST = withApiErrors(async function POST(request: Request) {
     const intent = parseVoiceIntent(await request.json());
     const idempotencyKey = parseVoiceIdempotencyKey(request.headers.get("idempotency-key"));
     const result = await initializeVoiceRecording({
-      db: requireD1(), workspaceId: workspace.id, userId: user.id,
+      db: requireDatabase(), workspaceId: workspace.id, userId: user.id,
       idempotencyKey, requestHash: await hashVoiceIntent(intent), intent,
     });
     const recording = publicVoiceRecording(result.recording);

@@ -4,8 +4,8 @@ import {
   withPlatformStaffErrors,
 } from "../../../../../../../lib/auth/staff-http";
 import {
-  requireD1,
-  requireR2,
+  requireDatabase,
+  requireObjectStore,
   runtimeEnv,
 } from "../../../../../../../lib/document-builder/storage/runtime";
 import { isLawyerProfileDirectoryPreviewEnabled } from "../../../../../../../lib/platform/lawyer-profile-preview";
@@ -21,7 +21,7 @@ async function getProfilePhoto(request: Request, context: Context) {
   });
   const profileId = z.string().uuid().safeParse((await context.params).profileId);
   if (!profileId.success) return new Response(null, { status: 404 });
-  const profile = await requireD1().prepare(
+  const profile = await requireDatabase().prepare(
     `SELECT profile_photo_key AS profilePhotoKey,
       profile_photo_mime AS profilePhotoMime,
       profile_photo_sha256 AS profilePhotoSha256,
@@ -37,7 +37,7 @@ async function getProfilePhoto(request: Request, context: Context) {
     profilePhotoSizeBytes: number | null;
   }>();
   if (!profile) return new Response(null, { status: 404 });
-  const object = await requireR2().get(profile.profilePhotoKey);
+  const object = await requireObjectStore().get(profile.profilePhotoKey);
   if (!object || object.size !== profile.profilePhotoSizeBytes) {
     return new Response(null, { status: 404 });
   }

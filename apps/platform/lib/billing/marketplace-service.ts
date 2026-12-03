@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import { sha256 } from "../auth/crypto";
 import { applyBasisPoints } from "./money";
 import { calculatePricing } from "./pricing";
@@ -11,7 +12,7 @@ type Tax = { id: string; vatRateBasisPoints: number; taxModel: string };
 const unique = (error: unknown) => /UNIQUE constraint failed/i.test(error instanceof Error ? error.message : String(error));
 const ext = (prefix: string) => `${prefix}_${crypto.randomUUID().replaceAll("-", "")}`;
 
-async function approvedProposal(db: D1Database, actor: Actor, proposalId: string): Promise<Proposal> {
+async function approvedProposal(db: SqlDatabase, actor: Actor, proposalId: string): Promise<Proposal> {
   const proposal = await db.prepare(`SELECT p.id,p.lawyer_request_id AS lawyerRequestId,p.lawyer_profile_id AS lawyerProfileId,p.lawyer_user_id AS lawyerUserId,p.lawyer_base_amount_minor AS lawyerBaseAmountMinor,p.title_ru AS titleRu,p.title_uz AS titleUz,p.title_en AS titleEn,a.id AS acceptanceId,a.agreement_version AS agreementVersion,a.agreement_sha256 AS agreementSha256
     FROM legal_service_proposals p JOIN proposal_acceptances a ON a.proposal_id=p.id
     WHERE p.id=? AND p.workspace_id=? AND p.client_user_id=? AND p.status='ACCEPTED' AND (p.expires_at IS NULL OR p.expires_at>?) LIMIT 1`)
@@ -20,7 +21,7 @@ async function approvedProposal(db: D1Database, actor: Actor, proposalId: string
   return proposal;
 }
 
-export async function createMarketplaceServiceCheckout(db: D1Database, actor: Actor, input: { proposalId: string; requestId: string }, now = new Date()): Promise<CheckoutOrderView> {
+export async function createMarketplaceServiceCheckout(db: SqlDatabase, actor: Actor, input: { proposalId: string; requestId: string }, now = new Date()): Promise<CheckoutOrderView> {
   const key = `checkout:legal-service:${actor.userId}:${input.requestId}`;
   const old = await db.prepare("SELECT id FROM marketplace_orders WHERE workspace_id=? AND idempotency_key=? LIMIT 1").bind(actor.workspaceId, key).first<{ id: string }>();
   if (old) return (await readCheckoutOrder(db, actor, old.id))!;
@@ -49,7 +50,7 @@ export async function createMarketplaceServiceCheckout(db: D1Database, actor: Ac
 }
 
 export async function confirmMarketplaceServiceCheckout(
-  db: D1Database,
+  db: SqlDatabase,
   actor: Actor,
   orderId: string,
   requestId: string,

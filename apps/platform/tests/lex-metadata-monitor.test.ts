@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../lib/storage/database";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
@@ -90,7 +91,7 @@ test("Lex monitor stores only RSS metadata and never reaches the retired legal c
   ];
   const env = {
     APP_ENV: "staging",
-    DB: db as unknown as D1Database,
+    DB: db as unknown as SqlDatabase,
     LEGAL_LEX_METADATA_MONITOR_ENABLED: "true",
     LEGAL_LEX_RSS_DISCOVERY_ENABLED: "true",
   };
@@ -147,7 +148,7 @@ test("Lex monitor stores only RSS metadata and never reaches the retired legal c
 
 test("Lex monitor checks daily and retries a failed check after an hour", async () => {
   const sqlite = createDb();
-  const db = new D1(sqlite) as unknown as D1Database;
+  const db = new D1(sqlite) as unknown as SqlDatabase;
   const env = { APP_ENV: "staging", DB: db };
   const start = new Date("2026-08-12T10:00:00.000Z");
   assert.equal(await dueLexMetadataRun(env, start), "metadata_monitor");
@@ -168,7 +169,7 @@ test("Lex monitor reconciliation records stale operational runs without reviving
   sqlite.prepare(`INSERT INTO source_sync_runs
     (id,environment,source_kind,run_type,status,lock_key,discovered_count,fetched_count,changed_count,verified_count,error_count,started_at,finished_at,error_summary,created_at,updated_at)
     VALUES ('stale','staging','lex','metadata_monitor','running','staging:lex:metadata_monitor',0,0,0,0,0,'2026-08-12T10:00:00.000Z',NULL,NULL,'2026-08-12T10:00:00.000Z','2026-08-12T10:00:00.000Z')`).run();
-  assert.equal(await reconcileStaleLexMetadataMonitorRuns({ APP_ENV: "staging", DB: db as unknown as D1Database }, {
+  assert.equal(await reconcileStaleLexMetadataMonitorRuns({ APP_ENV: "staging", DB: db as unknown as SqlDatabase }, {
     now: new Date("2026-08-12T12:00:00.000Z"),
     staleAfterMs: 20 * 60 * 1_000,
   }), 1);

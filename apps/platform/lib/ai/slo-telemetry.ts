@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import { z } from "zod";
 
 /**
@@ -270,7 +271,7 @@ export function createStagingAiSloProbeCorrelationId(): string {
  * can be logged without masking a durable AI answer.
  */
 export async function recordAiSloTelemetry(input: {
-  db: D1Database;
+  db: SqlDatabase;
   value: AiSloTelemetryEventInput;
   now?: Date;
 }): Promise<AiSloTelemetryRecord> {
@@ -339,7 +340,7 @@ export async function recordAiSloTelemetry(input: {
  * legal answer or charge.
  */
 export async function tryRecordAiSloTelemetry(input: {
-  db: D1Database;
+  db: SqlDatabase;
   value: AiSloTelemetryEventInput;
   now?: Date;
 }): Promise<{ ok: true; record: AiSloTelemetryRecord } | { ok: false; error: AiSloTelemetryError }> {
@@ -357,7 +358,7 @@ export async function tryRecordAiSloTelemetry(input: {
 
 /** A constrained helper for a staging-only synthetic probe, never real chat traffic. */
 export async function recordStagingAiSloProbe(input: {
-  db: D1Database;
+  db: SqlDatabase;
   correlationId: string;
   answerMode: "short" | "detailed";
   reasoningMode: "fast" | "deep";
@@ -483,7 +484,7 @@ function safePositiveInt(value: number | undefined, fallback: number, max: numbe
  * `sufficientSample` is intentionally false rather than claiming confidence.
  */
 export async function aggregateAiSloTelemetry(input: {
-  db: D1Database;
+  db: SqlDatabase;
   environment: AiSloEnvironment;
   from: string;
   until?: string;

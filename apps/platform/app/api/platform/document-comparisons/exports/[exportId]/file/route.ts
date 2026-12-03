@@ -1,6 +1,6 @@
 import { requireApiUser, withApiErrors } from "../../../../../../../lib/document-builder/auth/api";
 import { authLocaleFromRequest } from "../../../../../../../lib/auth/request-locale";
-import { requireD1, requireR2 } from "../../../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase, requireObjectStore } from "../../../../../../../lib/document-builder/storage/runtime";
 import { AnalysisExportError } from "../../../../../../../lib/document-analysis/exporter";
 import { comparisonExportForDownload, recordComparisonExportDownload, verifyComparisonExportObject } from "../../../../../../../lib/document-comparison/exporter";
 import {
@@ -20,14 +20,14 @@ export const GET = withApiErrors(async function GET(
   const workspace = await workspaceForUser(user);
   const { exportId } = await context.params;
   try {
-    const db = requireD1();
+    const db = requireDatabase();
     const record = await comparisonExportForDownload(db, { exportId, workspaceId: workspace.id, userId: user.id });
     await assertComparisonSourceFilesCleanById(db, {
       comparisonId: record.comparisonId,
       workspaceId: workspace.id,
       ownerUserId: user.id,
     });
-    const object = await verifyComparisonExportObject(requireR2(), record);
+    const object = await verifyComparisonExportObject(requireObjectStore(), record);
     await recordComparisonExportDownload(db, record, user.id);
     return new Response(object.body, { headers: {
       "content-type": record.mimeType,

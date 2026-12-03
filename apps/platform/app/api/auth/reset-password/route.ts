@@ -25,7 +25,7 @@ import {
   preparePasswordChangedSecurityEmailRetry,
 } from "../../../../lib/auth/security-email";
 import { assertSafeWrite, withApiErrors } from "../../../../lib/document-builder/auth/api";
-import { requireD1, runtimeEnv } from "../../../../lib/document-builder/storage/runtime";
+import { requireDatabase, runtimeEnv } from "../../../../lib/document-builder/storage/runtime";
 
 type Locale = "ru" | "uz" | "en";
 
@@ -122,7 +122,7 @@ export const POST = withApiErrors(async function POST(request: Request) {
   }
   const { challengeId, code, locale, password } = parsed.data;
   const email = normalizeEmail(parsed.data.email);
-  const db = requireD1();
+  const db = requireDatabase();
   const identityContext = runtimeIdentityProtection();
   const verification = await consumeOtpChallenge(db, {
     identityContext,

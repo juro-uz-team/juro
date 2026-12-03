@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import type { LocalSession } from "./session-management";
 import {
   isPlatformStaffRole,
@@ -103,7 +104,7 @@ function isStateConflict(error: unknown): boolean {
 }
 
 async function managementAccess(
-  db: D1Database,
+  db: SqlDatabase,
   session: StaffManagementSession,
   now: Date,
 ) {
@@ -130,7 +131,7 @@ async function managementAccess(
 }
 
 async function subjectHasActiveMfa(
-  db: D1Database,
+  db: SqlDatabase,
   userId: string,
   nowIso: string,
 ): Promise<boolean> {
@@ -152,7 +153,7 @@ async function subjectHasActiveMfa(
 }
 
 export async function grantPlatformStaffRole(
-  db: D1Database,
+  db: SqlDatabase,
   session: StaffManagementSession,
   input: {
     subjectUserId: string;
@@ -256,7 +257,7 @@ export async function grantPlatformStaffRole(
 }
 
 export async function revokePlatformStaffRole(
-  db: D1Database,
+  db: SqlDatabase,
   session: StaffManagementSession,
   input: {
     assignmentId: string;

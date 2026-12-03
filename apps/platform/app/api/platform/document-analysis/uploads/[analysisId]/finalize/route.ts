@@ -1,5 +1,6 @@
+import type { SqlDatabase } from "../../../../../../../lib/storage/database";
 import { assertSafeWrite, requireApiUser, withApiErrors } from "../../../../../../../lib/document-builder/auth/api";
-import { requireD1, requireQuarantineR2, runtimeEnv } from "../../../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase, requireQuarantineStore, runtimeEnv } from "../../../../../../../lib/document-builder/storage/runtime";
 import { ArchiveInspectionError, verifyArchiveBytes, type ArchiveInspection } from "../../../../../../../lib/document-analysis/archive-inspector";
 import {
   arrayBufferHex,
@@ -32,7 +33,7 @@ export const POST = withApiErrors(async function POST(
   const user = await requireApiUser();
   const workspace = await workspaceForContentEditor(user, request.headers.get("x-juro-workspace-id"));
   const { analysisId } = await context.params;
-  const db = requireD1();
+  const db = requireDatabase();
   try {
     await assertOperationalFeatureEnabled({
       db,
@@ -45,7 +46,7 @@ export const POST = withApiErrors(async function POST(
       return response({ code: "UPLOAD_STATE_CONFLICT", error: "Сначала завершите загрузку файла." }, 409);
     }
 
-    const bucket = requireQuarantineR2();
+    const bucket = requireQuarantineStore();
     const object = await bucket.head(record.r2Key);
     if (!object || object.size !== record.sizeBytes || arrayBufferHex(object.checksums.sha256) !== record.sha256) {
       await rejectFile(db, bucket, record, workspace.id, user.id, "UPLOAD_INTEGRITY_FAILED");
@@ -114,8 +115,8 @@ export const POST = withApiErrors(async function POST(
 });
 
 async function rejectFile(
-  db: D1Database,
-  bucket: R2Bucket,
+  db: SqlDatabase,
+  bucket: ObjectStore,
   record: Awaited<ReturnType<typeof documentAnalysisUploadForUser>>,
   workspaceId: string,
   userId: string,
@@ -139,7 +140,7 @@ async function rejectFile(
 }
 
 async function queueMalwareScan(
-  db: D1Database,
+  db: SqlDatabase,
   record: Awaited<ReturnType<typeof documentAnalysisUploadForUser>>,
   workspaceId: string,
   userId: string,

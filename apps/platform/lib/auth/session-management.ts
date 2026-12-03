@@ -1,3 +1,4 @@
+import type { SqlDatabase, SqlStatement } from "../storage/database";
 import { randomToken, sha256 } from "./crypto";
 import {
   createIdentityProtectionContext,
@@ -75,7 +76,7 @@ export type PreparedSessionCreation = {
   createdAt: string;
   deviceContinuity: PreparedDeviceContinuity | null;
   securityNotification: PreparedSecurityNotificationJob | null;
-  statements: D1PreparedStatement[];
+  statements: SqlStatement[];
 };
 
 export type SessionInsertGuard = {
@@ -129,10 +130,10 @@ function assertGuard(guard: SessionInsertGuard): void {
 }
 
 export function guardedSessionInsertStatements(
-  db: D1Database,
+  db: SqlDatabase,
   prepared: Omit<PreparedSessionCreation, "statements">,
   guard: SessionInsertGuard,
-): D1PreparedStatement[] {
+): SqlStatement[] {
   assertGuard(guard);
   const continuityStatements = prepared.deviceContinuity
     ? deviceContinuityStatements(db, prepared.deviceContinuity, guard)
@@ -201,7 +202,7 @@ export function guardedSessionInsertStatements(
 }
 
 export async function prepareLocalSessionCreation(
-  db: D1Database,
+  db: SqlDatabase,
   input: {
     userId: string;
     userAgent: string | null;
@@ -307,7 +308,7 @@ export async function prepareLocalSessionCreation(
 }
 
 export async function createEmailOtpSession(
-  db: D1Database,
+  db: SqlDatabase,
   input: {
     userId: string;
     userAgent: string | null;
@@ -354,7 +355,7 @@ export async function createEmailOtpSession(
  * HTTP boundary so this primitive cannot accidentally weaken production auth.
  */
 export async function createLocalDevelopmentSession(
-  db: D1Database,
+  db: SqlDatabase,
   input: {
     userId: string;
     userAgent: string | null;
@@ -387,7 +388,7 @@ export async function createLocalDevelopmentSession(
 }
 
 export async function createPrimarySessionIfMfaDisabled(
-  db: D1Database,
+  db: SqlDatabase,
   input: {
     userId: string;
     userAgent: string | null;
@@ -447,7 +448,7 @@ export async function createPrimarySessionIfMfaDisabled(
 }
 
 export async function localSessionFromCookie(
-  db: D1Database,
+  db: SqlDatabase,
   cookie: string | null,
   options: {
     allowLogoutPending?: boolean;
@@ -560,7 +561,7 @@ function eventMetadata(scope: "all" | "others" | "single") {
 }
 
 export async function revokeSessions(
-  db: D1Database,
+  db: SqlDatabase,
   input: {
     userId: string;
     currentSessionId: string | null;
@@ -648,7 +649,7 @@ export async function revokeSessions(
 }
 
 export async function revokeOneSession(
-  db: D1Database,
+  db: SqlDatabase,
   input: {
     userId: string;
     sessionId: string;

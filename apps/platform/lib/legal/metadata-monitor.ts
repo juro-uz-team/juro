@@ -1,3 +1,4 @@
+import type { SqlDatabase, SqlStatement } from "../storage/database";
 import {
   discoverLexRssDocuments,
   LegalSourceDiscoveryError,
@@ -8,7 +9,7 @@ export const LEX_METADATA_STALE_RUN_MS = 20 * 60 * 1_000;
 
 type LexMetadataEnv = {
   APP_ENV: string;
-  DB: D1Database;
+  DB: SqlDatabase;
   LEGAL_LEX_METADATA_MONITOR_ENABLED?: string;
   LEGAL_LEX_RSS_DISCOVERY_ENABLED?: string;
   LEGAL_CORPUS_MAINTENANCE_JOURNAL?: string;
@@ -59,19 +60,19 @@ function localizedNotification(locale: string, title: string, url: string) {
 }
 
 async function monitoringNotificationStatements(input: {
-  db: D1Database;
+  db: SqlDatabase;
   eventId: string;
   title: string;
   canonicalUrl: string;
   now: string;
-}): Promise<D1PreparedStatement[]> {
+}): Promise<SqlStatement[]> {
   const recipients = await input.db.prepare(
     `SELECT p.workspace_id AS workspaceId,p.user_id AS userId,p.locale
        FROM monitoring_preferences p
        JOIN workspace_members m ON m.workspace_id=p.workspace_id AND m.user_id=p.user_id
       WHERE m.status='active' AND p.channels_json LIKE '%"in_app"%'`,
   ).all<{ workspaceId: string; userId: string; locale: string }>();
-  const statements: D1PreparedStatement[] = [];
+  const statements: SqlStatement[] = [];
   for (const recipient of recipients.results) {
     const message = localizedNotification(recipient.locale, input.title, input.canonicalUrl);
     const id = `lex_monitor_${await sha256(`${input.eventId}:${recipient.workspaceId}:${recipient.userId}`)}`;
@@ -88,7 +89,7 @@ async function monitoringNotificationStatements(input: {
 /**
  * Discovers the official Lex RSS feeds and stores only operational metadata.
  * It deliberately does not fetch document bodies, create legal_sources rows,
- * write R2 objects, enqueue parsing/indexing, or interact with review and
+ * write object storage objects, enqueue parsing/indexing, or interact with review and
  * publication workflows.
  */
 export async function runLexMetadataMonitor(

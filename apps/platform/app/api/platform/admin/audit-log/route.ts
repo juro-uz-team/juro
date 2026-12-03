@@ -1,7 +1,7 @@
 import { parseJsonRequest } from "../../../../../lib/auth/input";
 import { assertSafeWrite } from "../../../../../lib/auth/safe-write";
 import { requirePlatformStaffRequest, withPlatformStaffErrors } from "../../../../../lib/auth/staff-http";
-import { requireD1 } from "../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../../lib/document-builder/storage/runtime";
 import {
   platformAuditRequestSchema,
   platformAuditRowsCsv,
@@ -28,7 +28,7 @@ async function postAuditLog(request: Request): Promise<Response> {
   }
   try {
     const result = await queryPlatformAuditLog({
-      db: requireD1(),
+      db: requireDatabase(),
       staff,
       value: parsed.data,
     });

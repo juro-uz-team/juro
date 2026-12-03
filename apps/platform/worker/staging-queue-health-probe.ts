@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../lib/storage/database";
 import {
   enqueueQueueHealthProbe,
   handleQueueHealthProbeBatch,
@@ -30,7 +31,7 @@ const stagingQueueHealthProbeConfig = {
 
 export type StagingQueueHealthProbeEnv = {
   APP_ENV: string;
-  DB: D1Database;
+  DB: SqlDatabase;
   STAGING_QUEUE_HEALTH_PROBE_ENABLED?: string;
   STAGING_QUEUE_HEALTH_PROBE_QUEUE?: Queue<unknown>;
 };

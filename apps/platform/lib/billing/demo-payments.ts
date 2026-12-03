@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 export const DEMO_PAYMENT_FLOW_TYPES = [
   "subscription",
   "lawyer_service",
@@ -40,14 +41,14 @@ function selectRunSql(extra = "") {
     FROM demo_payment_runs WHERE workspace_id=? AND user_id=?${extra}`;
 }
 
-export async function listDemoPaymentRuns(db: D1Database, actor: Actor): Promise<DemoPaymentRun[]> {
+export async function listDemoPaymentRuns(db: SqlDatabase, actor: Actor): Promise<DemoPaymentRun[]> {
   const rows = await db.prepare(`${selectRunSql()} ORDER BY created_at DESC LIMIT 30`)
     .bind(actor.workspaceId, actor.userId).all<DemoPaymentRun>();
   return rows.results;
 }
 
 export async function createDemoPaymentRun(
-  db: D1Database,
+  db: SqlDatabase,
   actor: Actor,
   input: {
     requestId: string;
@@ -111,7 +112,7 @@ function nextStatus(action: DemoPaymentAction, run: DemoPaymentRun): DemoPayment
 }
 
 export async function transitionDemoPaymentRun(
-  db: D1Database,
+  db: SqlDatabase,
   actor: Actor,
   input: { requestId: string; runId: string; action: DemoPaymentAction },
   now = new Date(),

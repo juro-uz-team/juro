@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import {
   legalDatabaseFreshnessFromCorpusRuns,
   type LegalDatabaseFreshness,
@@ -24,7 +25,7 @@ export type LegalSourceHealth = {
 };
 
 export async function legalSourceHealth(
-  db: D1Database,
+  db: SqlDatabase,
   now = new Date(),
 ): Promise<LegalSourceHealth> {
   const [runs, review, approved, fetches] = await Promise.all([

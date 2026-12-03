@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import { z } from "zod";
 
 const identity = z.string().min(1).max(300).regex(/^[A-Za-z0-9._:-]+$/u);
@@ -87,7 +88,7 @@ export type CustomReleaseGovernance = z.input<typeof customReleaseGovernanceSche
 
 /** Reuse sealed construction evidence; smoke observations never imply benchmark scores. */
 export async function recordCustomReleaseGovernance(
-  dependencies: { db: D1Database },
+  dependencies: { db: SqlDatabase },
   untrusted: CustomReleaseGovernance,
 ): Promise<{ passed: boolean; failures: string[] }> {
   const input = customReleaseGovernanceSchema.parse(untrusted);

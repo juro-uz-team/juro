@@ -3,7 +3,7 @@ import { apiError, badRequest, forbidden, jsonResponse, notFound } from "../../.
 import { AiUnavailableError, arrayBufferToBase64, callOpenAiJson } from "../../../../lib/document-builder/ai/openai";
 import { getDocumentAccess } from "../../../../lib/document-builder/permissions";
 import { getPrivateObject } from "../../../../lib/document-builder/storage/files";
-import { requireD1 } from "../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../lib/document-builder/storage/runtime";
 
 export const dynamic = "force-dynamic";
 
@@ -30,7 +30,7 @@ export async function POST(request: Request): Promise<Response> {
     if (!body.documentId || !body.attachmentId) return badRequest("Не указано вложение.");
     const access = await getDocumentAccess(body.documentId, user.id);
     if (!access || access.role !== "owner") return forbidden();
-    const file = await requireD1().prepare(
+    const file = await requireDatabase().prepare(
       `SELECT f.r2_key AS r2Key, f.file_name AS fileName, f.mime_type AS mimeType
        FROM document_attachments a JOIN document_files f ON f.id = a.file_id
        WHERE a.id = ? AND a.document_id = ? LIMIT 1`,

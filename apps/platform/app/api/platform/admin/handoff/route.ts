@@ -5,7 +5,7 @@ import { issueAdminDomainHandoff } from "../../../../../lib/auth/admin-domain-ha
 import { parseJsonRequest } from "../../../../../lib/auth/input";
 import { assertSafeWrite } from "../../../../../lib/auth/safe-write";
 import { requirePlatformStaffRequest, withPlatformStaffErrors } from "../../../../../lib/auth/staff-http";
-import { requireD1, runtimeEnv } from "../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase, runtimeEnv } from "../../../../../lib/document-builder/storage/runtime";
 
 const requestSchema = z.object({ locale: z.enum(["ru", "uz", "en"]) }).strict();
 
@@ -42,7 +42,7 @@ async function postAdminHandoff(request: Request) {
     now,
     freshMfaWithinMs: 15 * 60 * 1_000,
   });
-  const handoff = await issueAdminDomainHandoff(requireD1(), {
+  const handoff = await issueAdminDomainHandoff(requireDatabase(), {
     staff,
     appEnvironment: runtimeEnv().APP_ENV,
     destinationOrigin: origin,

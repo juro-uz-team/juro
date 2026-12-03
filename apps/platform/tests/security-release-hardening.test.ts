@@ -73,7 +73,7 @@ test("multipart upload routes enforce a declared aggregate bound before form-dat
 test("voice upload requires an exact declared length before streaming to quarantine", async () => {
   const route = await source("app/api/platform/voice/recordings/[recordingId]/route.ts");
   const bound = route.indexOf("requiredContentLength(request, state.recording.sizeBytes)");
-  const put = route.indexOf("requireQuarantineR2().put");
+  const put = route.indexOf("requireQuarantineStore().put");
   assert.ok(bound >= 0 && put > bound);
   assert.match(route, /!contentLength\.ok/u);
   assert.match(route, /contentLength\.bytes !== state\.recording\.sizeBytes/u);

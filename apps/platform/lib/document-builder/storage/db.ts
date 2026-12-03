@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../../storage/database";
 import type { ChatGPTUser } from "../../../app/chatgpt-auth";
 import {
   resolveUserIdentity,
@@ -11,7 +12,7 @@ import { runtimeIdentityProtection } from "../../auth/identity-runtime";
 import { ensureDefaultWorkspace } from "../../platform/workspace";
 import type { UserProfile } from "../types";
 import type { DocumentDefinition } from "../registry";
-import { requireD1 } from "./runtime";
+import { requireDatabase } from "./runtime";
 
 let seeded = false;
 
@@ -21,7 +22,7 @@ export function isoNow(): string {
 
 export async function ensureTemplateSeed(): Promise<void> {
   if (seeded) return;
-  const db = requireD1();
+  const db = requireDatabase();
   const now = isoNow();
   try {
     await db.batch([
@@ -42,8 +43,8 @@ export async function ensureTemplateSeed(): Promise<void> {
   }
 }
 
-export async function ensureConfiguredTemplateSeed(definition: DocumentDefinition, database?: D1Database): Promise<void> {
-  const db = database ?? requireD1();
+export async function ensureConfiguredTemplateSeed(definition: DocumentDefinition, database?: SqlDatabase): Promise<void> {
+  const db = database ?? requireDatabase();
   const now = isoNow();
   await db.batch([
     db.prepare(
@@ -59,7 +60,7 @@ export async function ensureConfiguredTemplateSeed(definition: DocumentDefinitio
 }
 
 export async function getOrCreateUserProfile(user: ChatGPTUser): Promise<UserProfile> {
-  const db = requireD1();
+  const db = requireDatabase();
   const identityContext = runtimeIdentityProtection();
   const existingId = await userIdByEmail(db, identityContext, user.email);
   const existing = existingId
@@ -151,7 +152,7 @@ export async function addActivity(
   type: string,
   metadata?: Record<string, string | number | boolean | null>,
 ): Promise<void> {
-  const db = requireD1();
+  const db = requireDatabase();
   await db.prepare(
     "INSERT INTO activity_events (id, document_id, actor_user_id, type, metadata_json, created_at) VALUES (?, ?, ?, ?, ?, ?)",
   ).bind(crypto.randomUUID(), documentId, actorUserId, type, metadata ? JSON.stringify(metadata) : null, isoNow()).run();
@@ -164,7 +165,7 @@ export async function addNotification(
   title: string,
   body: string,
 ): Promise<void> {
-  const db = requireD1();
+  const db = requireDatabase();
   await db.prepare(
     "INSERT INTO notifications (id, workspace_id, user_id, document_id, type, title, body, read_at, created_at) VALUES (?, (SELECT default_workspace_id FROM user_profiles WHERE id = ?), ?, ?, ?, ?, ?, NULL, ?)",
   ).bind(crypto.randomUUID(), userId, userId, documentId, type, title, body, isoNow()).run();

@@ -1,6 +1,6 @@
 import { assertSafeWrite, requireApiUser, withApiErrors } from "../../../../lib/document-builder/auth/api";
 import { isoNow } from "../../../../lib/document-builder/storage/db";
-import { requireD1 } from "../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../lib/document-builder/storage/runtime";
 import { documentVisibilityScope } from "../../../../lib/document-builder/permissions/document-visibility";
 import { parseJsonRequest } from "../../../../lib/auth/input";
 import { z } from "zod";
@@ -16,7 +16,7 @@ function response(body: unknown, status = 200) {
 export const GET = withApiErrors(async function GET() {
   const user = await requireApiUser();
   const workspace = await workspaceForUser(user);
-  const db = requireD1();
+  const db = requireDatabase();
   const documentVisibility = documentVisibilityScope(user.id, workspace.id);
   const [documents, cases] = await db.batch([
     db.prepare(
@@ -39,7 +39,7 @@ export const PATCH = withApiErrors(async function PATCH(request: Request) {
   if (!parsed.ok) return response({ error: "Некорректный объект архива.", code: "INVALID_ARCHIVE_INPUT" }, parsed.error === "payload_too_large" ? 413 : 400);
   const body = parsed.data;
   const now = isoNow();
-  const db = requireD1();
+  const db = requireDatabase();
   if (body.type === "document") {
     const result = await db.prepare(
       "UPDATE documents SET status='Готов',archived_at=NULL,revision=revision+1,updated_at=? WHERE id=? AND workspace_id=? AND owner_user_id=? AND status='Архив'",

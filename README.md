@@ -217,7 +217,7 @@ From the repository root, with PostgreSQL and document tools available:
 
 ## Deployment
 
-This branch is an isolated server migration. It does not authorize production cutover, DNS changes or changes to existing Cloudflare resources. The [operations guide](docs/self-hosted-operations.md) covers private systemd services and verified backups. Historical deployment documents describe the prior architecture and are not startup instructions for this branch.
+The [deployment guide](docs/deployment/native-environments.md) covers the native staging and production environments. The [operations guide](docs/self-hosted-operations.md) covers private systemd services and verified backups.
 
 ## Roadmap
 

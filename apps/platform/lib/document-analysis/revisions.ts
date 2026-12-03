@@ -1,3 +1,4 @@
+import type { SqlDatabase, SqlStatement } from "../storage/database";
 import {
   beginAnalysisVersionObjectAttachment,
   createAnalysisVersionObjectWrite,
@@ -100,7 +101,7 @@ export function suggestedRevisionId(riskId: string): string {
 }
 
 export async function storeInitialAnalysisDocumentVersion(
-  env: { DB: D1Database; BUCKET: R2Bucket },
+  env: { DB: SqlDatabase; BUCKET: ObjectStore },
   input: {
     analysisId: string;
     workspaceId: string;
@@ -182,7 +183,7 @@ export async function storeInitialAnalysisDocumentVersion(
 }
 
 export async function listAnalysisRevisionState(
-  db: D1Database,
+  db: SqlDatabase,
   input: { analysisId: string; workspaceId: string; userId: string },
 ): Promise<{ revisions: SuggestedRevision[]; versions: AnalysisDocumentVersion[] }> {
   const analysis = await db.prepare(
@@ -218,7 +219,7 @@ export async function listAnalysisRevisionState(
 }
 
 export async function decideSuggestedRevision(
-  db: D1Database,
+  db: SqlDatabase,
   input: {
     analysisId: string;
     revisionId: string;
@@ -267,7 +268,7 @@ export async function decideSuggestedRevision(
 }
 
 export async function applySuggestedRevisions(
-  env: { DB: D1Database; BUCKET: R2Bucket; LEGAL_CORPUS_USER_UPLOAD_AUTO_TRUST?: string },
+  env: { DB: SqlDatabase; BUCKET: ObjectStore; LEGAL_CORPUS_USER_UPLOAD_AUTO_TRUST?: string },
   input: {
     analysisId: string;
     workspaceId: string;
@@ -390,7 +391,7 @@ export async function applySuggestedRevisions(
   ).bind(input.analysisId, input.workspaceId, input.userId).first<{
     language: "ru" | "uz" | "mixed" | "unknown";
   }>();
-  const statements: D1PreparedStatement[] = [
+  const statements: SqlStatement[] = [
     beginAnalysisVersionObjectAttachment(env.DB, objectWrite, now),
     env.DB.prepare(
       `INSERT INTO analysis_document_versions
@@ -470,7 +471,7 @@ export async function applySuggestedRevisions(
 }
 
 export async function analysisVersionForDownload(
-  db: D1Database,
+  db: SqlDatabase,
   input: { analysisId: string; versionId: string; workspaceId: string; userId: string },
 ): Promise<VersionRow> {
   const row = await db.prepare(
@@ -483,7 +484,7 @@ export async function analysisVersionForDownload(
   return row;
 }
 
-export async function verifiedAnalysisVersionObject(bucket: R2Bucket, row: VersionRow): Promise<R2ObjectBody> {
+export async function verifiedAnalysisVersionObject(bucket: ObjectStore, row: VersionRow): Promise<StoredObjectBody> {
   const object = await bucket.get(row.r2Key);
   if (!object || object.size !== row.sizeBytes || checksumHex(object.checksums.sha256) !== row.sha256) {
     throw new AnalysisRevisionError("ANALYSIS_REVISION_STORAGE_FAILED", 422);
@@ -523,7 +524,7 @@ function markOverlaps(items: LocatedRevision[]): void {
 }
 
 async function persistInvalidRevisions(
-  db: D1Database,
+  db: SqlDatabase,
   invalid: Array<LocatedRevision & { invalid: "stale" | "ambiguous" }>,
   input: { analysisId: string; workspaceId: string; userId: string },
   now: string,
@@ -533,24 +534,24 @@ async function persistInvalidRevisions(
 }
 
 function invalidUpdate(
-  db: D1Database,
+  db: SqlDatabase,
   item: LocatedRevision & { invalid: "stale" | "ambiguous" },
   input: { analysisId: string; workspaceId: string; userId: string },
   now: string,
-): D1PreparedStatement {
+): SqlStatement {
   return db.prepare(
     `UPDATE suggested_revisions SET status=?,decided_by_user_id=NULL,decided_at=?,applied_version_id=NULL,updated_at=?
      WHERE id=? AND analysis_id=? AND workspace_id=? AND owner_user_id=? AND status IN ('pending','accepted')`,
   ).bind(item.invalid, now, now, item.revision.id, input.analysisId, input.workspaceId, input.userId);
 }
 
-async function readVerifiedText(bucket: R2Bucket, row: VersionRow): Promise<string> {
+async function readVerifiedText(bucket: ObjectStore, row: VersionRow): Promise<string> {
   const object = await verifiedAnalysisVersionObject(bucket, row);
   return new TextDecoder("utf-8", { fatal: true }).decode(await object.arrayBuffer());
 }
 
 async function putImmutableText(
-  bucket: R2Bucket,
+  bucket: ObjectStore,
   key: string,
   bytes: Uint8Array,
   sha256: string,
@@ -575,7 +576,7 @@ async function putImmutableText(
 }
 
 async function revisionById(
-  db: D1Database,
+  db: SqlDatabase,
   input: { analysisId: string; revisionId: string; workspaceId: string; userId: string },
 ): Promise<RevisionRow | null> {
   return db.prepare(
@@ -593,7 +594,7 @@ async function revisionById(
 }
 
 async function versionByNumber(
-  db: D1Database,
+  db: SqlDatabase,
   analysisId: string,
   workspaceId: string,
   userId: string,
@@ -608,7 +609,7 @@ async function versionByNumber(
   ).bind(analysisId, workspaceId, userId, version).first<VersionRow>();
 }
 
-async function latestVersion(db: D1Database, analysisId: string, workspaceId: string, userId: string): Promise<VersionRow | null> {
+async function latestVersion(db: SqlDatabase, analysisId: string, workspaceId: string, userId: string): Promise<VersionRow | null> {
   return db.prepare(
     `SELECT id,analysis_id AS analysisId,workspace_id AS workspaceId,owner_user_id AS ownerUserId,
       version,source_kind AS sourceKind,r2_key AS r2Key,file_name AS fileName,mime_type AS mimeType,
@@ -618,7 +619,7 @@ async function latestVersion(db: D1Database, analysisId: string, workspaceId: st
   ).bind(analysisId, workspaceId, userId).first<VersionRow>();
 }
 
-async function versionByIdempotency(db: D1Database, idempotencyKey: string): Promise<(VersionRow & { selectionSha256: string; revisionIdsJson: string }) | null> {
+async function versionByIdempotency(db: SqlDatabase, idempotencyKey: string): Promise<(VersionRow & { selectionSha256: string; revisionIdsJson: string }) | null> {
   return db.prepare(
     `SELECT id,analysis_id AS analysisId,workspace_id AS workspaceId,owner_user_id AS ownerUserId,
       version,source_kind AS sourceKind,r2_key AS r2Key,file_name AS fileName,mime_type AS mimeType,

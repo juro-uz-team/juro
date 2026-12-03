@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../lib/storage/database";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { recordDependencyHealth } from "../lib/operations/dependency-health";
@@ -10,7 +11,7 @@ import { sqliteD1Fixture } from "./helpers/sqlite-d1";
 const now = new Date("2026-08-12T07:10:00.000Z");
 
 function environment(
-  db: D1Database,
+  db: SqlDatabase,
   input: {
     documentBacklog?: number;
     ocrBacklog?: number;
@@ -36,7 +37,7 @@ function environment(
 }
 
 async function latestHealth(
-  db: D1Database,
+  db: SqlDatabase,
 ): Promise<{ state: string; safeErrorCode: string | null; evidenceKind: string } | null> {
   const row = await db.prepare(
     `SELECT state,safe_error_code AS safeErrorCode,evidence_kind AS evidenceKind
@@ -48,7 +49,7 @@ async function latestHealth(
 }
 
 async function recordFailure(
-  db: D1Database,
+  db: SqlDatabase,
   checkedAt: Date,
   code: "DLQ_BACKLOG" | "DLQ_INVALID_MESSAGE" | "DLQ_UNMATCHED_MESSAGE" = "DLQ_BACKLOG",
 ): Promise<void> {

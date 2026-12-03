@@ -1,7 +1,7 @@
 import { parseJsonRequest } from "../../../../../../../lib/auth/input";
 import { authLocaleFromRequest } from "../../../../../../../lib/auth/request-locale";
 import { assertSafeWrite, requireApiUser, withApiErrors } from "../../../../../../../lib/document-builder/auth/api";
-import { requireD1 } from "../../../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../../../../lib/document-builder/storage/runtime";
 import {
   KnowledgeBaseError,
   knowledgeBaseErrorMessage,
@@ -33,7 +33,7 @@ export const POST = withApiErrors(async function POST(request: Request, { params
   const { articleSlug } = await params;
   try {
     const result = await recordKnowledgeBaseFeedback({
-      db: requireD1(), workspaceId: workspace.id, userId: user.id, articleSlug,
+      db: requireDatabase(), workspaceId: workspace.id, userId: user.id, articleSlug,
       ...parsed.data, idempotencyKey: request.headers.get("idempotency-key") ?? "",
     });
     return response(result, result.changed ? 201 : 200);

@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import { documentAnalysisResultSchema } from "./schema";
 
 export type AnalysisExportRecord = {
@@ -35,7 +36,7 @@ export class AnalysisExportError extends Error {
 }
 
 export async function requestAnalysisExport(input: {
-  db: D1Database;
+  db: SqlDatabase;
   analysisId: string;
   workspaceId: string;
   userId: string;
@@ -118,7 +119,7 @@ export async function requestAnalysisExport(input: {
 }
 
 export async function executeAnalysisExportJob(
-  env: { DB: D1Database; BUCKET: R2Bucket },
+  env: { DB: SqlDatabase; BUCKET: ObjectStore },
   exportId: string,
   workspaceId: string,
 ): Promise<{ status: "completed" | "already_completed"; exportId: string }> {
@@ -174,7 +175,7 @@ export async function executeAnalysisExportJob(
   return { status: "completed", exportId };
 }
 
-export async function recordAnalysisExportFailure(db: D1Database, exportId: string, workspaceId: string, error: AnalysisExportError) {
+export async function recordAnalysisExportFailure(db: SqlDatabase, exportId: string, workspaceId: string, error: AnalysisExportError) {
   const status = error.retryable ? "retrying" : "failed";
   const now = new Date().toISOString();
   await db.batch([
@@ -196,7 +197,7 @@ export async function recordAnalysisExportFailure(db: D1Database, exportId: stri
   ]);
 }
 
-export async function exportForDownload(db: D1Database, input: { exportId: string; workspaceId: string; userId: string }) {
+export async function exportForDownload(db: SqlDatabase, input: { exportId: string; workspaceId: string; userId: string }) {
   const record = await db.prepare(
     `SELECT id,analysis_id AS analysisId,workspace_id AS workspaceId,owner_user_id AS ownerUserId,
       status,r2_key AS r2Key,file_name AS fileName,mime_type AS mimeType,size_bytes AS sizeBytes,sha256
@@ -208,7 +209,7 @@ export async function exportForDownload(db: D1Database, input: { exportId: strin
   }
   return record;
 }
-export async function recordAnalysisExportDownload(db: D1Database, record: DownloadRow, userId: string) {
+export async function recordAnalysisExportDownload(db: SqlDatabase, record: DownloadRow, userId: string) {
   await db.prepare(
     `INSERT INTO workspace_audit_events
      (id,workspace_id,actor_user_id,entity_type,entity_id,action,metadata_json,created_at)
@@ -221,7 +222,7 @@ export async function recordAnalysisExportDownload(db: D1Database, record: Downl
 }
 
 export async function deleteAnalysisExport(
-  env: { DB: D1Database; BUCKET: R2Bucket },
+  env: { DB: SqlDatabase; BUCKET: ObjectStore },
   input: { exportId: string; workspaceId: string; userId: string },
 ): Promise<{ status: "deleted" | "already_deleted"; exportId: string }> {
   const auditId = `analysis-export-deleted:${input.exportId}`;
@@ -292,7 +293,7 @@ export async function deleteAnalysisExport(
 }
 
 
-export async function verifyExportObject(bucket: R2Bucket, record: DownloadRow): Promise<R2ObjectBody> {
+export async function verifyExportObject(bucket: ObjectStore, record: DownloadRow): Promise<StoredObjectBody> {
   const object = await bucket.get(record.r2Key!);
   if (!object || object.size !== record.sizeBytes || arrayBufferHex(object.checksums.sha256) !== record.sha256) {
     throw new AnalysisExportError("ANALYSIS_EXPORT_OBJECT_FAILED", false, 422);
@@ -305,7 +306,7 @@ type DownloadRow = { id: string; analysisId: string; workspaceId: string; ownerU
 type DeleteRow = Pick<DownloadRow, "id" | "analysisId" | "workspaceId" | "ownerUserId" | "status" | "r2Key">;
 
 
-async function loadExportSource(db: D1Database, exportId: string, workspaceId: string): Promise<ExportSourceRow | null> {
+async function loadExportSource(db: SqlDatabase, exportId: string, workspaceId: string): Promise<ExportSourceRow | null> {
   return db.prepare(
     `SELECT e.id,e.analysis_id AS analysisId,e.workspace_id AS workspaceId,e.owner_user_id AS ownerUserId,
       e.status,e.r2_key AS r2Key,e.file_name AS fileName,e.mime_type AS mimeType,e.size_bytes AS sizeBytes,e.sha256,
@@ -316,7 +317,7 @@ async function loadExportSource(db: D1Database, exportId: string, workspaceId: s
   ).bind(exportId, workspaceId).first<ExportSourceRow>();
 }
 
-async function loadRisks(db: D1Database, analysisId: string) {
+async function loadRisks(db: SqlDatabase, analysisId: string) {
   const rows = await db.prepare(
     `SELECT level,title,description,excerpt,confidence_percent AS confidencePercent
      FROM document_risks WHERE analysis_id=? ORDER BY created_at,id`,
@@ -341,7 +342,7 @@ function buildExportBytes(row: ExportSourceRow, risks: Record<string, unknown>[]
   }, null, 2)}\n`);
 }
 
-async function verifyCompletedObject(bucket: R2Bucket, row: ExportSourceRow) {
+async function verifyCompletedObject(bucket: ObjectStore, row: ExportSourceRow) {
   if (!row.r2Key || !row.sha256 || row.sizeBytes === null) throw new AnalysisExportError("ANALYSIS_EXPORT_OBJECT_FAILED", false);
   const object = await bucket.head(row.r2Key);
   if (!object || object.size !== row.sizeBytes || arrayBufferHex(object.checksums.sha256) !== row.sha256) {
@@ -350,7 +351,7 @@ async function verifyCompletedObject(bucket: R2Bucket, row: ExportSourceRow) {
 }
 
 async function exportByIdempotency(
-  db: D1Database,
+  db: SqlDatabase,
   key: string,
   workspaceId: string,
   userId: string,
@@ -363,7 +364,7 @@ async function exportByIdempotency(
 }
 
 async function deletionAuditExists(
-  db: D1Database,
+  db: SqlDatabase,
   auditId: string,
   input: { exportId: string; workspaceId: string; userId: string },
 ): Promise<boolean> {
@@ -389,7 +390,7 @@ export function isAnalysisExportIdempotencyConflictError(error: unknown): boolea
 }
 
 export async function assertExportIdempotencyAvailable(
-  db: D1Database,
+  db: SqlDatabase,
   key: string,
   workspaceId: string,
   userId: string,

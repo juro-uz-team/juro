@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { assertSafeWrite, requireApiUser, withApiErrors } from "../../../../../../../lib/document-builder/auth/api";
-import { requireD1 } from "../../../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../../../../lib/document-builder/storage/runtime";
 import { AnalysisRevisionError, decideSuggestedRevision } from "../../../../../../../lib/document-analysis/revisions";
 import { workspaceForContentEditor } from "../../../../../../../lib/platform/workspace";
 
@@ -21,7 +21,7 @@ export const PATCH = withApiErrors(async function PATCH(
   const parsed = decisionSchema.safeParse(await request.json().catch(() => null));
   if (!parsed.success) return response({ code: "ANALYSIS_REVISION_INVALID_DECISION", error: "Некорректное решение." }, 400);
   try {
-    return response(await decideSuggestedRevision(requireD1(), {
+    return response(await decideSuggestedRevision(requireDatabase(), {
       analysisId, revisionId, workspaceId: workspace.id, userId: user.id,
       decision: parsed.data.decision,
     }));

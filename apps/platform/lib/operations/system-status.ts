@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import { z } from "zod";
 import {
   deriveComponentHealth,
@@ -273,7 +274,7 @@ function validTransition(from: StatusIncidentState, to: StatusIncidentState): bo
   return false;
 }
 
-async function readRows(db: D1Database): Promise<{
+async function readRows(db: SqlDatabase): Promise<{
   incidents: IncidentRow[];
   components: ComponentRow[];
   updates: UpdateRow[];
@@ -308,7 +309,7 @@ async function readRows(db: D1Database): Promise<{
 }
 
 export async function readStatusIncidentAdminDashboard(input: {
-  db: D1Database;
+  db: SqlDatabase;
   environment: DependencyHealthEnvironment;
   now?: Date;
 }): Promise<StatusIncidentAdminDashboard> {
@@ -331,7 +332,7 @@ export async function readStatusIncidentAdminDashboard(input: {
 }
 
 export async function readPublicStatus(input: {
-  db: D1Database;
+  db: SqlDatabase;
   locale: StatusLocale;
   environment: DependencyHealthEnvironment;
   now?: Date;
@@ -446,7 +447,7 @@ export async function readPublicStatus(input: {
 }
 
 export async function createStatusIncident(input: {
-  db: D1Database;
+  db: SqlDatabase;
   actorUserId: string;
   value: z.input<typeof createStatusIncidentSchema>;
   now?: Date;
@@ -503,7 +504,7 @@ export async function createStatusIncident(input: {
 }
 
 export async function appendStatusIncidentUpdate(input: {
-  db: D1Database;
+  db: SqlDatabase;
   actorUserId: string;
   value: z.input<typeof appendStatusUpdateSchema>;
   now?: Date;

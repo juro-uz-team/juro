@@ -1,15 +1,13 @@
 // Provider-independent compatibility contracts for existing application storage call sites.
-interface Env {
+interface PlatformRuntimeBindings {
   ASSETS: Fetcher;
-	BUCKET: R2Bucket;
-	BACKUP_BUCKET: R2Bucket;
-	QUARANTINE_BUCKET: R2Bucket;
-	DB: D1Database;
-	LEX_UZ_INDEX: VectorizeIndex;
-	ADVICE_UZ_INDEX: VectorizeIndex;
-	INTERNAL_LEGAL_MATERIALS_INDEX: VectorizeIndex;
-	USER_DOCUMENTS_INDEX: VectorizeIndex;
-	PLATFORM_ANALYTICS: AnalyticsEngineDataset;
+	BUCKET: ObjectStore;
+	QUARANTINE_BUCKET: ObjectStore;
+	DB: import("./lib/storage/database").SqlDatabase;
+	LEX_UZ_INDEX: VectorIndex;
+	ADVICE_UZ_INDEX: VectorIndex;
+	USER_DOCUMENTS_INDEX: VectorIndex;
+	PLATFORM_ANALYTICS: MetricsSink;
 	DOCUMENT_ANALYSIS_QUEUE: Queue;
 	DOCUMENT_ANALYSIS_DLQ: Queue;
 	OCR_PROCESSING_QUEUE: Queue;
@@ -79,73 +77,46 @@ interface Queue<T = unknown> { metrics(): Promise<{backlogCount:number;backlogBy
 interface Message<T = unknown> {id:string; timestamp:Date; body:T; attempts:number; ack():void; retry(options?:QueueRetryOptions):void}
 interface MessageBatch<T = unknown> {queue:string;messages:readonly Message<T>[];metadata?:{metrics:{backlogCount:number;backlogBytes:number;oldestMessageTimestamp?:Date}};ackAll():void;retryAll(options?:QueueRetryOptions):void}
 interface ScheduledController {cron:string;scheduledTime:number;noRetry():void}
-interface ExecutionContext {waitUntil(promise:Promise<unknown>):void;passThroughOnException():void}
-interface ExportedHandler<E = unknown> {fetch?:(request:Request,env:E,ctx:ExecutionContext)=>Response|Promise<Response>;queue?:(batch:MessageBatch,env:E,ctx:ExecutionContext)=>void|Promise<void>;scheduled?:(controller:ScheduledController,env:E,ctx:ExecutionContext)=>void|Promise<void>}
-interface AnalyticsEngineDataset {
-    writeDataPoint(event?: AnalyticsEngineDataPoint): void;
+interface MetricsSink {
+    writeDataPoint(event?: MetricDataPoint): void;
 }
-interface AnalyticsEngineDataPoint {
+interface MetricDataPoint {
     indexes?: ((ArrayBuffer | string) | null)[];
     doubles?: number[];
     blobs?: ((ArrayBuffer | string) | null)[];
 }
-interface R2Error extends Error {
-    readonly name: string;
-    readonly code: number;
-    readonly message: string;
-    readonly action: string;
-    readonly stack: string;
-}
-interface R2ListOptions {
+interface ObjectListOptions {
     limit?: number;
     prefix?: string;
     cursor?: string;
-    delimiter?: string;
-    startAfter?: string;
-    include?: ("httpMetadata" | "customMetadata")[];
 }
-interface R2Bucket {
-    head(key: string): Promise<R2Object | null>;
-    get(key: string, options: R2GetOptions & {
-        onlyIf: R2Conditional | Headers;
-    }): Promise<R2ObjectBody | R2Object | null>;
-    get(key: string, options?: R2GetOptions): Promise<R2ObjectBody | null>;
-    put(key: string, value: ReadableStream | ArrayBuffer | ArrayBufferView | string | null | Blob, options?: R2PutOptions & {
-        onlyIf: R2Conditional | Headers;
-    }): Promise<R2Object | null>;
-    put(key: string, value: ReadableStream | ArrayBuffer | ArrayBufferView | string | null | Blob, options?: R2PutOptions): Promise<R2Object>;
-    createMultipartUpload(key: string, options?: R2MultipartOptions): Promise<R2MultipartUpload>;
-    resumeMultipartUpload(key: string, uploadId: string): R2MultipartUpload;
+interface ObjectStore {
+    head(key: string): Promise<StoredObject | null>;
+    get(key: string, options: ObjectReadOptions & {
+        onlyIf: ObjectConditions | Headers;
+    }): Promise<StoredObjectBody | StoredObject | null>;
+    get(key: string, options?: ObjectReadOptions): Promise<StoredObjectBody | null>;
+    put(key: string, value: ObjectWriteValue, options: ObjectWriteOptions & {
+        onlyIf: ObjectConditions | Headers;
+    }): Promise<StoredObject | null>;
+    put(key: string, value: ObjectWriteValue, options?: ObjectWriteOptions & { onlyIf?: undefined }): Promise<StoredObject>;
     delete(keys: string | string[]): Promise<void>;
-    list(options?: R2ListOptions): Promise<R2Objects>;
+    list(options?: ObjectListOptions): Promise<ObjectList>;
 }
-interface R2MultipartUpload {
-    readonly key: string;
-    readonly uploadId: string;
-    uploadPart(partNumber: number, value: ReadableStream | (ArrayBuffer | ArrayBufferView) | string | Blob, options?: R2UploadPartOptions): Promise<R2UploadedPart>;
-    abort(): Promise<void>;
-    complete(uploadedParts: R2UploadedPart[]): Promise<R2Object>;
-}
-interface R2UploadedPart {
-    partNumber: number;
-    etag: string;
-}
-declare abstract class R2Object {
+interface StoredObject {
     readonly key: string;
     readonly version: string;
     readonly size: number;
     readonly etag: string;
     readonly httpEtag: string;
-    readonly checksums: R2Checksums;
+    readonly checksums: ObjectChecksums;
     readonly uploaded: Date;
-    readonly httpMetadata?: R2HTTPMetadata;
+    readonly httpMetadata?: ObjectHttpMetadata;
     readonly customMetadata?: Record<string, string>;
-    readonly range?: R2Range;
-    readonly storageClass: string;
-    readonly ssecKeyMd5?: string;
+    readonly range?: ObjectByteRange;
     writeHttpMetadata(headers: Headers): void;
 }
-interface R2ObjectBody extends R2Object {
+interface StoredObjectBody extends StoredObject {
     get body(): ReadableStream;
     get bodyUsed(): boolean;
     arrayBuffer(): Promise<ArrayBuffer>;
@@ -154,7 +125,7 @@ interface R2ObjectBody extends R2Object {
     json<T>(): Promise<T>;
     blob(): Promise<Blob>;
 }
-type R2Range = {
+type ObjectByteRange = {
     offset: number;
     length?: number;
 } | {
@@ -163,52 +134,25 @@ type R2Range = {
 } | {
     suffix: number;
 };
-interface R2Conditional {
+interface ObjectConditions {
     etagMatches?: string;
     etagDoesNotMatch?: string;
-    uploadedBefore?: Date;
-    uploadedAfter?: Date;
-    secondsGranularity?: boolean;
 }
-interface R2GetOptions {
-    onlyIf?: (R2Conditional | Headers);
-    range?: (R2Range | Headers);
-    ssecKey?: (ArrayBuffer | string);
+interface ObjectReadOptions {
+    onlyIf?: (ObjectConditions | Headers);
+    range?: ObjectByteRange;
 }
-interface R2PutOptions {
-    onlyIf?: (R2Conditional | Headers);
-    httpMetadata?: (R2HTTPMetadata | Headers);
+interface ObjectWriteOptions {
+    onlyIf?: (ObjectConditions | Headers);
+    httpMetadata?: (ObjectHttpMetadata | Headers);
     customMetadata?: Record<string, string>;
-    md5?: ((ArrayBuffer | ArrayBufferView) | string);
-    sha1?: ((ArrayBuffer | ArrayBufferView) | string);
-    sha256?: ((ArrayBuffer | ArrayBufferView) | string);
-    sha384?: ((ArrayBuffer | ArrayBufferView) | string);
-    sha512?: ((ArrayBuffer | ArrayBufferView) | string);
-    storageClass?: string;
-    ssecKey?: (ArrayBuffer | string);
+    sha256?: ArrayBuffer | string;
 }
-interface R2MultipartOptions {
-    httpMetadata?: (R2HTTPMetadata | Headers);
-    customMetadata?: Record<string, string>;
-    storageClass?: string;
-    ssecKey?: (ArrayBuffer | string);
-}
-interface R2Checksums {
-    readonly md5?: ArrayBuffer;
-    readonly sha1?: ArrayBuffer;
+type ObjectWriteValue = ReadableStream | ArrayBuffer | ArrayBufferView | string | null | Blob;
+interface ObjectChecksums {
     readonly sha256?: ArrayBuffer;
-    readonly sha384?: ArrayBuffer;
-    readonly sha512?: ArrayBuffer;
-    toJSON(): R2StringChecksums;
 }
-interface R2StringChecksums {
-    md5?: string;
-    sha1?: string;
-    sha256?: string;
-    sha384?: string;
-    sha512?: string;
-}
-interface R2HTTPMetadata {
+interface ObjectHttpMetadata {
     contentType?: string;
     contentLanguage?: string;
     contentDisposition?: string;
@@ -216,8 +160,8 @@ interface R2HTTPMetadata {
     cacheControl?: string;
     cacheExpiry?: Date;
 }
-type R2Objects = {
-    objects: R2Object[];
+type ObjectList = {
+    objects: StoredObject[];
     delimitedPrefixes: string[];
 } & ({
     truncated: true;
@@ -225,146 +169,47 @@ type R2Objects = {
 } | {
     truncated: false;
 });
-interface R2UploadPartOptions {
-    ssecKey?: (ArrayBuffer | string);
-}
-interface D1Meta {
-    duration: number;
-    size_after: number;
-    rows_read: number;
-    rows_written: number;
-    last_row_id: number;
-    changed_db: boolean;
-    changes: number;
-    served_by_region?: string;
-    served_by_colo?: string;
-    served_by_primary?: boolean;
-    timings?: {
-        sql_duration_ms: number;
-    };
-    total_attempts?: number;
-}
-interface D1Response {
-    success: true;
-    meta: D1Meta & Record<string, unknown>;
-    error?: never;
-}
-type D1Result<T = unknown> = D1Response & {
-    results: T[];
-};
-interface D1ExecResult {
-    count: number;
-    duration: number;
-}
-type D1SessionConstraint = 'first-primary' | 'first-unconstrained';
-type D1SessionBookmark = string;
-declare abstract class D1Database {
-    prepare(query: string): D1PreparedStatement;
-    batch<T = unknown>(statements: D1PreparedStatement[]): Promise<D1Result<T>[]>;
-    exec(query: string): Promise<D1ExecResult>;
-    withSession(constraintOrBookmark?: D1SessionBookmark | D1SessionConstraint): D1DatabaseSession;
-    dump(): Promise<ArrayBuffer>;
-}
-declare abstract class D1DatabaseSession {
-    prepare(query: string): D1PreparedStatement;
-    batch<T = unknown>(statements: D1PreparedStatement[]): Promise<D1Result<T>[]>;
-    getBookmark(): D1SessionBookmark | null;
-}
-declare abstract class D1PreparedStatement {
-    bind(...values: unknown[]): D1PreparedStatement;
-    first<T = unknown>(colName: string): Promise<T | null>;
-    first<T = Record<string, unknown>>(): Promise<T | null>;
-    run<T = Record<string, unknown>>(): Promise<D1Result<T>>;
-    all<T = Record<string, unknown>>(): Promise<D1Result<T>>;
-    raw<T = unknown[]>(options: {
-        columnNames: true;
-    }): Promise<[
-        string[],
-        ...T[]
-    ]>;
-    raw<T = unknown[]>(options?: {
-        columnNames?: false;
-    }): Promise<T[]>;
-}
-type VectorizeVectorMetadataValue = string | number | boolean | string[];
-type VectorizeVectorMetadata = VectorizeVectorMetadataValue | Record<string, VectorizeVectorMetadataValue>;
-interface VectorizeError {
-    code?: number;
-    error: string;
-}
-type VectorizeVectorMetadataFilterOp = '$eq' | '$ne' | '$lt' | '$lte' | '$gt' | '$gte';
-type VectorizeVectorMetadataFilterCollectionOp = '$in' | '$nin';
-type VectorizeVectorMetadataFilter = {
-    [field: string]: Exclude<VectorizeVectorMetadataValue, string[]> | null | {
-        [Op in VectorizeVectorMetadataFilterOp]?: Exclude<VectorizeVectorMetadataValue, string[]> | null;
+type VectorMetadataValue = string | number | boolean | string[];
+type VectorMetadata = VectorMetadataValue | Record<string, VectorMetadataValue>;
+type VectorFilterOperator = '$eq' | '$ne' | '$lt' | '$lte' | '$gt' | '$gte';
+type VectorSetFilterOperator = '$in' | '$nin';
+type VectorFilter = {
+    [field: string]: Exclude<VectorMetadataValue, string[]> | null | {
+        [Op in VectorFilterOperator]?: Exclude<VectorMetadataValue, string[]> | null;
     } | {
-        [Op in VectorizeVectorMetadataFilterCollectionOp]?: Exclude<VectorizeVectorMetadataValue, string[]>[];
+        [Op in VectorSetFilterOperator]?: Exclude<VectorMetadataValue, string[]>[];
     };
 };
-type VectorizeDistanceMetric = "euclidean" | "cosine" | "dot-product";
-type VectorizeMetadataRetrievalLevel = "all" | "indexed" | "none";
-interface VectorizeQueryOptions {
+type VectorMetadataLevel = "all" | "indexed" | "none";
+interface VectorQueryOptions {
     topK?: number;
     namespace?: string;
     returnValues?: boolean;
-    returnMetadata?: boolean | VectorizeMetadataRetrievalLevel;
-    filter?: VectorizeVectorMetadataFilter;
+    returnMetadata?: boolean | VectorMetadataLevel;
+    filter?: VectorFilter;
 }
-type VectorizeIndexConfig = {
-    dimensions: number;
-    metric: VectorizeDistanceMetric;
-} | {
-    preset: string;
-};
-interface VectorizeIndexDetails {
-    readonly id: string;
-    name: string;
-    description?: string;
-    config: VectorizeIndexConfig;
-    vectorsCount: number;
-}
-interface VectorizeIndexInfo {
-    vectorCount: number;
-    dimensions: number;
-    processedUpToDatetime: number;
-    processedUpToMutation: number;
-}
-interface VectorizeVector {
+interface StoredVector {
     id: string;
-    values: VectorFloatArray | number[];
+    values: Float32Array | number[];
     namespace?: string;
-    metadata?: Record<string, VectorizeVectorMetadata>;
+    metadata?: Record<string, VectorMetadata>;
 }
-type VectorizeMatch = Pick<Partial<VectorizeVector>, "values"> & Omit<VectorizeVector, "values"> & {
+type VectorMatch = Pick<Partial<StoredVector>, "values"> & Omit<StoredVector, "values"> & {
     score: number;
 };
-interface VectorizeMatches {
-    matches: VectorizeMatch[];
+interface VectorMatches {
+    matches: VectorMatch[];
     count: number;
 }
-interface VectorizeVectorMutation {
-    ids: string[];
-    count: number;
-}
-interface VectorizeAsyncMutation {
+interface VectorMutation {
     mutationId: string;
+    count: number;
 }
-declare abstract class VectorizeIndex {
-    public describe(): Promise<VectorizeIndexDetails>;
-    public query(vector: VectorFloatArray | number[], options?: VectorizeQueryOptions): Promise<VectorizeMatches>;
-    public insert(vectors: VectorizeVector[]): Promise<VectorizeVectorMutation>;
-    public upsert(vectors: VectorizeVector[]): Promise<VectorizeVectorMutation>;
-    public deleteByIds(ids: string[]): Promise<VectorizeVectorMutation>;
-    public getByIds(ids: string[]): Promise<VectorizeVector[]>;
-}
-declare abstract class Vectorize {
-    public describe(): Promise<VectorizeIndexInfo>;
-    public query(vector: VectorFloatArray | number[], options?: VectorizeQueryOptions): Promise<VectorizeMatches>;
-    public queryById(vectorId: string, options?: VectorizeQueryOptions): Promise<VectorizeMatches>;
-    public insert(vectors: VectorizeVector[]): Promise<VectorizeAsyncMutation>;
-    public upsert(vectors: VectorizeVector[]): Promise<VectorizeAsyncMutation>;
-    public deleteByIds(ids: string[]): Promise<VectorizeAsyncMutation>;
-    public getByIds(ids: string[]): Promise<VectorizeVector[]>;
+interface VectorIndex {
+    query(vector: Float32Array | number[], options?: VectorQueryOptions): Promise<VectorMatches>;
+    upsert(vectors: StoredVector[]): Promise<VectorMutation>;
+    deleteByIds(ids: string[]): Promise<VectorMutation>;
+    getByIds(ids: string[]): Promise<StoredVector[]>;
 }
 type WorkerVersionMetadata = {
     id: string;

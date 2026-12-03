@@ -8,7 +8,7 @@ import { generateZip } from "../../../../../../lib/document-builder/generation/z
 import { loadStoredDocument, requireOwner } from "../../../../../../lib/document-builder/permissions";
 import { addActivity, isoNow } from "../../../../../../lib/document-builder/storage/db";
 import { putPrivateObject, sanitizeFileName } from "../../../../../../lib/document-builder/storage/files";
-import { requireD1, requireR2, runtimeEnv } from "../../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase, requireObjectStore, runtimeEnv } from "../../../../../../lib/document-builder/storage/runtime";
 import { renderReceipt } from "../../../../../../lib/document-builder/templates/receipt";
 import { createDocumentVersion } from "../../../../../../lib/document-builder/document-versions";
 import { recordDocumentBuilderCompletionEvidence } from "../../../../../../worker/dependency-health-evidence";
@@ -49,8 +49,8 @@ export async function POST(request: Request, context: Context): Promise<Response
       { name: `${baseName}.pdf`, bytes: pdf },
     ]);
 
-    const db = requireD1();
-    const bucket = requireR2();
+    const db = requireDatabase();
+    const bucket = requireObjectStore();
     const old = await db.prepare("SELECT r2_key AS r2Key FROM document_files WHERE document_id = ? AND kind IN ('docx', 'pdf', 'zip')")
       .bind(id).all<{ r2Key: string }>();
     const now = isoNow();

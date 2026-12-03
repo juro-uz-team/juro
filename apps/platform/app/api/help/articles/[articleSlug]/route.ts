@@ -1,4 +1,4 @@
-import { requireD1 } from "../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../../lib/document-builder/storage/runtime";
 import { getKnowledgeBaseArticle } from "../../../../../lib/platform/knowledge-base";
 import { isLocale } from "../../../../../lib/platform/routing";
 
@@ -16,7 +16,7 @@ export async function GET(request: Request, { params }: { params: Promise<{ arti
     }, { status: 400 });
   }
   const { articleSlug } = await params;
-  const article = await getKnowledgeBaseArticle({ db: requireD1(), locale: localeValue, slug: articleSlug });
+  const article = await getKnowledgeBaseArticle({ db: requireDatabase(), locale: localeValue, slug: articleSlug });
   if (!article) {
     return Response.json({
       code: "ARTICLE_UNAVAILABLE",

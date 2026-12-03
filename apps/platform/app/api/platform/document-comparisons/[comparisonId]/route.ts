@@ -1,7 +1,7 @@
 import { assertSafeWrite, requireApiUser, withApiErrors } from "../../../../../lib/document-builder/auth/api";
 import { authLocaleFromRequest } from "../../../../../lib/auth/request-locale";
 import { isoNow } from "../../../../../lib/document-builder/storage/db";
-import { requireD1 } from "../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../../lib/document-builder/storage/runtime";
 import {
   comparisonChanges,
   comparisonForUser,
@@ -32,7 +32,7 @@ export const GET = withApiErrors(async function GET(
   const user = await requireApiUser();
   const workspace = await requireSelectedWorkspace(user, request.headers.get("x-juro-workspace-id"));
   const { comparisonId } = await context.params;
-  const db = requireD1();
+  const db = requireDatabase();
   const comparison = await comparisonForUser(db, comparisonId, workspace.id, user.id);
   if (!comparison) {
     return response({ error: comparisonRouteErrorMessage("COMPARISON_NOT_FOUND", locale) }, 404);
@@ -96,7 +96,7 @@ export const PATCH = withApiErrors(async function PATCH(
   const user = await requireApiUser();
   const workspace = await workspaceForContentEditor(user);
   const { comparisonId } = await context.params;
-  const db = requireD1();
+  const db = requireDatabase();
   const comparison = await comparisonForUser(db, comparisonId, workspace.id, user.id);
   if (!comparison) {
     return response({ error: comparisonRouteErrorMessage("COMPARISON_NOT_FOUND", locale) }, 404);
@@ -163,7 +163,7 @@ export const DELETE = withApiErrors(async function DELETE(
   const user = await requireApiUser();
   const workspace = await workspaceForContentEditor(user);
   const { comparisonId } = await context.params;
-  const db = requireD1();
+  const db = requireDatabase();
   const comparison = await comparisonForUser(db, comparisonId, workspace.id, user.id);
   if (!comparison) {
     return response({ error: comparisonRouteErrorMessage("COMPARISON_NOT_FOUND", locale) }, 404);

@@ -78,7 +78,7 @@ test("builder analysis persists an immutable R2 snapshot, queues once and replay
   const bucket = new FakeR2Bucket();
   const input = {
     db: d1,
-    bucket: bucket as unknown as R2Bucket,
+    bucket: bucket as unknown as ObjectStore,
     workspaceId: "workspace-a",
     userId: "user-a",
     documentId: "document-a",
@@ -120,14 +120,14 @@ test("builder analysis enforces tenant ownership and paid depth", async () => {
   try {
     await assert.rejects(
       startBuilderDocumentAnalysis({
-        db: d1, bucket: bucket as unknown as R2Bucket, workspaceId: "workspace-b", userId: "user-b",
+        db: d1, bucket: bucket as unknown as ObjectStore, workspaceId: "workspace-b", userId: "user-b",
         documentId: "document-a", mode: "quick", locale: "ru", idempotencyKey: "builder-analysis-foreign-0001",
       }),
       (error: unknown) => error instanceof BuilderAnalysisError && error.code === "BUILDER_ANALYSIS_NOT_FOUND",
     );
     await assert.rejects(
       startBuilderDocumentAnalysis({
-        db: d1, bucket: bucket as unknown as R2Bucket, workspaceId: "workspace-a", userId: "user-a",
+        db: d1, bucket: bucket as unknown as ObjectStore, workspaceId: "workspace-a", userId: "user-a",
         documentId: "document-a", mode: "full", locale: "ru", idempotencyKey: "builder-analysis-plan-0001",
       }),
       (error: unknown) => error instanceof BuilderAnalysisError && error.code === "BUILDER_ANALYSIS_PLAN_LIMIT",
@@ -136,7 +136,7 @@ test("builder analysis enforces tenant ownership and paid depth", async () => {
       "INSERT INTO subscriptions(id,workspace_id,provider,plan_code,status,current_period_ends_at,created_at,updated_at) VALUES ('sub-a','workspace-a','manual','individual','active','2027-01-01T00:00:00.000Z',?,?)",
     ).run(now, now);
     const paid = await startBuilderDocumentAnalysis({
-      db: d1, bucket: bucket as unknown as R2Bucket, workspaceId: "workspace-a", userId: "user-a",
+      db: d1, bucket: bucket as unknown as ObjectStore, workspaceId: "workspace-a", userId: "user-a",
       documentId: "document-a", mode: "expert", locale: "uz", idempotencyKey: "builder-analysis-paid-0001",
     });
     assert.equal(paid.status, "queued");
@@ -148,7 +148,7 @@ test("R2 failure is fail-closed and retryable with the same request key", async 
   const bucket = new FakeR2Bucket();
   bucket.failPut = true;
   const input = {
-    db: d1, bucket: bucket as unknown as R2Bucket, workspaceId: "workspace-a", userId: "user-a",
+    db: d1, bucket: bucket as unknown as ObjectStore, workspaceId: "workspace-a", userId: "user-a",
     documentId: "document-a", mode: "quick" as const, locale: "ru" as const, idempotencyKey: "builder-analysis-r2-retry-0001",
   };
   try {
@@ -177,7 +177,7 @@ test("builder analysis cannot bypass the shared 20-analysis allocation quota", a
       lastKey = `builder-analysis-quota-${index.toString().padStart(4, "0")}`;
       lastResult = await startBuilderDocumentAnalysis({
         db: d1,
-        bucket: bucket as unknown as R2Bucket,
+        bucket: bucket as unknown as ObjectStore,
         workspaceId: "workspace-a",
         userId: "user-a",
         documentId: "document-a",
@@ -188,7 +188,7 @@ test("builder analysis cannot bypass the shared 20-analysis allocation quota", a
     }
     const replay = await startBuilderDocumentAnalysis({
       db: d1,
-      bucket: bucket as unknown as R2Bucket,
+      bucket: bucket as unknown as ObjectStore,
       workspaceId: "workspace-a",
       userId: "user-a",
       documentId: "document-a",
@@ -201,7 +201,7 @@ test("builder analysis cannot bypass the shared 20-analysis allocation quota", a
     await assert.rejects(
       startBuilderDocumentAnalysis({
         db: d1,
-        bucket: bucket as unknown as R2Bucket,
+        bucket: bucket as unknown as ObjectStore,
         workspaceId: "workspace-a",
         userId: "user-a",
         documentId: "document-a",
@@ -225,7 +225,7 @@ test("corrected Claude analysis version returns to its unchanged Builder revisio
   try {
     const handoff = await startBuilderDocumentAnalysis({
       db: d1,
-      bucket: bucket as unknown as R2Bucket,
+      bucket: bucket as unknown as ObjectStore,
       workspaceId: "workspace-a",
       userId: "user-a",
       documentId,
@@ -239,7 +239,7 @@ test("corrected Claude analysis version returns to its unchanged Builder revisio
     const original = "Synthetic legal document content long enough for analysis.";
     const corrected = "Corrected synthetic legal document content with safer terms.";
     const source = await storeInitialAnalysisDocumentVersion(
-      { DB: d1, BUCKET: bucket as unknown as R2Bucket },
+      { DB: d1, BUCKET: bucket as unknown as ObjectStore },
       { analysisId: handoff.analysisId, workspaceId: "workspace-a", ownerUserId: "user-a", fileName: "contract.md", text: original },
     );
     const riskId = "roundtrip-risk-a";
@@ -291,7 +291,7 @@ test("corrected Claude analysis version returns to its unchanged Builder revisio
     await requireAttachedAnalysisVersionObjectWrite(d1, correctedWrite.id, correctedVersionId);
     const applied = await applyProjectedDocumentContentVersion({
       db: d1,
-      bucket: bucket as unknown as R2Bucket,
+      bucket: bucket as unknown as ObjectStore,
       documentId,
       workspaceId: "workspace-a",
       ownerUserId: "user-a",

@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../lib/storage/database";
 import { legalAnswerDeadlineMs } from "../lib/legal-answer-workflow/deadline";
 import { AI_RESERVATION_TTL_MS } from "../lib/ai/reservation-policy";
 import {aiDatabase} from "./helpers/ai-run-database";
@@ -461,7 +462,7 @@ test("AI usage reservation is unmetered when the local limit is explicitly disab
   assert.equal(second.kind, "reserved");
 });
 
-function reservationInput(db: D1Database, idempotencyKey: string, monthlyLimit: number | null) {
+function reservationInput(db: SqlDatabase, idempotencyKey: string, monthlyLimit: number | null) {
   return {
     db,
     workspaceId: "workspace-1",

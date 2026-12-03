@@ -1,7 +1,7 @@
 import { BrandImage } from "../../../_components/BrandImage";
 import type { Metadata } from "next";
 import { sha256 } from "../../../../lib/document-builder/share-links/crypto";
-import { requireD1 } from "../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../lib/document-builder/storage/runtime";
 import { SignedShareAccessClient } from "./SignedShareAccessClient";
 import { builderText } from "../../builder-localization";
 import { publicBuilderLocale } from "../../public-builder-locale";
@@ -33,7 +33,7 @@ export default async function SignedSharePage({ params, searchParams }: {
   const hash = await sha256(token);
   let record: SignedShareRecord | null = null;
   try {
-    record = await requireD1().prepare(
+    record = await requireDatabase().prepare(
       `SELECT s.expires_at AS expiresAt, s.deactivated_at AS deactivatedAt,
        s.deleted_at AS deletedAt, f.archived_at AS archivedAt
        FROM standalone_signed_pdf_shares s JOIN document_files f ON f.id = s.file_id

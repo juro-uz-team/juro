@@ -1,6 +1,6 @@
 import {z} from "zod";
 import {assertSafeWrite,requireApiUser,withApiErrors} from "../document-builder/auth/api";
-import {requireD1,runtimeEnv} from "../document-builder/storage/runtime";
+import {requireDatabase,runtimeEnv} from "../document-builder/storage/runtime";
 import {parseJsonRequest} from "../auth/input";
 import {workspaceForUserById} from "../platform/workspace";
 import {issueQuestionIntake,openQuestionIntake,finalizeQuestionIntake,questionIntakeKeyring,
@@ -20,7 +20,7 @@ export function questionIntakeRoute(operation:"create"|"consume"|"finalize") {
     if(!parsed.ok)return response({error:"AI_QUESTION_INTAKE_INVALID"},parsed.error==="payload_too_large"?413:400);
     const workspace=await workspaceForUserById(user.id,parsed.data.workspaceId);
     if(!workspace)return response({error:"AI_QUESTION_INTAKE_UNAVAILABLE"},404);
-    const owner={db:requireD1(),workspaceId:workspace.id,userId:user.id};
+    const owner={db:requireDatabase(),workspaceId:workspace.id,userId:user.id};
     try {
       if(operation==="create"&&"question" in parsed.data) {
         return response(await issueQuestionIntake({...owner,question:parsed.data.question,

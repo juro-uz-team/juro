@@ -2,7 +2,7 @@ import { z } from "zod";
 import { parseJsonRequest } from "../../../../lib/auth/input";
 import { authLocaleFromRequest } from "../../../../lib/auth/request-locale";
 import { assertSafeWrite, requireApiUser, withApiErrors } from "../../../../lib/document-builder/auth/api";
-import { requireD1 } from "../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../lib/document-builder/storage/runtime";
 import {
   createBusinessWorkspaceInDatabase,
   createBusinessWorkspaceInputSchema,
@@ -63,7 +63,7 @@ export const POST = withApiErrors(async function POST(request: Request) {
   if (body.action === "create") {
     try {
       const workspace = await createBusinessWorkspaceInDatabase(
-        requireD1(),
+        requireDatabase(),
         user.id,
         body,
       );
@@ -101,7 +101,7 @@ export const POST = withApiErrors(async function POST(request: Request) {
           : "You do not have access to the selected workspace.",
     }, 403);
   }
-  const profile = await requireD1().prepare(
+  const profile = await requireDatabase().prepare(
     "SELECT account_type AS accountPersona FROM user_profiles WHERE id=? LIMIT 1",
   ).bind(user.id).first<{ accountPersona: string }>();
   const accountType = target.type === "business"

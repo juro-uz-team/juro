@@ -1,8 +1,8 @@
 import { assertSafeWrite, requireApiUser, withApiErrors } from "../../../../../lib/document-builder/auth/api";
 import {
-  requireD1,
-  requireQuarantineR2,
-  requireR2,
+  requireDatabase,
+  requireQuarantineStore,
+  requireObjectStore,
   runtimeEnv,
 } from "../../../../../lib/document-builder/storage/runtime";
 import {
@@ -31,9 +31,9 @@ export const DELETE = withApiErrors(async function DELETE(request: Request, cont
   try {
     const environment = runtimeEnv();
     const result = await requestDocumentAnalysisDeletion({
-      DB: requireD1(),
-      BUCKET: requireR2(),
-      QUARANTINE_BUCKET: requireQuarantineR2(),
+      DB: requireDatabase(),
+      BUCKET: requireObjectStore(),
+      QUARANTINE_BUCKET: requireQuarantineStore(),
       USER_DOCUMENTS_INDEX: environment.USER_DOCUMENTS_INDEX,
     }, {
       analysisId,

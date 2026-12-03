@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import { z } from "zod";
 import type { PlatformStaffAccess } from "../auth/staff-access";
 import {
@@ -133,7 +134,7 @@ export class DocumentEvaluationReviewError extends Error {
 }
 
 async function authoritativeReviewEvidence(input: {
-  db: D1Database;
+  db: SqlDatabase;
   fileId: string;
   analysisId: string;
   analysisRunId: string;
@@ -181,7 +182,7 @@ async function authoritativeReviewEvidence(input: {
 }
 
 async function assertRecordStillAuthoritative(
-  db: D1Database,
+  db: SqlDatabase,
   record: DocumentEvaluationReviewEvent,
 ): Promise<void> {
   if (!record.fileId || !record.analysisId || !record.analysisRunId || !record.scanResultId
@@ -216,7 +217,7 @@ function fromStored(row: StoredRow): DocumentEvaluationReviewEvent {
   });
 }
 
-async function storedEvents(db: D1Database): Promise<DocumentEvaluationReviewEvent[]> {
+async function storedEvents(db: SqlDatabase): Promise<DocumentEvaluationReviewEvent[]> {
   const rows = await db.prepare(
     `SELECT id,actor_user_id AS actorUserId,actor_session_id AS actorSessionId,
       actor_assignment_id AS actorAssignmentId,capability,request_action AS requestAction,
@@ -242,7 +243,7 @@ async function storedEvents(db: D1Database): Promise<DocumentEvaluationReviewEve
 }
 
 export async function verifyDocumentEvaluationReviewHistory(
-  db: D1Database,
+  db: SqlDatabase,
 ): Promise<{ valid: boolean; checked: number }> {
   let events: DocumentEvaluationReviewEvent[];
   try { events = await storedEvents(db); } catch { return { valid: false, checked: 0 }; }
@@ -287,7 +288,7 @@ function emptyReviewFields() {
 }
 
 async function appendEvent(input: {
-  db: D1Database;
+  db: SqlDatabase;
   staff: PlatformStaffAccess;
   request: DocumentEvaluationReviewRequest;
   now: Date;
@@ -469,7 +470,7 @@ function assertComparisonPairs(records: readonly DocumentEvaluationReviewEvent[]
 }
 
 export async function executeDocumentEvaluationReview(input: {
-  db: D1Database;
+  db: SqlDatabase;
   staff: PlatformStaffAccess;
   request: DocumentEvaluationReviewRequest;
   now?: Date;

@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import { createHash } from "node:crypto";
 import { z } from "zod";
 import { OPENAI_DOCUMENT_MODEL } from "../ai/provider-models";
@@ -6,7 +7,7 @@ import { loadAnswerRuntimeConfiguration } from "../legal-answer-workflow/runtime
 import { openConfiguredAnswerRuntime } from "../legal-answer-workflow/configured-runtime";
 import { readOfficialProvision } from "../legal-answer-workflow/evidence";
 import { articleNumberFromHeading } from "../legal-answer-workflow/normalized-document";
-import { corpusDatabase } from "../storage/connection";
+import { corpusDatabase, database } from "../storage/connection";
 import { legalDatabaseFreshnessFromAsOf } from "../legal/verified-retrieval";
 import type { LegalSourceContext } from "../legal/source-context";
 import { DOCUMENT_ANALYSIS_SOURCE_EXCERPT_LIMIT } from "./schema";
@@ -37,7 +38,7 @@ async function planDocumentSearches(text: string, requestId: string): Promise<st
 }
 
 export async function retrieveDocumentLegalSources(
-  _db: D1Database, text: string, locale: "ru" | "uz" | "en", limit = 5, owner?: Owner,
+  _db: SqlDatabase, text: string, locale: "ru" | "uz" | "en", limit = 5, owner?: Owner,
 ) {
   const sources: LegalSourceContext[] = [];
   const clean = text.replace(/\b\d{6,}\b/g, " ").trim();
@@ -61,7 +62,8 @@ export async function retrieveDocumentLegalSources(
   try {
     const configuration = await loadAnswerRuntimeConfiguration(process.env);
     runtime = await openConfiguredAnswerRuntime(configuration, {
-      corpusPool: corpusDatabase("app").pool, privateObjects: { get: async () => null },
+      corpusPool: corpusDatabase("app").pool, applicationPool: database("app").pool,
+      privateObjects: { get: async () => null },
     }, submittedAt + deadlineMs, signal);
     const dependencies = runtime.dependencies("deep");
     execution = await dependencies.createExecution({

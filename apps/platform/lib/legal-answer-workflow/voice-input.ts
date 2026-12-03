@@ -1,3 +1,4 @@
+import type { SqlDatabase, SqlStatement } from "../storage/database";
 import type { IdentityKeyring } from "../auth/keyring";
 import { revealVoiceTranscript, voiceRecordingForUser } from "../ai/voice-recording";
 import { withinSignal } from "./lifetime";
@@ -7,7 +8,7 @@ export type VerifiedAnswerVoice = {
 };
 
 export async function validateAnswerVoice(input: {
-  db: D1Database; workspaceId: string; userId: string; recordingId: string;
+  db: SqlDatabase; workspaceId: string; userId: string; recordingId: string;
   question: string; keyring: IdentityKeyring; signal: AbortSignal;
 }): Promise<VerifiedAnswerVoice> {
   const recording = await withinSignal(input.signal, () => voiceRecordingForUser(
@@ -24,9 +25,9 @@ export async function validateAnswerVoice(input: {
 
 /** Compare the encrypted version and claim once inside the answer publication transaction. */
 export function answerVoiceStatements(input: {
-  db: D1Database; workspaceId: string; userId: string; conversationId: string;
+  db: SqlDatabase; workspaceId: string; userId: string; conversationId: string;
   requestMessageId: string; now: string; voice?: VerifiedAnswerVoice;
-}): D1PreparedStatement[] {
+}): SqlStatement[] {
   if (!input.voice) return [];
   const voice = input.voice;
   return [input.db.prepare(`UPDATE voice_recordings SET status='submitted',conversation_id=?,message_id=?,

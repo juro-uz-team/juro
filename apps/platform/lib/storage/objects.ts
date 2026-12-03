@@ -12,8 +12,6 @@ import {indexedRetrievalSignal} from "../runtime/indexed-retrieval";
 type HttpMetadata = { contentType?: string; contentLanguage?: string; contentDisposition?: string;
   contentEncoding?: string; cacheControl?: string; cacheExpiry?: Date };
 type Conditions = { etagMatches?: string; etagDoesNotMatch?: string };
-type PutOptions = { onlyIf?: Headers | Conditions; customMetadata?: Record<string, string>;
-  httpMetadata?: HttpMetadata | Headers; sha256?: string | ArrayBuffer };
 type ObjectRow = { key: string; sha256: string; size: string | number; version: string; uploaded: Date;
   http_metadata: HttpMetadata; custom_metadata: Record<string, string> };
 type Range = { offset?: number; length?: number; suffix?: number };
@@ -32,7 +30,7 @@ const headerNames = { contentType: "content-type", contentLanguage: "content-lan
   contentDisposition: "content-disposition", contentEncoding: "content-encoding", cacheControl: "cache-control" } as const;
 
 /** Object keys are database identities; only content hashes become filesystem paths. */
-export class LocalObjectStore {
+export class LocalObjectStore implements ObjectStore {
   readonly root: string;
   private readonly pendingReads = new Map<AbortSignal | undefined, PendingRead[]>();
   constructor(readonly pool: Pool, root: string, readonly bucket: string, readonly readOnly = false) { this.root = resolve(root); }
@@ -44,7 +42,7 @@ export class LocalObjectStore {
 
   private describe(row: ObjectRow) {
     return { key: row.key, version: row.version, size: Number(row.size), etag: row.sha256,
-      httpEtag: `"${row.sha256}"`, uploaded: row.uploaded, storageClass: "Standard",
+      httpEtag: `"${row.sha256}"`, uploaded: row.uploaded,
       checksums: { sha256: Uint8Array.from(Buffer.from(row.sha256, "hex")).buffer },
       customMetadata: row.custom_metadata, httpMetadata: row.http_metadata,
       writeHttpMetadata(headers: Headers) {
@@ -148,7 +146,11 @@ export class LocalObjectStore {
     }
   }
 
-  async put(key: string, value: string | ArrayBuffer | ArrayBufferView | Blob | ReadableStream | null, options: PutOptions = {}) {
+  put(key: string, value: ObjectWriteValue, options: ObjectWriteOptions & {
+    onlyIf: ObjectConditions | Headers;
+  }): Promise<StoredObject | null>;
+  put(key: string, value: ObjectWriteValue, options?: ObjectWriteOptions & { onlyIf?: undefined }): Promise<StoredObject>;
+  async put(key: string, value: ObjectWriteValue, options: ObjectWriteOptions = {}): Promise<StoredObject | null> {
     if (this.readOnly) throw new Error("Public corpus objects are read-only");
     if (!key || Buffer.byteLength(key) > 1024) throw new Error("Invalid object key");
     await mkdir(this.root, { recursive: true });
@@ -215,6 +217,7 @@ export class LocalObjectStore {
           }
         }
         const result = await client.query<ObjectRow>(sql + " RETURNING *", values);
+        if (!result.rows.length && !options.onlyIf) throw new Error("Object storage did not return the saved object");
         return await complete(result.rows[0]);
       } finally {
         if (transaction) await client.query("ROLLBACK");
@@ -247,15 +250,15 @@ export class LocalObjectStore {
     while ((await reclaimObjects(this.pool,this.root,digests.length ? digests : undefined)).processed === 1000) { /* next batch */ }
   }
 
-  async list(options: { prefix?: string; cursor?: string; limit?: number } = {}) {
+  async list(options: ObjectListOptions = {}): Promise<ObjectList> {
     const limit = Math.min(1000, Math.max(1, options.limit ?? 1000));
     const after = options.cursor ? Buffer.from(options.cursor, "base64url").toString("utf8") : "";
     const prefix = (options.prefix ?? "").replace(/[\\%_]/g, "\\$&") + "%";
     const { rows } = await this.pool.query<ObjectRow>(`SELECT * FROM storage.objects
       WHERE bucket=$1 AND key LIKE $2 AND key COLLATE "C">$3 COLLATE "C" ORDER BY key COLLATE "C" LIMIT $4`, [this.bucket, prefix, after, limit + 1]);
     const selected = rows.slice(0, limit);
-    return { objects: selected.map(row => this.describe(row)), truncated: rows.length > limit,
-      cursor: rows.length > limit ? Buffer.from(selected.at(-1)!.key).toString("base64url") : undefined,
-      delimitedPrefixes: [] };
+    const page = { objects: selected.map(row => this.describe(row)), delimitedPrefixes: [] };
+    if (rows.length <= limit) return { ...page, truncated: false };
+    return { ...page, truncated: true, cursor: Buffer.from(selected.at(-1)!.key).toString("base64url") };
   }
 }

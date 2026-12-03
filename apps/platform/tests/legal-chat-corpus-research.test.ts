@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../lib/storage/database";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {createCorpusResearch} from "../lib/legal-chat/corpus-research";
@@ -352,7 +353,7 @@ test("cancelled publisher verification releases its owned refresh lease",async()
   const controller=new AbortController();
   let started!:()=>void;
   const entered=new Promise<void>(resolve=>{started=resolve;});
-  const refresh=createSharedSourceObservationRefresh({db:db as unknown as D1Database,readPublisher:async()=>{
+  const refresh=createSharedSourceObservationRefresh({db:db as unknown as SqlDatabase,readPublisher:async()=>{
     const signal=indexedRetrievalSignal()!;
     started();
     return new Promise((_resolve,reject)=>signal.addEventListener("abort",()=>reject(signal.reason),{once:true}));

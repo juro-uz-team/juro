@@ -1,7 +1,7 @@
 import { parseJsonRequest } from "../../../../../lib/auth/input";
 import { assertSafeWrite } from "../../../../../lib/auth/safe-write";
 import { requirePlatformStaffRequest, withPlatformStaffErrors } from "../../../../../lib/auth/staff-http";
-import { requireD1, runtimeEnv } from "../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase, runtimeEnv } from "../../../../../lib/document-builder/storage/runtime";
 import {
   operationalEnvironment,
 } from "../../../../../lib/operations/operational-feature-flags";
@@ -28,7 +28,7 @@ async function getJobs(request: Request): Promise<Response> {
   });
   if (!filters.success) return json({ code: "OPERATIONAL_JOB_INVALID" }, 400);
   return json(await readOperationalJobsDashboard({
-    db: requireD1(),
+    db: requireDatabase(),
     environment: operationalEnvironment(runtimeEnv().APP_ENV),
     filters: filters.data,
   }));
@@ -43,7 +43,7 @@ async function postJobs(request: Request): Promise<Response> {
   }
   try {
     return json(await requestOperationalJobRedrive({
-      db: requireD1(),
+      db: requireDatabase(),
       environment: operationalEnvironment(runtimeEnv().APP_ENV),
       actorUserId: staff.userId,
       value: parsed.data,

@@ -2,7 +2,7 @@ import { z } from "zod";
 import { parseJsonRequest } from "../../../../../../lib/auth/input";
 import { assertSafeWrite, requireApiUser, withApiErrors } from "../../../../../../lib/document-builder/auth/api";
 import { requireOwner } from "../../../../../../lib/document-builder/permissions";
-import { requireD1, requireR2, runtimeEnv } from "../../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase, requireObjectStore, runtimeEnv } from "../../../../../../lib/document-builder/storage/runtime";
 import {
   builderAnalysisIdempotencyKeySchema,
   builderAnalysisRequestSchema,
@@ -66,7 +66,7 @@ export const POST = withApiErrors(async function POST(
   if (!idempotency.success) {
     return response({ code: "BUILDER_ANALYSIS_INVALID_REQUEST", error: message(uiLocale, "BUILDER_ANALYSIS_IDEMPOTENCY_CONFLICT") }, 400);
   }
-  const db = requireD1();
+  const db = requireDatabase();
   try {
     await assertOperationalFeatureEnabled({
       db,
@@ -75,7 +75,7 @@ export const POST = withApiErrors(async function POST(
     });
     const result = await startBuilderDocumentAnalysis({
       db,
-      bucket: requireR2(),
+      bucket: requireObjectStore(),
       workspaceId: access.workspaceId,
       userId: user.id,
       documentId: id,

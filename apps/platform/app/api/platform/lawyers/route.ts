@@ -1,10 +1,10 @@
 import { requireApiUser, withApiErrors } from "../../../../lib/document-builder/auth/api";
-import { requireD1 } from "../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../lib/document-builder/storage/runtime";
 import { projectPublicLawyerDirectory } from "../../../../lib/platform/lawyer-directory-reviews";
 
 export const GET = withApiErrors(async function GET() {
   await requireApiUser();
-  const db = requireD1();
+  const db = requireDatabase();
   const lawyers = await db.prepare(
     `SELECT id,display_name AS displayName,specialties_json AS specialtiesJson,languages_json AS languagesJson,
        experience_years AS experienceYears,price_description AS priceDescription,

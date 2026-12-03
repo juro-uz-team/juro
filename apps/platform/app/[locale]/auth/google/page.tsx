@@ -3,7 +3,7 @@ import { notFound, redirect } from "next/navigation";
 import { AuthPage, isAuthLocale } from "../../../_auth/AuthPage";
 import { googleOAuthConfig, readGoogleProof } from "../../../../lib/auth/google-oauth";
 import { googleLinkSession } from "../../../../lib/auth/google-accounts";
-import { requireD1 } from "../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../lib/document-builder/storage/runtime";
 import { isLawyerHostRequest } from "../../../../lib/platform/lawyer-entry-routing";
 
 export const dynamic = "force-dynamic";
@@ -19,7 +19,7 @@ export default async function GoogleContinuation({ params }: { params: Promise<{
   if (proof.request.locale !== locale) redirect(`/${proof.request.locale}/auth/google`);
   if (proof.kind === "link") {
     const request = new Request(config.origin, { headers: requestHeaders });
-    const session = await googleLinkSession(requireD1(), request, proof);
+    const session = await googleLinkSession(requireDatabase(), request, proof);
     if (!session) {
       const query = new URLSearchParams({ google: "link", reauth: "1", returnTo: `/${locale}/auth/google` });
       redirect(`/${locale}/auth/login?${query}`);

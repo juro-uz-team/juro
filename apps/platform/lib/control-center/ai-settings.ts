@@ -1,10 +1,11 @@
+import type { SqlDatabase } from "../storage/database";
 import {sha256} from "../auth/crypto";
 import { z } from "zod";
 import { database } from "../storage/connection";
 import { aiRuntimeConfigInputSchema, aiRuntimeModelAllowlist, type AiRuntimeSettings } from "../ai/runtime-settings";
 import { getSelfHostedRuntime } from "../runtime/self-hosted";
 import {OPENAI_FAST_CHAT_MODEL,OPENAI_DEEP_CHAT_MODEL} from "../ai/provider-models";
-export async function controlAiSettings(base:AiRuntimeSettings,db:D1Database):Promise<AiRuntimeSettings>{
+export async function controlAiSettings(base:AiRuntimeSettings,db:SqlDatabase):Promise<AiRuntimeSettings>{
  const row=await db.prepare("SELECT version,settings,system_instructions AS systemInstructions,created_at AS createdAt FROM control_ai_versions WHERE applied_at IS NOT NULL ORDER BY applied_at DESC,version DESC LIMIT 1").first<{version:number;settings:string;systemInstructions:string;createdAt:string}>();
  if(!row)return base;const settings=JSON.parse(row.settings);
  return {...base,...settings,version:row.version,configHash:await sha256(JSON.stringify(settings)+row.systemInstructions),source:"database",createdAt:new Date(row.createdAt).toISOString(),systemInstructions:row.systemInstructions};

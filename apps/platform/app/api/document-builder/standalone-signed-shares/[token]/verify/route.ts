@@ -7,7 +7,7 @@ import {
   reserveSignedShareAttempt,
   signedShareRetryAfterSeconds,
 } from "../../../../../../lib/document-builder/share-links/verification-attempts";
-import { requireD1 } from "../../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../../../lib/document-builder/storage/runtime";
 
 export const dynamic = "force-dynamic";
 type Context = { params: Promise<{ token: string }> };
@@ -37,7 +37,7 @@ export async function POST(request: Request, context: Context): Promise<Response
     if (!parsed.ok) return badRequest("Доступ запрещён", "ACCESS_DENIED");
     const code = parsed.data.code;
     const tokenHash = await sha256(token);
-    const db = requireD1();
+    const db = requireDatabase();
     const share = await db.prepare(
       `SELECT s.id, s.access_code_hash AS accessCodeHash, s.access_code_digits AS accessCodeDigits,
        s.expires_at AS expiresAt,

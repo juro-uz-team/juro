@@ -1,5 +1,5 @@
 import { headers } from "next/headers";
-import { requireD1 } from "../document-builder/storage/runtime";
+import { requireDatabase } from "../document-builder/storage/runtime";
 import { runtimeIdentityProtection } from "./identity-runtime";
 import {
   DEVICE_CONTINUITY_COOKIE,
@@ -47,7 +47,7 @@ export async function getSessionUser(request?: Request): Promise<SessionUser | n
   try {
     const requestHeaders = request?.headers ?? await headers();
     const session = await localSessionFromCookie(
-      requireD1(),
+      requireDatabase(),
       requestHeaders.get("cookie"),
       { identity: runtimeIdentityProtection() },
     );

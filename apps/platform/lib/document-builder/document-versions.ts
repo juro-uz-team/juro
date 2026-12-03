@@ -1,3 +1,4 @@
+import type { SqlDatabase, SqlStatement } from "../storage/database";
 import { z } from "zod";
 import { configuredAnswersSchema, receiptAnswersSchema } from "./validation/schema";
 import {
@@ -124,7 +125,7 @@ export class DocumentVersionError extends Error {
 }
 
 export async function listDocumentVersions(input: {
-  db: D1Database;
+  db: SqlDatabase;
   documentId: string;
   workspaceId: string;
   ownerUserId: string;
@@ -141,8 +142,8 @@ export async function listDocumentVersions(input: {
 }
 
 export async function createDocumentVersion(input: {
-  db: D1Database;
-  bucket: R2Bucket;
+  db: SqlDatabase;
+  bucket: ObjectStore;
   documentId: string;
   workspaceId: string;
   ownerUserId: string;
@@ -201,8 +202,8 @@ export async function createDocumentVersion(input: {
 }
 
 export async function applyProjectedDocumentContentVersion(input: {
-  db: D1Database;
-  bucket: R2Bucket;
+  db: SqlDatabase;
+  bucket: ObjectStore;
   documentId: string;
   workspaceId: string;
   ownerUserId: string;
@@ -215,7 +216,7 @@ export async function applyProjectedDocumentContentVersion(input: {
   nextStatus: string;
   revisionSource: string;
   changes: Record<string, unknown>;
-  mutationStatements?: (now: string) => D1PreparedStatement[];
+  mutationStatements?: (now: string) => SqlStatement[];
 }): Promise<{ revision: number; version: DocumentVersionSummary; replayed: boolean }> {
   const idempotencyKey = documentVersionIdempotencyKeySchema.parse(input.idempotencyKey);
   if (!input.sourceEntityId.trim() || input.sourceEntityId.length > 200) {
@@ -296,7 +297,7 @@ export async function applyProjectedDocumentContentVersion(input: {
 
   const now = new Date().toISOString();
   const versionId = crypto.randomUUID();
-  const statements: D1PreparedStatement[] = [
+  const statements: SqlStatement[] = [
     beginBuilderVersionObjectAttachment(input.db, write, now),
     ...(input.mutationStatements?.(now) ?? []),
     input.db.prepare(
@@ -376,8 +377,8 @@ export async function applyProjectedDocumentContentVersion(input: {
 }
 
 export async function restoreDocumentVersion(input: {
-  db: D1Database;
-  bucket: R2Bucket;
+  db: SqlDatabase;
+  bucket: ObjectStore;
   documentId: string;
   versionId: string;
   workspaceId: string;
@@ -439,7 +440,7 @@ export async function restoreDocumentVersion(input: {
   return { revision: nextRevision, sourceVersionId: version.id, replayed: false };
 }
 
-async function loadCurrent(db: D1Database, input: { documentId: string; workspaceId: string; ownerUserId: string }): Promise<CurrentRow> {
+async function loadCurrent(db: SqlDatabase, input: { documentId: string; workspaceId: string; ownerUserId: string }): Promise<CurrentRow> {
   const row = await db.prepare(
     `SELECT d.id AS documentId,d.workspace_id AS workspaceId,d.owner_user_id AS ownerUserId,
       d.revision,d.title,d.language,d.participant_mode AS participantMode,d.status,
@@ -476,7 +477,7 @@ function snapshotFromCurrent(row: CurrentRow, capturedAt: string): Snapshot {
   });
 }
 
-async function ensureReadyObject(db: D1Database, bucket: R2Bucket, row: VersionRow, current: CurrentRow): Promise<void> {
+async function ensureReadyObject(db: SqlDatabase, bucket: ObjectStore, row: VersionRow, current: CurrentRow): Promise<void> {
   if (row.status === "ready") {
     await verifyObject(bucket, row);
     return;
@@ -522,7 +523,7 @@ async function ensureReadyObject(db: D1Database, bucket: R2Bucket, row: VersionR
 }
 
 async function putProjectedSnapshot(
-  bucket: R2Bucket,
+  bucket: ObjectStore,
   write: BuilderVersionObjectWrite,
   bytes: Uint8Array,
 ): Promise<void> {
@@ -586,8 +587,8 @@ function assertProjectedWriteIdentity(
   }
 }
 
-async function readVerifiedSnapshot(bucket: R2Bucket, row: VersionRow): Promise<Snapshot> {
-  let object: R2ObjectBody | null;
+async function readVerifiedSnapshot(bucket: ObjectStore, row: VersionRow): Promise<Snapshot> {
+  let object: StoredObjectBody | null;
   try { object = await bucket.get(row.r2Key); } catch { throw new DocumentVersionError("VERSION_STORAGE_FAILED", 503); }
   assertObjectIdentity(object, row);
   const bytes = new Uint8Array(await object.arrayBuffer());
@@ -603,12 +604,12 @@ async function readVerifiedSnapshot(bucket: R2Bucket, row: VersionRow): Promise<
   }
 }
 
-async function verifyObject(bucket: R2Bucket, row: VersionRow): Promise<void> {
+async function verifyObject(bucket: ObjectStore, row: VersionRow): Promise<void> {
   try { assertObjectIdentity(await bucket.head(row.r2Key), row); }
   catch (cause) { if (cause instanceof DocumentVersionError) throw cause; throw new DocumentVersionError("VERSION_STORAGE_FAILED", 503); }
 }
 
-function assertObjectIdentity(object: R2Object | R2ObjectBody | null, row: VersionRow): asserts object is R2Object | R2ObjectBody {
+function assertObjectIdentity(object: StoredObject | StoredObjectBody | null, row: VersionRow): asserts object is StoredObject | StoredObjectBody {
   if (!object || object.size !== Number(row.sizeBytes) || checksumHex(object.checksums.sha256) !== row.sha256) {
     throw new DocumentVersionError("VERSION_OBJECT_INVALID", 422);
   }
@@ -642,19 +643,19 @@ function firstText(answers: Record<string, unknown>, keys: string[]): string | n
 }
 function textValue(value: unknown): string | null { return typeof value === "string" && value.trim() ? value.trim() : null; }
 
-async function findVersionByRequest(db: D1Database, workspaceId: string, ownerUserId: string, hash: string): Promise<VersionRow | null> {
+async function findVersionByRequest(db: SqlDatabase, workspaceId: string, ownerUserId: string, hash: string): Promise<VersionRow | null> {
   return db.prepare(versionSelect("workspace_id=? AND owner_user_id=? AND idempotency_key_sha256=?"))
     .bind(workspaceId, ownerUserId, hash).first<VersionRow>();
 }
-async function findVersionByRevision(db: D1Database, documentId: string, revision: number): Promise<VersionRow | null> {
+async function findVersionByRevision(db: SqlDatabase, documentId: string, revision: number): Promise<VersionRow | null> {
   return db.prepare(versionSelect("document_id=? AND document_revision=?")).bind(documentId, revision).first<VersionRow>();
 }
-async function requireVersion(db: D1Database, id: string): Promise<VersionRow> {
+async function requireVersion(db: SqlDatabase, id: string): Promise<VersionRow> {
   const row = await db.prepare(versionSelect("id=?")).bind(id).first<VersionRow>();
   if (!row) throw new DocumentVersionError("VERSION_NOT_FOUND", 404);
   return normalizeVersion(row);
 }
-async function loadVersionForOwner(db: D1Database, input: { documentId: string; versionId: string; workspaceId: string; ownerUserId: string }): Promise<VersionRow | null> {
+async function loadVersionForOwner(db: SqlDatabase, input: { documentId: string; versionId: string; workspaceId: string; ownerUserId: string }): Promise<VersionRow | null> {
   const row = await db.prepare(versionSelect("id=? AND document_id=? AND workspace_id=? AND owner_user_id=?"))
     .bind(input.versionId, input.documentId, input.workspaceId, input.ownerUserId).first<VersionRow>();
   return row ? normalizeVersion(row) : null;
@@ -672,7 +673,7 @@ function normalizeVersion(row: VersionRow): VersionRow {
 function assertVersionIdentity(row: VersionRow, documentId: string, revision: number): void {
   if (row.documentId !== documentId || Number(row.documentRevision) !== revision) throw new DocumentVersionError("IDEMPOTENCY_CONFLICT", 409);
 }
-async function findRestoreEvent(db: D1Database, workspaceId: string, ownerUserId: string, hash: string): Promise<RestoreEventRow | null> {
+async function findRestoreEvent(db: SqlDatabase, workspaceId: string, ownerUserId: string, hash: string): Promise<RestoreEventRow | null> {
   return db.prepare(
     `SELECT id,document_id AS documentId,source_version_id AS sourceVersionId,
       from_revision AS fromRevision,to_revision AS toRevision,content_sha256 AS contentSha256

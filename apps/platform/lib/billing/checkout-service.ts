@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import { sha256 } from "../auth/crypto";
 import { calculatePricing } from "./pricing";
 
@@ -55,7 +56,7 @@ function isUniqueError(error: unknown): boolean {
 }
 
 export async function readCheckoutOrder(
-  db: D1Database,
+  db: SqlDatabase,
   actor: WorkspaceActor,
   orderId: string,
 ): Promise<CheckoutOrderView | null> {
@@ -104,7 +105,7 @@ export async function readCheckoutOrder(
 }
 
 export async function createSubscriptionCheckout(
-  db: D1Database,
+  db: SqlDatabase,
   actor: WorkspaceActor,
   input: Readonly<{ requestId: string; planVersionId: string }>,
   now = new Date(),
@@ -234,7 +235,7 @@ export async function createSubscriptionCheckout(
 }
 
 export async function confirmSubscriptionCheckout(
-  db: D1Database,
+  db: SqlDatabase,
   actor: WorkspaceActor,
   orderId: string,
   input: Readonly<{ requestId: string; renewalMode: "ONE_TIME" | "AUTO_RENEW"; checkoutUrl: string }>,

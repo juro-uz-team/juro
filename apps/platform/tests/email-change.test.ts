@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../lib/storage/database";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
@@ -152,7 +153,7 @@ async function fixture(options: {
 }
 
 async function reserve(
-  db: D1Database,
+  db: SqlDatabase,
   sessionId: string,
   identityContext = dualContext,
   options: {
@@ -184,7 +185,7 @@ async function reserve(
 }
 
 async function queue(
-  db: D1Database,
+  db: SqlDatabase,
   sessionId: string,
   challengeId = CHALLENGE_ID,
 ) {
@@ -200,7 +201,7 @@ async function queue(
 }
 
 function confirm(
-  db: D1Database,
+  db: SqlDatabase,
   sessionId: string,
   identityContext = dualContext,
   options: {

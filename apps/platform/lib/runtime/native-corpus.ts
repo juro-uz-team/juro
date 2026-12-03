@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import type {Pool} from "pg";
 import type {CorpusCompatibility} from "../../../../scripts/corpus-compatibility.mjs";
 import type {PostgresDatabase} from "../storage/postgres";
@@ -76,10 +77,10 @@ export async function createNativeCorpusResearchRuntime(input:Dependencies&{
   return {async openLegalResearch(sessionInput:CorpusSessionInput){
     const scope=corpusSessionSchema.parse(sessionInput);
     if(scope.environment!==config.environment)throw Error("CORPUS_RESEARCH_ENVIRONMENT_MISMATCH");
-    const services=createRuntimeEvidenceServices({environment:config.environment,db:input.catalog as unknown as D1Database,
-        observationDb: (input.observations ?? input.catalog) as unknown as D1Database,
+    const services=createRuntimeEvidenceServices({environment:config.environment,db:input.catalog as unknown as SqlDatabase,
+        observationDb: (input.observations ?? input.catalog) as unknown as SqlDatabase,
         evidenceBucket:bucket(config.evidenceNamespace),historyEvidenceBucket:bucket(config.historyEvidenceNamespace),
-        customArtifactBucket:artifactReader as unknown as R2Bucket,preparedMembership:createPreparedMembershipReader(input.pool,membershipPins),
+        customArtifactBucket:artifactReader as unknown as ObjectStore,preparedMembership:createPreparedMembershipReader(input.pool,membershipPins),
         sharedSourceObservationsEnabled:true},candidateIndex,
       {resolve:async endpoint=>pinned(endpoint),resolveComparison:async(left,right)=>({left:pinned(left),right:pinned(right)})});
     const prioritize=createDiscoveryPrioritizer({requestId:scope.requestId,mode:scope.mode,

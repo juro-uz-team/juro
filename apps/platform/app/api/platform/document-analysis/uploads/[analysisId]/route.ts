@@ -1,5 +1,5 @@
 import { assertSafeWrite, requireApiUser, withApiErrors } from "../../../../../../lib/document-builder/auth/api";
-import { requireD1, requireQuarantineR2, runtimeEnv } from "../../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase, requireQuarantineStore, runtimeEnv } from "../../../../../../lib/document-builder/storage/runtime";
 import {
   arrayBufferHex,
   documentAnalysisUploadForUser,
@@ -28,7 +28,7 @@ export const GET = withApiErrors(async function GET(_request: Request, context: 
   const workspace = await workspaceForUser(user);
   const { analysisId } = await context.params;
   try {
-    const record = await documentAnalysisUploadForUser(requireD1(), analysisId, workspace.id, user.id);
+    const record = await documentAnalysisUploadForUser(requireDatabase(), analysisId, workspace.id, user.id);
     return response({ analysis: publicRecord(record) });
   } catch (error) {
     return uploadError(error);
@@ -40,7 +40,7 @@ export const PUT = withApiErrors(async function PUT(request: Request, context: C
   const user = await requireApiUser();
   const workspace = await workspaceForContentEditor(user, request.headers.get("x-juro-workspace-id"));
   const { analysisId } = await context.params;
-  const db = requireD1();
+  const db = requireDatabase();
   try {
     await assertOperationalFeatureEnabled({
       db,
@@ -49,7 +49,7 @@ export const PUT = withApiErrors(async function PUT(request: Request, context: C
     });
     const record = await documentAnalysisUploadForUser(db, analysisId, workspace.id, user.id);
     if (record.status === "uploaded") {
-      const existing = await requireQuarantineR2().head(record.r2Key);
+      const existing = await requireQuarantineStore().head(record.r2Key);
       if (existing && existing.size === record.sizeBytes && arrayBufferHex(existing.checksums.sha256) === record.sha256) {
         return response({ analysis: publicRecord(record), replay: true });
       }
@@ -80,8 +80,8 @@ export const PUT = withApiErrors(async function PUT(request: Request, context: C
       return response({ code: "UPLOAD_STATE_CONFLICT", error: "Загрузка уже выполняется или анализ удаляется." }, 409);
     }
 
-    let stored: R2Object | null;
-    const quarantine = requireQuarantineR2();
+    let stored: StoredObject | null;
+    const quarantine = requireQuarantineStore();
     try {
       stored = await quarantine.put(record.r2Key, request.body, {
         onlyIf: new Headers({ "if-none-match": "*" }),

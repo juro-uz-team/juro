@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 export type LawyerTrustDesignation = "juro_approval" | "top_lawyer";
 export type LawyerTrustDecision = "approved" | "revoked";
 
@@ -19,7 +20,7 @@ type PublishedProfile = {
  * each decision has its own immutable operational and workspace audit event.
  */
 export async function designateLawyerProfile(input: {
-  db: D1Database;
+  db: SqlDatabase;
   profileId: string;
   moderatorUserId: string;
   designation: LawyerTrustDesignation;

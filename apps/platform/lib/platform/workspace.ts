@@ -1,6 +1,6 @@
 import {ApiAuthError} from "../document-builder/auth/api";
 import type { UserProfile } from "../document-builder/types";
-import { requireD1 } from "../document-builder/storage/runtime";
+import { requireDatabase } from "../document-builder/storage/runtime";
 import {
   resolveUserIdentity,
   USER_IDENTITY_SELECT,
@@ -30,7 +30,7 @@ type WorkspaceProfileRow = UserIdentityRow & {
 export type WorkspaceOption = WorkspaceRouteOption;
 
 export async function workspacesForUser(userId: string): Promise<WorkspaceOption[]> {
-  const rows = await requireD1().prepare(
+  const rows = await requireDatabase().prepare(
     `SELECT w.id,w.name,w.type,m.role
      FROM workspace_members m JOIN workspaces w ON w.id=m.workspace_id
      WHERE m.user_id=? AND m.status='active'
@@ -48,7 +48,7 @@ export async function workspacesForUser(userId: string): Promise<WorkspaceOption
 }
 
 export async function ensureDefaultWorkspace(userId: string): Promise<string> {
-  const db = requireD1();
+  const db = requireDatabase();
   const profile = await db.prepare(
     `SELECT id,${USER_IDENTITY_SELECT},
       default_workspace_id AS defaultWorkspaceId,
@@ -69,14 +69,14 @@ export async function ensureDefaultWorkspace(userId: string): Promise<string> {
     if (membership) return profile.defaultWorkspaceId;
   }
 
-  const existingMembership = await requireD1().prepare(
+  const existingMembership = await requireDatabase().prepare(
     `SELECT m.workspace_id AS workspaceId
      FROM workspace_members m JOIN workspaces w ON w.id=m.workspace_id
      WHERE m.user_id=? AND m.status='active'
      ORDER BY m.joined_at DESC LIMIT 1`,
   ).bind(userId).first<{ workspaceId: string }>();
   if (existingMembership) {
-    await requireD1().prepare(
+    await requireDatabase().prepare(
       "UPDATE user_profiles SET default_workspace_id=?,updated_at=? WHERE id=?",
     ).bind(existingMembership.workspaceId, new Date().toISOString(), userId).run();
     return existingMembership.workspaceId;
@@ -123,7 +123,7 @@ export function workspaceForUserById(
   options: { activate?: boolean; source?: WorkspaceRouteSource } = {},
 ): Promise<WorkspaceOption | null> {
   return workspaceForUserByIdInDatabaseInternal(
-    requireD1(),
+    requireDatabase(),
     userId,
     workspaceId,
     options,
@@ -132,7 +132,7 @@ export function workspaceForUserById(
 
 export async function workspaceForUser(user: UserProfile): Promise<WorkspaceOption> {
   const workspaceId = await ensureDefaultWorkspace(user.id);
-  const membership = await requireD1().prepare(
+  const membership = await requireDatabase().prepare(
     `SELECT m.role,w.name,w.type
      FROM workspace_members m JOIN workspaces w ON w.id=m.workspace_id
      WHERE m.workspace_id=? AND m.user_id=? AND m.status='active' LIMIT 1`,
@@ -149,7 +149,7 @@ export async function workspaceForUser(user: UserProfile): Promise<WorkspaceOpti
 export async function workspaceForContentEditor(user: UserProfile, selectedWorkspaceId?: string | null): Promise<WorkspaceOption> {
   const workspace = await requireSelectedWorkspace(user, selectedWorkspaceId);
   requireWorkspaceContentEditor(workspace.role);
-  if (workspace.type === "business" && (await workspaceEntitlements(requireD1(), workspace.id)).readOnly) {
+  if (workspace.type === "business" && (await workspaceEntitlements(requireDatabase(), workspace.id)).readOnly) {
     throw new SubscriptionLimitError("WORKSPACE_TERM_EXPIRED");
   }
   return workspace;

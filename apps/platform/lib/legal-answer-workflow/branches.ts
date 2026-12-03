@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import { ensureSavedConversationBranches } from "./legacy-history";
 
 export type BranchSelection = {
@@ -6,7 +7,7 @@ export type BranchSelection = {
 };
 
 export async function planAnswerBranch(input: {
-  db: D1Database; workspaceId: string; userId: string; conversationId: string | null;
+  db: SqlDatabase; workspaceId: string; userId: string; conversationId: string | null;
   question: string; branch?: BranchSelection;
 }) {
   if (!input.branch) return { operation: "new" as const, parentBranchId: null,

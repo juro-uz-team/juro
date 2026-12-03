@@ -1,3 +1,4 @@
+import type { SqlDatabase, SqlStatement } from "../storage/database";
 import { z } from "zod";
 import {
   requirePlatformStaffAccess,
@@ -23,7 +24,7 @@ export class LegalSourceLifecycleError extends Error {
 }
 
 export type LegalSourceLifecycleEnv = {
-  DB: D1Database;
+  DB: SqlDatabase;
 };
 
 export type LegalSourceLifecycleSession = Pick<
@@ -114,7 +115,7 @@ async function sha256Text(value: string): Promise<string> {
 }
 
 async function lifecycleAccess(
-  db: D1Database,
+  db: SqlDatabase,
   session: LegalSourceLifecycleSession,
   now: Date,
 ): Promise<PlatformStaffAccess> {
@@ -127,7 +128,7 @@ async function lifecycleAccess(
 }
 
 export async function loadLegalSourceActivationPredecessor(
-  db: D1Database,
+  db: SqlDatabase,
   sourceIdValue: string,
 ): Promise<LegalSourceActivationPredecessor> {
   const sourceId = identifierSchema.parse(sourceIdValue);
@@ -217,7 +218,7 @@ async function buildLifecycleEvent(
 }
 
 export async function prepareLegalSourceActivation(
-  db: D1Database,
+  db: SqlDatabase,
   access: PlatformStaffAccess,
   input: {
     sourceId: string;
@@ -230,7 +231,7 @@ export async function prepareLegalSourceActivation(
   eventId: string;
   eventType: "activated_initial" | "activated_replacement";
   evidenceSha256: string;
-  statements: D1PreparedStatement[];
+  statements: SqlStatement[];
 }> {
   const eventType = input.predecessor
     ? "activated_replacement" as const
@@ -312,7 +313,7 @@ export async function prepareLegalSourceActivation(
 }
 
 async function loadLifecycleEvent(
-  db: D1Database,
+  db: SqlDatabase,
   publicationId: string,
   eventTypes: readonly string[],
 ): Promise<LifecycleEventRow | null> {
@@ -367,7 +368,7 @@ async function validateEventEvidence(
 }
 
 export async function validateLegalSourcePublicationLifecycle(
-  db: D1Database,
+  db: SqlDatabase,
   input: {
     sourceId: string;
     publicationId: string;
@@ -452,7 +453,7 @@ export async function validateLegalSourcePublicationLifecycle(
 }
 
 async function loadWithdrawalState(
-  db: D1Database,
+  db: SqlDatabase,
   publicationId: string,
 ): Promise<WithdrawalStateRow | null> {
   return db.prepare(`

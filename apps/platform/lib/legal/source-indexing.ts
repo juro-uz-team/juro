@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import { z } from "zod";
 
 export const LEGAL_SOURCE_INDEXING_ERROR_CODES = [
@@ -20,7 +21,7 @@ export class LegalSourceIndexingError extends Error {
 }
 
 export type LegalSourceIndexingEnv = Pick<
-  Env,
+  PlatformRuntimeBindings,
   "APP_ENV" | "DB" | "LEX_UZ_INDEX" | "ADVICE_UZ_INDEX"
 > & {
   OPENAI_API_KEY?: string;
@@ -53,11 +54,11 @@ function vectorId(chunkId: string): string {
   return `vec_${chunkId}`;
 }
 
-function indexFor(env: LegalSourceIndexingEnv, sourceType: PublishedChunk["source_type"]): VectorizeIndex {
+function indexFor(env: LegalSourceIndexingEnv, sourceType: PublishedChunk["source_type"]): VectorIndex {
   return sourceType === "lex" ? env.LEX_UZ_INDEX : env.ADVICE_UZ_INDEX;
 }
 
-async function loadPublishedChunks(db: D1Database, versionId: string): Promise<PublishedChunk[]> {
+async function loadPublishedChunks(db: SqlDatabase, versionId: string): Promise<PublishedChunk[]> {
   const result = await db.prepare(`
     SELECT chunk.id,chunk.content_text,source.id AS source_id,version.id AS version_id,
       source.source_type,source.locale AS language,source.canonical_id,

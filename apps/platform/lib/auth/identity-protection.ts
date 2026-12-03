@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import { normalizeEmail } from "./crypto";
 import {
   identityLookupHmac,
@@ -429,7 +430,7 @@ export async function userEmailLookupPairs(
 }
 
 export async function userIdByEmail(
-  db: D1Database,
+  db: SqlDatabase,
   context: IdentityProtectionContext,
   emailInput: string,
 ): Promise<string | null> {
@@ -453,7 +454,7 @@ export async function userIdByEmail(
 }
 
 export async function userIdsByIdentifier(
-  db: D1Database,
+  db: SqlDatabase,
   context: IdentityProtectionContext,
   identifierInput: string,
   limit = 2,
@@ -498,7 +499,7 @@ export async function userIdsByIdentifier(
 }
 
 export async function userIdentityById(
-  db: D1Database,
+  db: SqlDatabase,
   context: IdentityProtectionContext,
   userId: string,
 ): Promise<ResolvedUserIdentity | null> {
@@ -510,7 +511,7 @@ export async function userIdentityById(
 }
 
 export async function backfillUserIdentityBatch(
-  db: D1Database,
+  db: SqlDatabase,
   context: IdentityProtectionContext,
   options: { afterId?: string; limit?: number } = {},
 ): Promise<{
@@ -595,7 +596,7 @@ export async function backfillUserIdentityBatch(
 }
 
 export async function verifyUserIdentityProtection(
-  db: D1Database,
+  db: SqlDatabase,
   context: IdentityProtectionContext,
 ): Promise<{
   total: number;

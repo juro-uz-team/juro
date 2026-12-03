@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import {sameInstrumentArticleReferences} from "../legal/referenced-article-context";
 import {legalReferenceKey, resolveCustomReferenceKeys, type LegalReferenceQuery} from "./custom-reference-lookup";
 import {parseCandidatePacket, type CandidatePacket, type PinnedCandidateRelease, type TemporalEndpoint} from "./legal-candidate-index";
@@ -19,7 +20,7 @@ export type ReferenceDiscoveryResult = {
  * provider to rediscover their article numbers. Returned keys still pass the
  * independent accepted-membership catalog and same-revision checks. */
 export function createRuntimeReferenceDiscovery(input: {
-  db: D1Database; bucket: Pick<R2Bucket, "get">;
+  db: SqlDatabase; bucket: Pick<ObjectStore, "get">;
   identities: ReadonlyMap<string, CustomRuntimeLegalIdentity>;
   preparePacket?: (packet: CandidatePacket, release: PinnedCandidateRelease) => Promise<CandidatePacket>;
   revalidate: (packet: CandidatePacket, endpoint: TemporalEndpoint,

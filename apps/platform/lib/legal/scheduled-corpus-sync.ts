@@ -112,7 +112,7 @@ export async function startScheduledCorpusSync(
               locale: candidate.locale,
               canonicalId: candidate.canonicalId,
             }));
-          // The legacy manual-review pipeline has a two-language D1 enum.
+          // The legacy manual-review pipeline has a two-language PostgreSQL enum.
           // Uzbek Cyrillic discovery belongs to the isolated full-corpus path
           // until that older table is retired, rather than silently mapping it.
           discovered = discovery.filter((candidate): candidate is DiscoveryCandidate =>
@@ -257,7 +257,7 @@ export async function reconcileScheduledCorpusSyncRuns(
 }
 
 /**
- * Cloudflare Queues can exhaust a message's delivery budget while a source host
+ * The durable queue can exhaust a message's delivery budget while a source host
  * is still enforcing a robots.txt crawl window. The request remains retryable,
  * but its outbox row is already marked dispatched, so ordinary dispatch cannot
  * deliver it again. Requeue one stale, fenced job per scheduled invocation.

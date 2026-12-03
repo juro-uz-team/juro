@@ -1,6 +1,6 @@
 import { assertSafeWrite, requireApiUser, withApiErrors } from "../../../../../../lib/document-builder/auth/api";
 import { isoNow } from "../../../../../../lib/document-builder/storage/db";
-import { requireD1 } from "../../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../../../lib/document-builder/storage/runtime";
 import { isWorkspaceRole, requireTeamManager } from "../../../../../../lib/platform/permissions";
 import { requireSelectedWorkspace } from "../../../../../../lib/platform/workspace";
 import { workspaceEntitlements } from "../../../../../../lib/billing/entitlements";
@@ -17,7 +17,7 @@ export const PATCH = withApiErrors(async function PATCH(request: Request, { para
   const { memberId } = await params;
   const body = await request.json().catch(() => null) as { role?: string } | null;
   if (!isWorkspaceRole(body?.role) || body.role === "owner") return response({ error: "Выберите допустимую роль." }, 400);
-  const db = requireD1();
+  const db = requireDatabase();
   if ((await workspaceEntitlements(db, workspace.id)).readOnly) return response({ code: "WORKSPACE_TERM_EXPIRED" }, 403);
   const member = await db.prepare("SELECT id,user_id AS userId,role FROM workspace_members WHERE id=? AND workspace_id=? AND status='active' LIMIT 1").bind(memberId, workspace.id).first<{ id: string; userId: string; role: string }>();
   if (!member) return response({ error: "Участник не найден." }, 404);
@@ -39,7 +39,7 @@ export const DELETE = withApiErrors(async function DELETE(request: Request, { pa
   const workspace = await requireSelectedWorkspace(user, request.headers.get("x-juro-workspace-id"));
   requireTeamManager(workspace.role);
   const { memberId } = await params;
-  const db = requireD1();
+  const db = requireDatabase();
   const member = await db.prepare("SELECT id,user_id AS userId,role FROM workspace_members WHERE id=? AND workspace_id=? AND status='active' LIMIT 1").bind(memberId, workspace.id).first<{ userId: string; role: string }>();
   if (!member) return response({ error: "Участник не найден." }, 404);
   if (member.role === "owner" || member.userId === user.id || (member.role === "admin" && workspace.role !== "owner")) {

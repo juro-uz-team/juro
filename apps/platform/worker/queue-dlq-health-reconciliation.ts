@@ -138,7 +138,7 @@ function emptySummary(
 /**
  * Reconciles queue DLQ health from three independent facts:
  *
- * 1. Cloudflare's current backlog metrics for all implemented document DLQs;
+ * 1. Current backlog metrics for all implemented document DLQs;
  * 2. the durable `job_runs` ledger has no exhausted document/OCR/export/scan
  *    work; and
  * 3. the most recent DLQ failure has been quiet for one full cron interval.

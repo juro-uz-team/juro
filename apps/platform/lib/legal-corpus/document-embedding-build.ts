@@ -64,7 +64,7 @@ const prefix = `embeddings/${CUSTOM_EMBEDDING_MODEL}/${CUSTOM_EMBEDDING_DIMENSIO
 export const documentEmbeddingPointerKey = (inputSha256: string) => `${prefix}/verified/${inputSha256}.json`;
 function fail(code: string): never { throw new CustomIndexPipelineError(`CUSTOM_EMBEDDING_${code}`); }
 
-export async function readDocumentEmbedding(bucket: R2Bucket, inputSha256: string): Promise<DocumentEmbeddingPointer | null> {
+export async function readDocumentEmbedding(bucket: ObjectStore, inputSha256: string): Promise<DocumentEmbeddingPointer | null> {
   const object = await bucket.get(documentEmbeddingPointerKey(inputSha256));
   if (!object) return null;
   if (object.size > 4096) fail("POINTER_INVALID");
@@ -154,7 +154,7 @@ export class DocumentEmbeddingLedger {
     await this.storage.put({ [`embedding:request:${request.id}`]: { ...request, artifacts } });
   }
 
-  async recover(inputs: DocumentEmbeddingInput[], bucket: R2Bucket): Promise<void> {
+  async recover(inputs: DocumentEmbeddingInput[], bucket: ObjectStore): Promise<void> {
     const recovered = new Set<string>();
     for (const item of inputs) {
       const id = await this.storage.get<string>(`embedding:input:${item.inputSha256}`);
@@ -236,7 +236,7 @@ export class DocumentEmbeddingLedger {
   }
 }
 
-async function persistPointer(bucket: R2Bucket, pointer: DocumentEmbeddingPointer) {
+async function persistPointer(bucket: ObjectStore, pointer: DocumentEmbeddingPointer) {
   await putImmutableCustomArtifact(bucket, documentEmbeddingPointerKey(pointer.inputSha256),
     serializeCustomCurrentArtifact(pointer), { contentType: "application/json" });
   const verified = await readDocumentEmbedding(bucket, pointer.inputSha256);
@@ -245,7 +245,7 @@ async function persistPointer(bucket: R2Bucket, pointer: DocumentEmbeddingPointe
 }
 
 /** Import only an audited full-identity artifact; old pointer formats are never trusted. */
-export async function importDocumentEmbedding(bucket: R2Bucket, source: R2Bucket,
+export async function importDocumentEmbedding(bucket: ObjectStore, source: ObjectStore,
   reference: { inputSha256: string; artifactKey: string; vectorSha256: string; sizeBytes: number }) {
   const pointer = pointerSchema.parse({ ...reference, schemaVersion: 1, provider: "openai",
     model: CUSTOM_EMBEDDING_MODEL, dimensions: CUSTOM_EMBEDDING_DIMENSIONS,
@@ -288,7 +288,7 @@ const responseSchema = z.object({ model: z.literal(CUSTOM_EMBEDDING_MODEL),
 });
 
 export async function ensureDocumentEmbeddings(input: {
-  configuration: DocumentEmbeddingConfiguration; ledger: DocumentEmbeddingLedger; bucket: R2Bucket;
+  configuration: DocumentEmbeddingConfiguration; ledger: DocumentEmbeddingLedger; bucket: ObjectStore;
   inputs: DocumentEmbeddingInput[]; ownerId: string;
   provider: (request: DocumentEmbeddingRequest) => Promise<Response>;
   now?: () => number;
@@ -384,7 +384,7 @@ const reconciliationDecisionSchema = z.object({
 /** A hash-bound operator decision recovers saved bytes without releasing unknown reservations. */
 export async function reconcileDocumentEmbeddings(input: {
   decisionJson: string; authorizedDecisionSha256: string;
-  configuration: DocumentEmbeddingConfiguration; storage: EmbeddingStore; bucket: R2Bucket;
+  configuration: DocumentEmbeddingConfiguration; storage: EmbeddingStore; bucket: ObjectStore;
   supplementalInputs: DocumentEmbeddingInput[];
   provider: (request: DocumentEmbeddingRequest) => Promise<Response>;
 }) {

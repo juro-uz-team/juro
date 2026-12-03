@@ -1,3 +1,4 @@
+import type { SqlDatabase, SqlResult, SqlStatement } from "../storage/database";
 import {
   generateBackupCodes,
   hashBackupCode,
@@ -148,7 +149,7 @@ function activeCredentialQuery(): string {
 }
 
 async function activeCredential(
-  db: D1Database,
+  db: SqlDatabase,
   userId: string,
 ): Promise<TotpCredential | null> {
   return db.prepare(activeCredentialQuery())
@@ -157,7 +158,7 @@ async function activeCredential(
 }
 
 export async function hasActiveMfa(
-  db: D1Database,
+  db: SqlDatabase,
   userId: string,
 ): Promise<boolean> {
   return Boolean(await db.prepare(
@@ -167,7 +168,7 @@ export async function hasActiveMfa(
 }
 
 export async function userEmailHasActiveMfa(
-  db: D1Database,
+  db: SqlDatabase,
   email: string,
   identity: IdentityProtectionContext =
     createIdentityProtectionContext("legacy", null),
@@ -284,7 +285,7 @@ function otpauthUri(email: string, secret: string): string {
 }
 
 export async function mfaStatus(
-  db: D1Database,
+  db: SqlDatabase,
   userId: string,
 ): Promise<{
   enabled: boolean;
@@ -313,7 +314,7 @@ export async function mfaStatus(
 }
 
 export async function beginTotpEnrollment(
-  db: D1Database,
+  db: SqlDatabase,
   keyring: IdentityKeyring,
   input: {
     userId: string;
@@ -398,7 +399,7 @@ export async function beginTotpEnrollment(
 }
 
 async function pendingCredential(
-  db: D1Database,
+  db: SqlDatabase,
   userId: string,
   credentialId: string,
 ): Promise<TotpCredential | null> {
@@ -434,7 +435,7 @@ async function protectedSecretValue(
 }
 
 async function recordEnrollmentFailure(
-  db: D1Database,
+  db: SqlDatabase,
   credential: TotpCredential,
   sessionId: string,
   now: Date,
@@ -506,7 +507,7 @@ function isFactorClaimConflict(error: unknown): boolean {
 }
 
 export async function confirmTotpEnrollment(
-  db: D1Database,
+  db: SqlDatabase,
   keyring: IdentityKeyring,
   input: {
     userId: string;
@@ -570,7 +571,7 @@ export async function confirmTotpEnrollment(
   });
   if (!rotation) throw new MfaError("MFA_STATE_CONFLICT");
   const backupKeyVersion = backup.records[0].keyVersion;
-  const statements: D1PreparedStatement[] = [
+  const statements: SqlStatement[] = [
     db.prepare(
       `INSERT INTO auth_mfa_factor_claims (
          id,operation_id,credential_id,factor_type,factor_key,created_at
@@ -684,7 +685,7 @@ export async function confirmTotpEnrollment(
       batchId,
     ),
   );
-  let results: D1Result[];
+  let results: SqlResult[];
   try {
     results = await batchWithSecurityEvent(
       db,
@@ -747,7 +748,7 @@ export async function confirmTotpEnrollment(
 }
 
 export async function createLoginMfaChallenge(
-  db: D1Database,
+  db: SqlDatabase,
   keyring: IdentityKeyring,
   input: {
     userId: string;
@@ -830,7 +831,7 @@ export async function createLoginMfaChallenge(
 }
 
 async function challengeFromToken(
-  db: D1Database,
+  db: SqlDatabase,
   token: string,
 ): Promise<LoginChallenge | null> {
   return db.prepare(
@@ -868,7 +869,7 @@ async function challengeFromToken(
 }
 
 async function reserveMfaAttempt(
-  db: D1Database,
+  db: SqlDatabase,
   challenge: LoginChallenge,
   requestIp: string | null,
   now: Date,
@@ -982,7 +983,7 @@ async function reserveMfaAttempt(
 }
 
 async function mfaReservationDenialError(
-  db: D1Database,
+  db: SqlDatabase,
   token: string,
   now: Date,
 ): Promise<MfaError> {
@@ -1036,9 +1037,9 @@ function activeMfaAttemptGuard(
 }
 
 function releaseMfaAttemptStatement(
-  db: D1Database,
+  db: SqlDatabase,
   reservation: MfaAttemptReservation,
-): D1PreparedStatement {
+): SqlStatement {
   return db.prepare(
     `DELETE FROM auth_mfa_attempt_reservations
      WHERE id=? AND challenge_id=? AND user_scope_key=? AND ip_scope_key IS ?`,
@@ -1051,7 +1052,7 @@ function releaseMfaAttemptStatement(
 }
 
 async function releaseMfaAttempt(
-  db: D1Database,
+  db: SqlDatabase,
   reservation: MfaAttemptReservation,
 ): Promise<void> {
   try {
@@ -1062,7 +1063,7 @@ async function releaseMfaAttempt(
 }
 
 async function recordChallengeFailure(
-  db: D1Database,
+  db: SqlDatabase,
   challenge: LoginChallenge,
   reservation: MfaAttemptReservation,
   requestIp: string | null,
@@ -1155,7 +1156,7 @@ async function recordChallengeFailure(
     claimedGuard,
   );
   await releaseMfaAttempt(db, reservation);
-  const challengeResult = results[1] as D1Result<{
+  const challengeResult = results[1] as SqlResult<{
     attemptCount: number;
     maxAttempts: number;
   }> | undefined;
@@ -1189,7 +1190,7 @@ async function verifyChallengeUserAgent(
 }
 
 async function verifiedFactor(
-  db: D1Database,
+  db: SqlDatabase,
   keyring: IdentityKeyring,
   credential: TotpCredential,
   code: string,
@@ -1250,7 +1251,7 @@ async function verifiedFactor(
 }
 
 function factorClaimStatement(
-  db: D1Database,
+  db: SqlDatabase,
   input: {
     claimId: string;
     operationId: string;
@@ -1260,7 +1261,7 @@ function factorClaimStatement(
     sourceGuardSql: string;
     sourceGuardBindings: Array<string | number | null>;
   },
-): D1PreparedStatement {
+): SqlStatement {
   if (
     !/^\s*SELECT\b/i.test(input.sourceGuardSql)
     || input.sourceGuardSql.includes(";")
@@ -1285,13 +1286,13 @@ function factorClaimStatement(
 }
 
 function factorConsumeStatement(
-  db: D1Database,
+  db: SqlDatabase,
   credential: TotpCredential,
   factor: VerifiedFactor,
   claimId: string,
   operationId: string,
   timestamp: string,
-): D1PreparedStatement {
+): SqlStatement {
   if (factor.factorType === "totp") {
     return db.prepare(
       `UPDATE auth_totp_credentials SET last_used_step=?,updated_at=?
@@ -1372,7 +1373,7 @@ function factorConsumedGuard(
 }
 
 export async function verifyLoginMfa(
-  db: D1Database,
+  db: SqlDatabase,
   keyring: IdentityKeyring,
   input: {
     token: string;
@@ -1624,7 +1625,7 @@ export async function verifyLoginMfa(
       challenge.userId,
     ),
   ];
-  let results: D1Result[];
+  let results: SqlResult[];
   try {
     results = await batchWithSecurityEvent(
       db,
@@ -1683,7 +1684,7 @@ export async function verifyLoginMfa(
 }
 
 async function managementFactor(
-  db: D1Database,
+  db: SqlDatabase,
   keyring: IdentityKeyring,
   input: { userId: string; code: string; now: Date },
 ): Promise<{ credential: TotpCredential; factor: VerifiedFactor }> {
@@ -1701,7 +1702,7 @@ async function managementFactor(
 }
 
 export async function regenerateBackupCodes(
-  db: D1Database,
+  db: SqlDatabase,
   keyring: IdentityKeyring,
   input: {
     userId: string;
@@ -1732,7 +1733,7 @@ export async function regenerateBackupCodes(
     operationId,
     timestamp,
   );
-  const statements: D1PreparedStatement[] = [
+  const statements: SqlStatement[] = [
     factorClaimStatement(db, {
       claimId,
       operationId,
@@ -1825,7 +1826,7 @@ export async function regenerateBackupCodes(
     credential.id,
     batchId,
   ));
-  let results: D1Result[];
+  let results: SqlResult[];
   try {
     results = await batchWithSecurityEvent(
       db,
@@ -1868,7 +1869,7 @@ export async function regenerateBackupCodes(
 }
 
 export async function disableMfa(
-  db: D1Database,
+  db: SqlDatabase,
   keyring: IdentityKeyring,
   input: {
     userId: string;
@@ -2017,7 +2018,7 @@ export async function disableMfa(
       ...disabledByOperationGuard.bindings,
     ),
   ];
-  let results: D1Result[];
+  let results: SqlResult[];
   try {
     results = await batchWithSecurityEvent(
       db,

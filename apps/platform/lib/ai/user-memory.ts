@@ -1,3 +1,4 @@
+import type { SqlDatabase, SqlStatement } from "../storage/database";
 import { z } from "zod";
 
 import {
@@ -158,14 +159,14 @@ export function extractAutomaticMemoryCandidates(question: string, locale: AiOut
 }
 
 type AutomaticMemoryInput = {
-  db: D1Database; keyring: IdentityKeyring; userId: string; workspaceId: string;
+  db: SqlDatabase; keyring: IdentityKeyring; userId: string; workspaceId: string;
   conversationId: string; messageId: string; question: string; locale: AiOutputLocale;
 };
 
 /** These statements can follow the originating message in the answer's atomic
  * batch. Live settings, ownership, rejected facts and tombstones fence each write. */
-export async function automaticMemoryStatements(input: AutomaticMemoryInput): Promise<D1PreparedStatement[]> {
-  const statements: D1PreparedStatement[] = [];
+export async function automaticMemoryStatements(input: AutomaticMemoryInput): Promise<SqlStatement[]> {
+  const statements: SqlStatement[] = [];
   for (const candidate of extractAutomaticMemoryCandidates(input.question, input.locale)) {
     const id = crypto.randomUUID(), now = isoNow();
     const hash = await statementHash(candidate.statement);
@@ -247,14 +248,14 @@ function validateStatement(statement: string, confirmSensitive: boolean): string
   return compact;
 }
 
-export async function memorySettings(db: D1Database, userId: string): Promise<{ automaticEnabled: boolean }> {
+export async function memorySettings(db: SqlDatabase, userId: string): Promise<{ automaticEnabled: boolean }> {
   const row = await db.prepare("SELECT automatic_enabled AS automaticEnabled FROM user_memory_settings WHERE user_id=?")
     .bind(userId).first<{ automaticEnabled: number | boolean }>();
   return { automaticEnabled: row ? Boolean(row.automaticEnabled) : true };
 }
 
 export async function setAutomaticMemory(
-  db: D1Database,
+  db: SqlDatabase,
   userId: string,
   workspaceId: string,
   enabled: boolean,
@@ -275,7 +276,7 @@ export async function setAutomaticMemory(
 }
 
 export async function listUserMemories(input: {
-  db: D1Database;
+  db: SqlDatabase;
   keyring: IdentityKeyring;
   userId: string;
   workspaceId: string;
@@ -330,7 +331,7 @@ export async function listUserMemories(input: {
 }
 
 export async function saveUserMemory(input: {
-  db: D1Database;
+  db: SqlDatabase;
   keyring: IdentityKeyring;
   userId: string;
   workspaceId: string;
@@ -407,7 +408,7 @@ export async function saveUserMemory(input: {
 }
 
 async function accessibleMemoryRow(
-  db: D1Database,
+  db: SqlDatabase,
   memoryId: string,
   userId: string,
   workspaceId: string,
@@ -421,7 +422,7 @@ async function accessibleMemoryRow(
 }
 
 export async function updateUserMemory(input: {
-  db: D1Database;
+  db: SqlDatabase;
   keyring: IdentityKeyring;
   memoryId: string;
   userId: string;
@@ -470,7 +471,7 @@ export async function updateUserMemory(input: {
 }
 
 export async function deleteUserMemory(input: {
-  db: D1Database;
+  db: SqlDatabase;
   memoryId: string;
   userId: string;
   workspaceId: string;
@@ -494,7 +495,7 @@ export async function deleteUserMemory(input: {
 }
 
 export async function clearUserMemories(input: {
-  db: D1Database;
+  db: SqlDatabase;
   userId: string;
   workspaceId: string;
 }): Promise<number> {
@@ -520,7 +521,7 @@ export async function clearUserMemories(input: {
  * with an environment where additive migration 0062 has not been applied yet.
  */
 export async function purgeDueDeletedUserMemories(input: {
-  db: D1Database;
+  db: SqlDatabase;
   now?: string;
   limit?: number;
 }): Promise<{ eligible: number; purged: number }> {

@@ -1,6 +1,6 @@
 import { z } from "zod";
 import { assertSafeWrite, requireApiUser, withApiErrors } from "../../../../../../../lib/document-builder/auth/api";
-import { requireD1 } from "../../../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../../../../lib/document-builder/storage/runtime";
 import {
   ComparisonDecisionError,
   decideComparisonChange,
@@ -34,7 +34,7 @@ export const PATCH = withApiErrors(async function PATCH(
   if (!parsed.success) {
     return response({ code: "COMPARISON_CHANGE_INVALID_DECISION" }, 400);
   }
-  const db = requireD1();
+  const db = requireDatabase();
   const comparison = await comparisonForUser(db, comparisonId, workspace.id, user.id);
   if (!comparison) {
     return response({

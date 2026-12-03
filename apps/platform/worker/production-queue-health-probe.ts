@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../lib/storage/database";
 import {
   enqueueQueueHealthProbe,
   handleQueueHealthProbeBatch,
@@ -11,7 +12,7 @@ import {
 /**
  * Production uses an isolated, content-free round trip. The producer cannot
  * publish green evidence; only this queue's consumer can do so after matching
- * the durable D1 claim.
+ * the durable PostgreSQL claim.
  */
 export const PRODUCTION_QUEUE_HEALTH_PROBE_QUEUE_NAME = "production-queue-health";
 export const PRODUCTION_QUEUE_HEALTH_PROBE_INTERVAL_MS = 5 * 60_000;
@@ -31,7 +32,7 @@ const productionQueueHealthProbeConfig = {
 
 export type ProductionQueueHealthProbeEnv = {
   APP_ENV: string;
-  DB: D1Database;
+  DB: SqlDatabase;
   PRODUCTION_QUEUE_HEALTH_PROBE_ENABLED?: string;
   PRODUCTION_QUEUE_HEALTH_PROBE_QUEUE?: Queue<unknown>;
 };

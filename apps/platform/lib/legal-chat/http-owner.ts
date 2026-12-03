@@ -1,5 +1,5 @@
 import {requireApiUser} from "../document-builder/auth/api";
-import {requireD1} from "../document-builder/storage/runtime";
+import {requireDatabase} from "../document-builder/storage/runtime";
 import {workspaceForUser,workspaceForUserById} from "../platform/workspace";
 import {isWorkspaceId} from "../platform/routing";
 
@@ -9,5 +9,5 @@ export async function legalChatOwner(request:Request){
   const user=await requireApiUser(request);
   const selected=request.headers.get("x-juro-workspace-id");
   const workspace=selected?(isWorkspaceId(selected)?await workspaceForUserById(user.id,selected):null):await workspaceForUser(user);
-  return workspace?{db:requireD1(),workspaceId:workspace.id,userId:user.id}:null;
+  return workspace?{db:requireDatabase(),workspaceId:workspace.id,userId:user.id}:null;
 }

@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 /**
  * Health checks for the query-scoped legal source path.
  *
@@ -134,7 +135,7 @@ export function summarizeDirectLegalSourceHealth(
 }
 
 export async function readDirectLegalSourceHealth(
-  db: D1Database,
+  db: SqlDatabase,
   environment: string,
   now = new Date(),
 ): Promise<DirectLegalSourceHealth> {
@@ -150,7 +151,7 @@ export async function readDirectLegalSourceHealth(
 }
 
 export async function runDirectLegalSourceHealthCheck(input: {
-  db: D1Database;
+  db: SqlDatabase;
   environment: string;
   now?: () => Date;
   fetchImpl?: typeof fetch;

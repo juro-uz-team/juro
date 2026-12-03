@@ -1,5 +1,5 @@
 import { assertSafeWrite, requireApiUser, withApiErrors } from "../../../../../../lib/document-builder/auth/api";
-import { requireD1, requireR2 } from "../../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase, requireObjectStore } from "../../../../../../lib/document-builder/storage/runtime";
 import { AnalysisExportError, deleteAnalysisExport } from "../../../../../../lib/document-analysis/exporter";
 import { deleteAnalysisReportExport } from "../../../../../../lib/document-analysis/report-exporter";
 import { workspaceForContentEditor } from "../../../../../../lib/platform/workspace";
@@ -18,7 +18,7 @@ export const DELETE = withApiErrors(async function DELETE(
   const workspace = await workspaceForContentEditor(user);
   const { exportId } = await context.params;
   try {
-    const env = { DB: requireD1(), BUCKET: requireR2() };
+    const env = { DB: requireDatabase(), BUCKET: requireObjectStore() };
     const report = await env.DB.prepare(
       `SELECT 1 AS found FROM analysis_report_exports
        WHERE id=? AND workspace_id=? AND owner_user_id=? LIMIT 1`,

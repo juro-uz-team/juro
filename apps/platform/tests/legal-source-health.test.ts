@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../lib/storage/database";
 import assert from "node:assert/strict";
 import test from "node:test";
 import { legalSourceHealth } from "../lib/legal/source-health";
@@ -13,7 +14,7 @@ test("legal source health reports freshness and work queues without source conte
         first: async () => ({ total: sql.includes("status='approved'") ? 1 : sql.includes("legal_review_queue") ? 2 : 2 }),
       };
     },
-  } as unknown as D1Database;
+  } as unknown as SqlDatabase;
   const health = await legalSourceHealth(db, new Date("2026-08-02T00:00:00.000Z"));
   assert.equal(health.freshness.status, "fresh");
   assert.deepEqual(health.latestRuns.map((run) => run.sourceKind), ["lex"]);

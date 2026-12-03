@@ -1,5 +1,5 @@
 import { assertSafeWrite, requireApiUser, withApiErrors } from "../../../../../../lib/document-builder/auth/api";
-import { requireD1 } from "../../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../../../lib/document-builder/storage/runtime";
 import { AnalysisExportError, requestAnalysisExport } from "../../../../../../lib/document-analysis/exporter";
 import { requestAnalysisReportExport, type AnalysisReportFormat } from "../../../../../../lib/document-analysis/report-exporter";
 import { workspaceForContentEditor, workspaceForUser } from "../../../../../../lib/platform/workspace";
@@ -21,7 +21,7 @@ export const GET = withApiErrors(async function GET(_request: Request, context: 
   const user = await requireApiUser();
   const workspace = await workspaceForUser(user);
   const { analysisId } = await context.params;
-  const rows = await requireD1().prepare(
+  const rows = await requireDatabase().prepare(
     `SELECT id,analysisId,format,variant,sourceVersionId,status,fileName,mimeType,sizeBytes,errorCode,completedAt,createdAt FROM (
        SELECT id,analysis_id AS analysisId,format,'analysis_report' AS variant,NULL AS sourceVersionId,status,file_name AS fileName,mime_type AS mimeType,
          size_bytes AS sizeBytes,error_code AS errorCode,completed_at AS completedAt,created_at AS createdAt
@@ -47,7 +47,7 @@ export const POST = withApiErrors(async function POST(request: Request, context:
   const { format, variant, sourceVersionId = null } = parsed.data;
   try {
     const common = {
-      db: requireD1(), analysisId, workspaceId: workspace.id, userId: user.id,
+      db: requireDatabase(), analysisId, workspaceId: workspace.id, userId: user.id,
       idempotencyKey: request.headers.get("idempotency-key")?.trim() ?? "",
     };
     const result = format === "json"

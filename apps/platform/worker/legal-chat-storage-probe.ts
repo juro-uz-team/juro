@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../lib/storage/database";
 import {z} from "zod";
 import {reserveAiRun,sha256Json} from "../lib/ai/run-store";
 import {emptyLegalAnswer} from "../lib/legal-chat/answer-engine";
@@ -9,7 +10,7 @@ import {legalChatResponseSchema} from "../lib/ai/legal-chat-schema";
 /** Exercises storage compatibility, allowance release and replay independently
  * of answer quality. Synthetic identities are removed even after a failed save. */
 export async function runLegalChatStorageProbe(input:{
-  db:D1Database;environment:string;enabled:string;executionId:string;locale:"ru"|"uz";signal?:AbortSignal;
+  db:SqlDatabase;environment:string;enabled:string;executionId:string;locale:"ru"|"uz";signal?:AbortSignal;
 }):Promise<void> {
   if(input.environment!=="staging"||input.enabled!=="true")throw new Error("PROBE_DISABLED");
   const executionId=z.string().uuid().parse(input.executionId);

@@ -1,7 +1,7 @@
 import { parseJsonRequest } from "../../../../../../lib/auth/input";
 import { assertSafeWrite } from "../../../../../../lib/auth/safe-write";
 import { requirePlatformStaffRequest, withPlatformStaffErrors } from "../../../../../../lib/auth/staff-http";
-import { requireD1 } from "../../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../../../lib/document-builder/storage/runtime";
 import {
   LawyerReviewReplyError,
   lawyerReviewReplyIdSchema,
@@ -23,7 +23,7 @@ async function patchLawyerReviewReply(request: Request, context: Context) {
   if (!replyId.success) return Response.json({ code: "REPLY_UNAVAILABLE", error: localizedLawyerReviewReplyError(locale, "REPLY_UNAVAILABLE") }, { status: 404 });
   try {
     const result = await moderateLawyerReviewReply({
-      db: requireD1(), moderatorUserId: staff.userId, replyId: replyId.data,
+      db: requireDatabase(), moderatorUserId: staff.userId, replyId: replyId.data,
       decision: parsed.data.decision, moderatedBody: parsed.data.moderatedBody,
       reason: parsed.data.reason, now: new Date(),
     });

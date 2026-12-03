@@ -1,6 +1,6 @@
 import { parseJsonRequest } from "../../../../../lib/auth/input";
 import { assertSafeWrite, requireApiUser, withApiErrors } from "../../../../../lib/document-builder/auth/api";
-import { requireD1 } from "../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../../lib/document-builder/storage/runtime";
 import {
   CaseLifecycleError,
   caseLifecycleIdempotencyKeySchema,
@@ -32,7 +32,7 @@ export const PATCH = withApiErrors(async function PATCH(
   const workspace = await workspaceForContentEditor(user, request.headers.get("x-juro-workspace-id"));
   try {
     const result = await executeCaseLifecycle({
-      db: requireD1(), caseId, workspaceId: workspace.id, actorUserId: user.id,
+      db: requireDatabase(), caseId, workspaceId: workspace.id, actorUserId: user.id,
       action: parsed.data.action, idempotencyKey: idempotency.data,
     });
     return response({ ok: true, ...result });

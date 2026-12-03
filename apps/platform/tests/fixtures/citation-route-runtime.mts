@@ -46,10 +46,10 @@ mock.module(new URL("lib/platform/workspace.ts", root).href, {namedExports: {
   workspaceForUserById: async (_user:string,id:string) => id==="workspace"?{id}:null,
 }});
 mock.module(new URL("lib/document-builder/storage/runtime.ts", root).href, {namedExports: {
-  requireD1: () => ({prepare: (sql: string) => ({bind: (...values: SQLInputValue[]) => ({
+  requireDatabase: () => ({prepare: (sql: string) => ({bind: (...values: SQLInputValue[]) => ({
     all: async () => ({results: sqlite.prepare(sql).all(...values)}),
   })})}),
-  requireR2: () => {throw new Error("An official citation cannot read private document storage");},
+  requireObjectStore: () => {throw new Error("An official citation cannot read private document storage");},
   runtimeEnv: () => ({APP_ENV: "staging", LEGAL_RETRIEVAL_SERVICE: service}),
 }});
 const {GET} = await import("../../app/api/platform/ai/citations/[messageId]/route");

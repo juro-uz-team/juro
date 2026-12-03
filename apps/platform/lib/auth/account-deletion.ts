@@ -1,3 +1,4 @@
+import type { SqlDatabase, SqlResult } from "../storage/database";
 import {
   accountDeletionCodeMatches,
   accountDeletionEmailMatches,
@@ -72,7 +73,7 @@ export type DeletionConfirmationResult =
   };
 
 export async function reserveAccountDeletionChallenge(
-  db: D1Database,
+  db: SqlDatabase,
   input: {
     identityContext: IdentityProtectionContext;
     id: string;
@@ -282,7 +283,7 @@ export async function reserveAccountDeletionChallenge(
 }
 
 export async function invalidateAccountDeletionChallenge(
-  db: D1Database,
+  db: SqlDatabase,
   input: {
     id: string;
     userId: string;
@@ -304,7 +305,7 @@ export async function invalidateAccountDeletionChallenge(
 }
 
 async function loadChallenge(
-  db: D1Database,
+  db: SqlDatabase,
   input: {
     challengeId: string;
     userId: string;
@@ -332,7 +333,7 @@ async function loadChallenge(
 }
 
 async function validatedChallenge(
-  db: D1Database,
+  db: SqlDatabase,
   input: {
     identityContext: IdentityProtectionContext;
     challengeId: string;
@@ -372,7 +373,7 @@ function unavailableState(
 }
 
 async function activeDeletionRequest(
-  db: D1Database,
+  db: SqlDatabase,
   userId: string,
 ): Promise<ExistingDeletionRequest | null> {
   return db.prepare(
@@ -394,7 +395,7 @@ function isActiveRequestConflict(error: unknown): boolean {
 }
 
 export async function confirmAccountDeletion(
-  db: D1Database,
+  db: SqlDatabase,
   input: {
     identityContext: IdentityProtectionContext;
     challengeId: string;
@@ -511,7 +512,7 @@ export async function confirmAccountDeletion(
     input.now,
     input.recentSince,
   ];
-  let results: D1Result[];
+  let results: SqlResult[];
   try {
     results = await batchWithSecurityEvent(
       db,
@@ -724,7 +725,7 @@ export type DeletionCancellationResult =
   | { status: "invalid" };
 
 export async function cancelAccountDeletionRequest(
-  db: D1Database,
+  db: SqlDatabase,
   input: {
     requestId: string;
     userId: string;
@@ -860,7 +861,7 @@ export type DeletionRetryResult =
   | { status: "invalid" };
 
 export async function retryAccountDeletionRequest(
-  db: D1Database,
+  db: SqlDatabase,
   input: {
     requestId: string;
     userId: string;

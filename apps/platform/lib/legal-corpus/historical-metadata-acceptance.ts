@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import { z } from "zod";
 
 import { legalEnvironmentSchema, searchReleaseIdSchema, sha256Schema, utcInstantSchema }
@@ -184,7 +185,7 @@ function asNumber(value: unknown): number {
 }
 
 export async function loadHistoricalMetadataControl(
-  db: D1Database,
+  db: SqlDatabase,
   runId: string,
   environment: z.infer<typeof legalEnvironmentSchema>,
 ) {
@@ -335,7 +336,7 @@ export async function serializeHistoricalMetadataAcceptance(result: HistoricalMe
 }
 
 export async function recordHistoricalMetadataAcceptance(input: {
-  db: D1Database;
+  db: SqlDatabase;
   id: string;
   result: HistoricalMetadataAcceptance;
   resultR2Key: string;

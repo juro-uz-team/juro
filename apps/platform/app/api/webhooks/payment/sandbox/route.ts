@@ -2,7 +2,7 @@ import { finalizeSandboxPayment } from "../../../../../lib/billing/payment-final
 import { paymentFoundationStatus } from "../../../../../lib/billing/foundation";
 import { parseSandboxPaymentEvent, verifySandboxWebhook } from "../../../../../lib/billing/sandbox-provider";
 import { readBoundedRequestBody } from "../../../../../lib/auth/input";
-import { requireD1, runtimeEnv } from "../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase, runtimeEnv } from "../../../../../lib/document-builder/storage/runtime";
 
 function response(body: unknown, status = 200) {
   return Response.json(body, { status, headers: { "cache-control": "no-store", pragma: "no-cache" } });
@@ -30,7 +30,7 @@ export async function POST(request: Request) {
   const parsed = parseSandboxPaymentEvent(rawBody);
   if (!parsed.ok) return response({ code: parsed.code }, 400);
   try {
-    const result = await finalizeSandboxPayment(requireD1(), parsed.event, rawBody);
+    const result = await finalizeSandboxPayment(requireDatabase(), parsed.event, rawBody);
     return response({ ok: true, ...result });
   } catch (error) {
     const code = error instanceof Error ? error.message : "WEBHOOK_PROCESSING_FAILED";

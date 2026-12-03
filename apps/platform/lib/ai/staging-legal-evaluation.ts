@@ -1,3 +1,4 @@
+import type { SqlDatabase, SqlStatement } from "../storage/database";
 import { z } from "zod";
 
 import { POST as executeAiPostForInternalEvaluation } from "../../app/api/platform/ai/route";
@@ -17,7 +18,7 @@ import {
 import { runtimeIdentityProtection } from "../auth/identity-runtime";
 import { SESSION_COOKIE } from "../auth/session-token";
 import {
-  requireD1,
+  requireDatabase,
   runtimeEnv,
   type BuilderRuntimeEnv,
 } from "../document-builder/storage/runtime";
@@ -185,7 +186,7 @@ function versionEvidence(env: BuilderRuntimeEnv): { id: string; timestamp: strin
 }
 
 async function existingAttempt(
-  db: D1Database,
+  db: SqlDatabase,
   evaluationRunId: string,
   scenarioId: string,
   attempt: number,
@@ -202,7 +203,7 @@ async function existingAttempt(
 }
 
 async function prepareTenant(input: {
-  db: D1Database;
+  db: SqlDatabase;
   scenario: LegalEvaluationScenario;
   evaluationRunId: string;
   attempt: number;
@@ -218,7 +219,7 @@ async function prepareTenant(input: {
     email,
     phone: null,
   });
-  const statements: D1PreparedStatement[] = [
+  const statements: SqlStatement[] = [
     input.db.prepare(
       `INSERT INTO user_profiles (
         id,email,email_ciphertext,email_iv,email_key_version,
@@ -346,7 +347,7 @@ async function prepareTenant(input: {
 }
 
 async function finishAttemptFailed(input: {
-  db: D1Database;
+  db: SqlDatabase;
   attemptId: string;
   httpStatus: number;
   safeErrorCode: string;
@@ -373,7 +374,7 @@ export async function runStagingLegalEvaluationScenario(input: RunInput) {
     throw new StagingLegalEvaluationError("LEGAL_EVALUATION_DISABLED", 404);
   }
   const version = versionEvidence(env);
-  const db = requireD1();
+  const db = requireDatabase();
   const scenario = scenarioById(input.scenarioId);
   const prior = await existingAttempt(db, input.evaluationRunId, scenario.id, input.attempt);
   if (prior) return { ...prior, replay: true };
@@ -593,7 +594,7 @@ export async function readStagingLegalEvaluation(input: ReadInput) {
   if (!stagingLegalEvaluationEnabled(env)) {
     throw new StagingLegalEvaluationError("LEGAL_EVALUATION_DISABLED", 404);
   }
-  const db = requireD1();
+  const db = requireDatabase();
   const statement = db.prepare(completedRunQuery(Boolean(input.scenarioId)));
   const rows = input.scenarioId
     ? await statement.bind(input.evaluationRunId, input.scenarioId).all<CompletedRunRow>()
@@ -622,7 +623,7 @@ export async function reviewStagingLegalEvaluation(input: ReviewInput) {
   if (!stagingLegalEvaluationEnabled(env)) {
     throw new StagingLegalEvaluationError("LEGAL_EVALUATION_DISABLED", 404);
   }
-  const db = requireD1();
+  const db = requireDatabase();
   const scenario = scenarioById(input.scenarioId);
   const read = await readStagingLegalEvaluation({
     action: "read",

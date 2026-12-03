@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../../../../../../lib/storage/database";
 import { retrieveDocumentLegalSources } from "../../../../../../lib/document-analysis/corpus-sources";
 import { planDocumentAnalysis } from "../../../../../../lib/document-analysis/chunking";
 import { runDocumentAnalysis } from "../../../../../../lib/document-analysis/provider";
@@ -6,7 +7,7 @@ import { AiUnavailableError } from "../../../../../../lib/document-builder/ai/op
 import { assertSafeWrite, requireApiUser, withApiErrors } from "../../../../../../lib/document-builder/auth/api";
 import { isoNow } from "../../../../../../lib/document-builder/storage/db";
 import { getPrivateObject, putPrivateObject } from "../../../../../../lib/document-builder/storage/files";
-import { requireD1 } from "../../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../../../lib/document-builder/storage/runtime";
 import { compareDocuments, summarizeChanges } from "../../../../../../lib/document-comparison/diff";
 import { extractDocument, structureDocument } from "../../../../../../lib/document-comparison/extract";
 import { enrichComparisonChanges } from "../../../../../../lib/document-comparison/legal-analysis";
@@ -37,7 +38,7 @@ function response(body: unknown, status = 200) {
   });
 }
 
-async function updateStage(db: D1Database, comparisonId: string, workspaceId: string, stage: string) {
+async function updateStage(db: SqlDatabase, comparisonId: string, workspaceId: string, stage: string) {
   await db.prepare(
     "UPDATE document_comparisons SET status='processing',stage=?,error_code=NULL,updated_at=? WHERE id=? AND workspace_id=?",
   ).bind(stage, isoNow(), comparisonId, workspaceId).run();
@@ -74,7 +75,7 @@ async function fileBytes(file: ComparisonFileRecord, locale: ComparisonLocale) {
   return { ...file, bytes };
 }
 
-async function storeChanges(db: D1Database, comparisonId: string, changes: ComparisonChange[]) {
+async function storeChanges(db: SqlDatabase, comparisonId: string, changes: ComparisonChange[]) {
   await db.prepare("DELETE FROM comparison_changes WHERE comparison_id=?").bind(comparisonId).run();
   for (let offset = 0; offset < changes.length; offset += 60) {
     const batch = changes.slice(offset, offset + 60).map((change) => db.prepare(
@@ -105,7 +106,7 @@ export const POST = withApiErrors(async function POST(
   const user = await requireApiUser();
   const workspace = await workspaceForContentEditor(user, request.headers.get("x-juro-workspace-id"));
   const { comparisonId } = await context.params;
-  const db = requireD1();
+  const db = requireDatabase();
   const comparison = await comparisonForUser(db, comparisonId, workspace.id, user.id);
   if (!comparison) {
     return response({

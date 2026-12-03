@@ -1,3 +1,4 @@
+import type { SqlDatabase, SqlStatement } from "../storage/database";
 export const PENDING_REGISTRATION_TTL_MS = 24 * 60 * 60 * 1_000;
 
 const PENDING_REGISTRATION_PURGE_BATCH_SIZE = 100;
@@ -38,13 +39,13 @@ function boundedLimit(value: number | undefined, maximum: number): number {
 
 /**
  * Adds or refreshes the 24-hour cleanup marker only while the corresponding
- * profile remains unverified. Call this in the same D1 batch as the provisional
+ * profile remains unverified. Call this in the same PostgreSQL batch as the provisional
  * profile and password credential writes.
  */
 export function pendingRegistrationUpsertStatement(
-  db: D1Database,
+  db: SqlDatabase,
   input: { userId: string; now: Date | string },
-): D1PreparedStatement {
+): SqlStatement {
   const now = normalizedClock(
     input.now,
     "PENDING_REGISTRATION_RETENTION_CLOCK_INVALID",
@@ -79,16 +80,16 @@ export function pendingRegistrationUpsertStatement(
 }
 
 /**
- * Makes profile verification and marker removal one D1 transaction. If either
- * statement fails, D1 rolls the whole batch back.
+ * Makes profile verification and marker removal one PostgreSQL transaction. If either
+ * statement fails, PostgreSQL rolls the whole batch back.
  */
 export async function finalizePendingRegistration(
-  db: D1Database,
+  db: SqlDatabase,
   input: {
     userId: string;
     verifiedAt: Date | string;
     acceptanceWrite?: {
-      statements: D1PreparedStatement[];
+      statements: SqlStatement[];
       mandatoryPolicyIds: string[];
       locale: "ru" | "uz" | "en";
     };
@@ -151,7 +152,7 @@ export async function finalizePendingRegistration(
         : []),
     ),
     // If an unverified marker survived but the guarded verification did not,
-    // deliberately violate the marker constraint. D1 then rolls the entire
+    // deliberately violate the marker constraint. PostgreSQL then rolls the entire
     // acceptance/profile/marker batch back instead of committing a permanent
     // acceptance-protected orphan.
     db.prepare(`
@@ -182,10 +183,10 @@ export async function finalizePendingRegistration(
 }
 
 function pendingRegistrationDeleteStatement(
-  db: D1Database,
+  db: SqlDatabase,
   candidate: PendingRegistrationCandidate,
   now: string,
-): D1PreparedStatement {
+): SqlStatement {
   // Every eligibility predicate is deliberately repeated here. The initial
   // SELECT is only a bounded candidate scan; this DELETE is the race-safe gate.
   return db.prepare(`
@@ -254,11 +255,11 @@ function pendingRegistrationDeleteStatement(
 }
 
 function registrationOtpDeleteStatement(
-  db: D1Database,
+  db: SqlDatabase,
   id: string,
   now: string,
   createdCutoff: string,
-): D1PreparedStatement {
+): SqlStatement {
   return db.prepare(`
     DELETE FROM auth_otp_challenges
     WHERE id=?
@@ -290,7 +291,7 @@ function registrationOtpDeleteStatement(
  * registration-only OTPs. It remains inert until migration 0153 is present.
  */
 export async function purgeExpiredPendingRegistrations(input: {
-  db: D1Database;
+  db: SqlDatabase;
   now?: Date | string;
   limit?: number;
   otpLimit?: number;

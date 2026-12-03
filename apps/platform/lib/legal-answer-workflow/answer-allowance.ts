@@ -1,9 +1,10 @@
+import type { SqlDatabase } from "../storage/database";
 import { withinSignal } from "./lifetime";
 import { aiAnswerCeilingQuery, effectiveAiAnswerLimit, subscriptionPeriod, type AnswerPeriod } from "../billing/entitlements";
 
 /** Early HTTP admission only; the retained atomic reservation remains authoritative under concurrency. */
 export async function answerAllowanceAvailable(input: {
-  db: D1Database; workspaceId: string; userId: string; idempotencyKey: string;
+  db: SqlDatabase; workspaceId: string; userId: string; idempotencyKey: string;
   monthlyLimit: number | null; answerPeriod?: AnswerPeriod; signal: AbortSignal;
 }) {
   const { periodStart } = input.answerPeriod ?? subscriptionPeriod(new Date());

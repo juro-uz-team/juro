@@ -148,7 +148,7 @@ for (const format of ["pdf", "docx"] as const) {
       );
 
       await executeAnalysisReportExportJob(
-        { DB: d1, BUCKET: bucket as unknown as R2Bucket, ASSETS: new FakeAssets() as unknown as Fetcher },
+        { DB: d1, BUCKET: bucket as unknown as ObjectStore, ASSETS: new FakeAssets() as unknown as Fetcher },
         created.record.id,
         input.workspaceId,
       );
@@ -157,7 +157,7 @@ for (const format of ["pdf", "docx"] as const) {
         workspaceId: input.workspaceId,
         userId: input.userId,
       });
-      const object = await verifyReportObject(bucket as unknown as R2Bucket, own);
+      const object = await verifyReportObject(bucket as unknown as ObjectStore, own);
       const bytes = new Uint8Array(await object.arrayBuffer());
       assert.ok(bytes.byteLength > 1_000);
       if (format === "pdf") {
@@ -173,12 +173,12 @@ for (const format of ["pdf", "docx"] as const) {
         (error: unknown) => error instanceof AnalysisExportError && error.code === "ANALYSIS_EXPORT_NOT_FOUND",
       );
       assert.deepEqual(await deleteAnalysisReportExport(
-        { DB: d1, BUCKET: bucket as unknown as R2Bucket },
+        { DB: d1, BUCKET: bucket as unknown as ObjectStore },
         { exportId: own.id, workspaceId: input.workspaceId, userId: input.userId },
       ), { status: "deleted", exportId: own.id });
       assert.equal(bucket.objects.size, 0);
       assert.deepEqual(await deleteAnalysisReportExport(
-        { DB: d1, BUCKET: bucket as unknown as R2Bucket },
+        { DB: d1, BUCKET: bucket as unknown as ObjectStore },
         { exportId: own.id, workspaceId: input.workspaceId, userId: input.userId },
       ), { status: "already_deleted", exportId: own.id });
     } finally {
@@ -280,7 +280,7 @@ test("document export queue routes report jobs through the real PDF generator", 
     } satisfies MessageBatch<JobEnvelope>;
     const env = {
       DB: d1,
-      BUCKET: bucket as unknown as R2Bucket,
+      BUCKET: bucket as unknown as ObjectStore,
       ASSETS: new FakeAssets() as unknown as Fetcher,
       APP_ENV: "development",
       ASYNC_RUNTIME_ENABLED: "true",
@@ -324,12 +324,12 @@ test("corrected clean and redline DOCX/PDF exports are version-bound, verified a
         assert.equal(requested.record.variant, variant);
         assert.equal(requested.record.sourceVersionId, "analysis-version-corrected-a");
         await executeAnalysisReportExportJob(
-          { DB: d1, BUCKET: bucket as unknown as R2Bucket, ASSETS: new FakeAssets() as unknown as Fetcher },
+          { DB: d1, BUCKET: bucket as unknown as ObjectStore, ASSETS: new FakeAssets() as unknown as Fetcher },
           requested.record.id,
           "workspace-report-a",
         );
         const own = await reportExportForDownload(d1, { exportId: requested.record.id, workspaceId: "workspace-report-a", userId: "user-report-a" });
-        const object = await verifyReportObject(bucket as unknown as R2Bucket, own);
+        const object = await verifyReportObject(bucket as unknown as ObjectStore, own);
         const bytes = new Uint8Array(await object.arrayBuffer());
         assert.ok(bytes.byteLength > 1_000);
         if (format === "docx") {

@@ -730,7 +730,7 @@ test("MFA HTTP helpers fail closed and accept only a local session", async () =>
   assert.match(source, /LOCAL_SESSION_REQUIRED/);
   assert.ok(
     source.indexOf("sessionTokenFromCookie(cookie)")
-      < source.indexOf("requireD1()"),
+      < source.indexOf("requireDatabase()"),
   );
   assert.match(source, /MfaConfigurationError/);
   assert.match(source, /IdentityKeyringError/);
@@ -804,7 +804,7 @@ test("email change binds both address proofs to one fresh local session", async 
   assert.match(route, /currentToken,/);
   assert.ok(
     route.indexOf("localSessionForRequest(request)")
-      < route.indexOf("invalidateEmailChangeChallenge(requireD1()"),
+      < route.indexOf("invalidateEmailChangeChallenge(requireDatabase()"),
   );
 
   assert.match(service, /batchWithSecurityEvent/);

@@ -1,7 +1,7 @@
 import { requireApiUser, withApiErrors } from "../../../../../../../lib/document-builder/auth/api";
 import { authLocaleFromRequest } from "../../../../../../../lib/auth/request-locale";
 import { getPrivateObject } from "../../../../../../../lib/document-builder/storage/files";
-import { requireD1 } from "../../../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../../../../lib/document-builder/storage/runtime";
 import { comparisonForUser } from "../../../../../../../lib/document-comparison/storage";
 import {
   assertComparisonFileScanEvidence,
@@ -29,7 +29,7 @@ export const GET = withApiErrors(async function GET(
       error: comparisonRouteErrorMessage("COMPARISON_VERSION_NOT_FOUND", locale),
     }, { status: 404 });
   }
-  const db = requireD1();
+  const db = requireDatabase();
   const comparison = await comparisonForUser(db, comparisonId, workspace.id, user.id);
   if (!comparison) {
     return Response.json({

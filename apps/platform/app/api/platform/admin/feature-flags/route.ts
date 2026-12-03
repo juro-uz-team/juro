@@ -1,7 +1,7 @@
 import { parseJsonRequest } from "../../../../../lib/auth/input";
 import { assertSafeWrite } from "../../../../../lib/auth/safe-write";
 import { requirePlatformStaffRequest, withPlatformStaffErrors } from "../../../../../lib/auth/staff-http";
-import { requireD1, runtimeEnv } from "../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase, runtimeEnv } from "../../../../../lib/document-builder/storage/runtime";
 import {
   operationalEnvironment,
   OperationalFeatureError,
@@ -19,7 +19,7 @@ function json(body: unknown, status = 200): Response {
 async function getFeatureFlags(request: Request): Promise<Response> {
   await requirePlatformStaffRequest(request, "staff.operations.manage", { freshMfaWithinMs: 15 * 60 * 1_000 });
   return json(await readOperationalFeatureDashboard({
-    db: requireD1(),
+    db: requireDatabase(),
     environment: operationalEnvironment(runtimeEnv().APP_ENV),
   }));
 }
@@ -33,7 +33,7 @@ async function postFeatureFlags(request: Request): Promise<Response> {
   }
   try {
     return json(await setOperationalFeature({
-      db: requireD1(),
+      db: requireDatabase(),
       environment: operationalEnvironment(runtimeEnv().APP_ENV),
       actorUserId: staff.userId,
       value: parsed.data,

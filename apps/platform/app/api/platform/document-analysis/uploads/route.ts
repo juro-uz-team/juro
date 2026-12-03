@@ -1,6 +1,6 @@
 import { getDocumentAccess } from "../../../../../lib/document-builder/permissions";
 import { assertSafeWrite, requireApiUser, withApiErrors } from "../../../../../lib/document-builder/auth/api";
-import { requireD1, runtimeEnv } from "../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase, runtimeEnv } from "../../../../../lib/document-builder/storage/runtime";
 import {
   DocumentAnalysisUploadError,
   hashUploadIntent,
@@ -27,7 +27,7 @@ export const POST = withApiErrors(async function POST(request: Request) {
       return response({ code: "INVALID_CONTENT_TYPE", error: "Инициализация загрузки принимает только JSON." }, 415);
     }
     const intent = parseDocumentAnalysisUploadIntent(await request.json());
-    const db = requireD1();
+    const db = requireDatabase();
     if (intent.sourceDocumentId && !(await getDocumentAccess(intent.sourceDocumentId, user.id))?.canDownload) {
       return response({ code: "DOCUMENT_INPUT_UNAVAILABLE" }, 404);
     }

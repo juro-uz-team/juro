@@ -45,12 +45,12 @@ test("private document auto-trust scheduling is fail-closed behind its release f
 });
 
 class FakeVectorize {
-  readonly vectors = new Map<string, VectorizeVector>();
+  readonly vectors = new Map<string, StoredVector>();
   readonly deleted: string[] = [];
-  tamper: ((vector: VectorizeVector) => VectorizeVector) | null = null;
+  tamper: ((vector: StoredVector) => StoredVector) | null = null;
   failAfterUpsert = false;
 
-  async upsert(vectors: VectorizeVector[]) {
+  async upsert(vectors: StoredVector[]) {
     for (const vector of vectors) this.vectors.set(vector.id, vector);
     if (this.failAfterUpsert) throw new Error("VECTORIZE_ACK_LOST");
     return { mutationId: `mutation-${this.vectors.size}` };
@@ -197,8 +197,8 @@ test("vector IDs are durable before an ambiguous upsert and analysis deletion ve
     const env = {
       APP_ENV: "development" as const,
       DB: d1,
-      BUCKET: bucket as unknown as R2Bucket,
-      USER_DOCUMENTS_INDEX: vectorize as unknown as VectorizeIndex,
+      BUCKET: bucket as unknown as ObjectStore,
+      USER_DOCUMENTS_INDEX: vectorize as unknown as VectorIndex,
       OPENAI_API_KEY: "test-only-key",
       EMBEDDING_MODEL: "text-embedding-3-large",
     };
@@ -233,8 +233,8 @@ test("case context selects authorized matches before the document result limit",
     seedIdentity(sqlite, "user-a", "workspace-a");
     sqlite.prepare("INSERT INTO cases (id,workspace_id,owner_user_id,account_type,locale,title,legal_area,status,current_revision,created_at,updated_at) VALUES ('selected-case','workspace-a','user-a','individual','ru','Case','contracts','open',1,?,?)").run(now, now);
     sqlite.prepare("INSERT INTO conversations (id,workspace_id,owner_user_id,case_id,title,locale,status,created_at,updated_at) VALUES ('selected-chat','workspace-a','user-a','selected-case','Private','ru','active',?,?)").run(now, now);
-    const env = { LEGAL_CORPUS_USER_UPLOAD_AUTO_TRUST:"true", APP_ENV: "development" as const, DB: d1, BUCKET: bucket as unknown as R2Bucket,
-      USER_DOCUMENTS_INDEX: vectorize as unknown as VectorizeIndex, OPENAI_API_KEY: "test-only-key" };
+    const env = { LEGAL_CORPUS_USER_UPLOAD_AUTO_TRUST:"true", APP_ENV: "development" as const, DB: d1, BUCKET: bucket as unknown as ObjectStore,
+      USER_DOCUMENTS_INDEX: vectorize as unknown as VectorIndex, OPENAI_API_KEY: "test-only-key" };
     for (let index = 0; index < 11; index++) {
       const analysisId = `ranked-analysis-${index}`, versionId = `ranked-version-${index}`, r2Key = `analysis-versions/workspace-a/${analysisId}/1-source.md`;
       const text = `Document ${index}. Payment is due on the tenth day.`;
@@ -283,8 +283,8 @@ test("0080 indexes immutable text and search fails closed across tenants and tam
       LEGAL_CORPUS_USER_UPLOAD_AUTO_TRUST:"true",
       APP_ENV: "development" as const,
       DB: d1,
-      BUCKET: bucket as unknown as R2Bucket,
-      USER_DOCUMENTS_INDEX: vectorize as unknown as VectorizeIndex,
+      BUCKET: bucket as unknown as ObjectStore,
+      USER_DOCUMENTS_INDEX: vectorize as unknown as VectorIndex,
       OPENAI_API_KEY: "test-only-key",
       EMBEDDING_MODEL: "text-embedding-3-large",
     };

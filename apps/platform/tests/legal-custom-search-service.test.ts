@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../lib/storage/database";
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
@@ -156,8 +157,8 @@ test(budgetMode ? `${budgetMode} search with ${usageFailure?`usage append ${usag
         },
       };
     },
-  } as unknown as D1Database;
-  const observed = { denseOptions: null as VectorizeQueryOptions | null };
+  } as unknown as SqlDatabase;
+  const observed = { denseOptions: null as VectorQueryOptions | null };
   let activeEmbeddingRequests = 0;
   let maximumEmbeddingConcurrency = 0;
   let delayNextEmbedding = false;
@@ -168,14 +169,14 @@ test(budgetMode ? `${budgetMode} search with ${usageFailure?`usage append ${usag
   const embeddingBatchSizes: number[] = [];
   const denseVectorStarts:number[][]=[];
   const dense = {
-    async query(_vector: number[], options: VectorizeQueryOptions) {
+    async query(_vector: number[], options: VectorQueryOptions) {
       denseVectorStarts.push(_vector.slice(0,3));
       observed.denseOptions = options;
       return { count: 1, matches: [{ id: "b".repeat(64), score: 0.9,
         metadata: { item_key: ITEM_KEY, release_id: DENSE_METADATA_RELEASE_ID, language: "en",
           document_type: "law", valid_from_epoch: 1, valid_to_epoch: 253_402_300_799 } }] };
     },
-  } as unknown as VectorizeIndex;
+  } as unknown as VectorIndex;
   const env = {
     APP_ENV: environment,
     ...(budgetMode?{CUSTOM_QUERY_BUDGET_MODE:budgetMode}:{}),
@@ -187,7 +188,7 @@ test(budgetMode ? `${budgetMode} search with ${usageFailure?`usage append ${usag
     CUSTOM_SEARCH_SHARD_ID: "current-base-v1",
     CUSTOM_RUNTIME_DESCRIPTOR_KEY: runtime.descriptorReference.key,
     CUSTOM_RUNTIME_DESCRIPTOR_SHA256: runtime.descriptorReference.sha256,
-    ARTIFACTS: bucket as unknown as R2Bucket,
+    ARTIFACTS: bucket as unknown as ObjectStore,
     CATALOG_DB: database,
     EMBEDDING_FETCH: async (_url: string | URL | Request, options?: RequestInit) => {
       const inputs: string[] = JSON.parse(String(options?.body)).input;
@@ -491,7 +492,7 @@ test(budgetMode ? `${budgetMode} search with ${usageFailure?`usage append ${usag
   assert.equal(proofResponse.status, 200);
   const proofResult = await proofResponse.json() as {hits: Array<{membershipProof: unknown}>};
   assert.deepEqual(proofResult.hits[0]!.membershipProof, tree.proofFor(ITEM_KEY));
-  assert.equal((await sendProofRequest({...proofEnv, DENSE: {async query() {throw new Error("dense unavailable");}} as unknown as VectorizeIndex})).status, 503);
+  assert.equal((await sendProofRequest({...proofEnv, DENSE: {async query() {throw new Error("dense unavailable");}} as unknown as VectorIndex})).status, 503);
   bucket.objects.delete(proofKey);
   assert.equal((await sendProofRequest()).status, 503, "Missing proofs cannot return an available partial result");
 });
@@ -502,7 +503,7 @@ test("custom search rejects public requests without reserving provider spend", a
   const response = await handleCustomSearchRequest(new Request(
     "http://legal-corpus.internal/internal/legal-corpus/custom-search", { method: "POST" }), {
       APP_ENV: "staging",
-      CATALOG_DB: { prepare() { prepared = true; throw new Error("unexpected"); } } as unknown as D1Database,
+      CATALOG_DB: { prepare() { prepared = true; throw new Error("unexpected"); } } as unknown as SqlDatabase,
     } as CustomSearchEnv);
   assert.equal(response.status, 404);
   assert.equal(prepared, false);

@@ -5,7 +5,7 @@ import {
   requireApiUser,
   withApiErrors,
 } from "../../../../../lib/document-builder/auth/api";
-import { requireD1 } from "../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../../lib/document-builder/storage/runtime";
 import {
   workspaceForUser,
   workspaceForUserById,
@@ -42,7 +42,7 @@ export const GET = withApiErrors(async (request: Request, context: Ctx) => {
     ? await workspaceForUserById(user.id, requestedWorkspaceId)
     : await workspaceForUser(user);
   const { caseId } = await context.params;
-  const db = requireD1();
+  const db = requireDatabase();
   if (!workspace) return json({ code: "WORKSPACE_UNAVAILABLE" }, 404);
 
   const rows = await db.prepare(`SELECT id,external_id AS externalId,version,status,
@@ -67,7 +67,7 @@ export const POST = withApiErrors(async (request: Request, context: Ctx) => {
   const parsed = await parseJsonRequest(request, create, 24_576);
   if (!parsed.ok) return json({ code: "INVALID_INPUT" }, 400);
 
-  const db = requireD1();
+  const db = requireDatabase();
   const now = new Date().toISOString();
   const handoff = await db.prepare(`SELECT r.id AS requestId,
       r.workspace_id AS workspaceId,r.requester_user_id AS clientUserId,

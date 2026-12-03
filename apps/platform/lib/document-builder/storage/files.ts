@@ -1,4 +1,4 @@
-import { requireR2 } from "./runtime";
+import { requireObjectStore } from "./runtime";
 export {
   ALLOWED_ATTACHMENT_TYPES,
   MAX_FILE_SIZE,
@@ -15,7 +15,7 @@ export async function putPrivateObject(
   mimeType: string,
   metadata: Record<string, string> = {},
 ): Promise<void> {
-  const bucket = requireR2();
+  const bucket = requireObjectStore();
   await bucket.put(key, bytes, {
     httpMetadata: { contentType: mimeType, cacheControl: "private, no-store" },
     customMetadata: metadata,
@@ -23,9 +23,9 @@ export async function putPrivateObject(
 }
 
 export async function deletePrivateObject(key: string): Promise<void> {
-  await requireR2().delete(key);
+  await requireObjectStore().delete(key);
 }
 
-export async function getPrivateObject(key: string): Promise<R2ObjectBody | null> {
-  return requireR2().get(key);
+export async function getPrivateObject(key: string): Promise<StoredObjectBody | null> {
+  return requireObjectStore().get(key);
 }

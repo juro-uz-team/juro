@@ -365,7 +365,7 @@ export async function buildCustomBm25Artifacts(
 }
 
 async function readJsonRange<T>(
-  bucket: R2Bucket,
+  bucket: ObjectStore,
   locator: { key: string; offset: number; length: number; sha256: string },
 ): Promise<T> {
   const bytes = await readVerifiedCustomArtifactRange(bucket, locator);
@@ -373,7 +373,7 @@ async function readJsonRange<T>(
 }
 
 export async function queryCustomBm25(
-  bucket: R2Bucket,
+  bucket: ObjectStore,
   manifest: CustomBm25Manifest,
   input: {
     text: string;

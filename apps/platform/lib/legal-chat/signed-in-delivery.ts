@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import {readLegalUserContext} from "./user-context";
 import type {LegalDocumentContext} from "./document-context";
 import {assertVoiceTranscriptMatches} from "../ai/voice-recording";
@@ -20,7 +21,7 @@ import {LegalChatDeliveryError,type LegalChatDelivery} from "./delivery-stream";
  * explicit request, not a mutable latest branch or runtime configuration, so a
  * replay never becomes a fresh model invocation after the first save. */
 export async function deliverSignedInLegalChat(input:{
-  db:D1Database;workspaceId:string;userId:string;request:LegalChatRequest;
+  db:SqlDatabase;workspaceId:string;userId:string;request:LegalChatRequest;
   settings:AiRuntimeSettings;memoryKeyring?:IdentityKeyring|null;monthlyLimit:number|null;configured:boolean;
   service?:CorpusResearchService;retrievalEnvironment:AiRuntimeSettings["environment"];
   readDocuments?:(query:string,conversationId:string|null,signal?:AbortSignal)=>Promise<readonly LegalDocumentContext[]>;

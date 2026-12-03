@@ -1,6 +1,6 @@
 import { assertSafeWrite, requireApiUser, withApiErrors } from "../../../../lib/document-builder/auth/api";
 import { parseJson } from "../../../../lib/document-builder/storage/db";
-import { requireD1 } from "../../../../lib/document-builder/storage/runtime";
+import { requireDatabase } from "../../../../lib/document-builder/storage/runtime";
 import { requireSelectedWorkspace } from "../../../../lib/platform/workspace";
 
 function response(body: unknown, status = 200) {
@@ -10,7 +10,7 @@ function response(body: unknown, status = 200) {
 export const GET = withApiErrors(async function GET(request: Request) {
   const user = await requireApiUser();
   const workspace = await requireSelectedWorkspace(user, request.headers.get("x-juro-workspace-id"));
-  const db = requireD1();
+  const db = requireDatabase();
   const requestedId = new URL(request.url).searchParams.get("analysisId");
   const [analysisRows, caseRows] = await db.batch([
     db.prepare(

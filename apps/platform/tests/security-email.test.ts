@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../lib/storage/database";
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
@@ -83,7 +84,7 @@ function fixture() {
 type QueueCapture = { envelope: JobEnvelope | null };
 
 function envFor(
-  db: D1Database,
+  db: SqlDatabase,
   capture: QueueCapture,
 ): PlatformJobEnv {
   return {

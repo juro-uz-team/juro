@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import type { LegalRequest } from "./contracts";
 import { withinSignal } from "./lifetime";
 import { requirePrivateDocumentAccess } from "./private-documents";
@@ -7,7 +8,7 @@ const contextSchema = z.object({ privateContextVersion: z.literal(1),
   documentIds: z.array(z.string().min(1).max(240)) }).strict();
 
 type HistoryInput = {
-  db: D1Database; workspaceId: string; userId: string; conversationId: string | null;
+  db: SqlDatabase; workspaceId: string; userId: string; conversationId: string | null;
   parentBranchId: string | null; signal: AbortSignal;
 };
 

@@ -1,3 +1,4 @@
+import type { SqlDatabase, SqlStatement } from "../lib/storage/database";
 import assert from "node:assert/strict";
 import { DatabaseSync } from "node:sqlite";
 import test from "node:test";
@@ -119,7 +120,7 @@ class SqliteStatement {
 
 function databaseFixture(): {
   sqlite: DatabaseSync;
-  d1: D1Database;
+  d1: SqlDatabase;
 } {
   const sqlite = new DatabaseSync(":memory:");
   sqlite.exec(`
@@ -152,7 +153,7 @@ function databaseFixture(): {
     prepare(sql: string) {
       return new SqliteStatement(sqlite, sql);
     },
-    async batch(statements: D1PreparedStatement[]) {
+    async batch(statements: SqlStatement[]) {
       sqlite.exec("BEGIN IMMEDIATE");
       try {
         const results = statements.map((statement) =>
@@ -165,7 +166,7 @@ function databaseFixture(): {
         throw error;
       }
     },
-  } as unknown as D1Database;
+  } as unknown as SqlDatabase;
   return { sqlite, d1 };
 }
 

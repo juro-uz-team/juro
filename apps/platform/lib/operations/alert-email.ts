@@ -1,3 +1,4 @@
+import type { SqlDatabase } from "../storage/database";
 import { sendEmailRequest } from "../runtime/email";
 import { z } from "zod";
 
@@ -35,7 +36,7 @@ type OperationalAlertRow =
   | (z.infer<typeof legalCorpusAlertRowSchema> & { domain: "legal_corpus" });
 
 export type OperationalAlertEmailEnv = {
-  DB: D1Database;
+  DB: SqlDatabase;
   RESEND_API_KEY?: string;
   EMAIL_FROM?: string;
   OPERATIONS_ALERT_EMAIL?: string;
@@ -104,7 +105,7 @@ function alertCopy(row: OperationalAlertRow): { subject: string; html: string } 
   };
 }
 
-async function alertJob(db: D1Database, jobId: string): Promise<OperationalAlertRow | null> {
+async function alertJob(db: SqlDatabase, jobId: string): Promise<OperationalAlertRow | null> {
   const providerRow = await db.prepare(
     `SELECT id,environment,provider,alert_type AS alertType,severity,reason,
       observed_value AS observedValue,threshold_value AS thresholdValue,status,
@@ -131,7 +132,7 @@ function alertTable(row: OperationalAlertRow): "operational_alert_jobs" | "legal
 }
 
 async function updateFailure(
-  db: D1Database,
+  db: SqlDatabase,
   row: OperationalAlertRow,
   error: OperationalAlertEmailError,
 ): Promise<void> {

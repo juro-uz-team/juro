@@ -5,7 +5,7 @@ import { BillingDomainError } from "../../../../../../../lib/billing/checkout-se
 import { paymentFoundationStatus } from "../../../../../../../lib/billing/foundation";
 import { billingErrorMessage } from "../../../../../../../lib/billing/localization";
 import { assertSafeWrite, requireApiUser, withApiErrors } from "../../../../../../../lib/document-builder/auth/api";
-import { requireD1, runtimeEnv } from "../../../../../../../lib/document-builder/storage/runtime";
+import { requireDatabase, runtimeEnv } from "../../../../../../../lib/document-builder/storage/runtime";
 import { workspaceForUser, workspaceForUserById } from "../../../../../../../lib/platform/workspace";
 import { z } from "zod";
 
@@ -47,7 +47,7 @@ export const POST = withApiErrors(async function POST(request: Request, context:
     }, { status: 503 });
   }
 
-  const owned = await requireD1().prepare(
+  const owned = await requireDatabase().prepare(
     "SELECT id FROM cases WHERE id=? AND workspace_id=? AND owner_user_id=? LIMIT 1",
   ).bind(caseId, workspace.id, user.id).first();
   if (!owned) {
@@ -59,7 +59,7 @@ export const POST = withApiErrors(async function POST(request: Request, context:
 
   try {
     const result = await createMarketplaceServiceCheckout(
-      requireD1(),
+      requireDatabase(),
       { userId: user.id, workspaceId: workspace.id },
       { proposalId, requestId: parsed.data.requestId },
     );
