@@ -45,7 +45,7 @@ test("lawyer locale helpers and public routing preserve English explicitly", () 
   assert.equal(lawyerLandingDestination(profile, true, "lawyer.juro.uz"), "/en/dashboard");
   assert.equal(
     lawyerLandingDestination(profile, false, "app.juro.uz"),
-    "https://lawyer.juro.uz/en/dashboard",
+    "/en/lawyer/dashboard",
   );
 });
 

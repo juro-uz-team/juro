@@ -41,12 +41,13 @@ www.{$SITE_HOST} {
 }
 
 {$LAWYER_HOST} {
-	@public_admin {
-		path /api/internal/* /api/platform/admin /api/platform/admin/* /ru/admin /ru/admin/* /uz/admin /uz/admin/* /en/admin /en/admin/*
-		not remote_ip 127.0.0.1 ::1
+	header Strict-Transport-Security "max-age=31536000"
+	@write {
+		not method GET HEAD
 	}
-	respond @public_admin 404
-	import native_proxy 127.0.0.1:3003
+	@read method GET HEAD
+	respond @write 405
+	redir @read https://{$APP_HOST}/legacy-lawyer{uri} 308
 }
 
 {$STATUS_HOST} {

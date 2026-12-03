@@ -7,7 +7,6 @@ import {
   canonicalLawyerHostRequestHeaders,
   isLawyerHostRequest,
   lawyerLandingDestination,
-  lawyerPublicOrigin,
   operationalLawyer,
   type LawyerEntryProfile,
 } from "../lib/platform/lawyer-entry-routing";
@@ -66,15 +65,6 @@ test("shared local hosts retain the lawyer account segment through login and acc
   }
 });
 
-test("lawyer public origin uses the dedicated production host and canonical shared staging host", () => {
-  assert.equal(lawyerPublicOrigin("app.juro.uz"), "https://lawyer.juro.uz");
-  assert.equal(lawyerPublicOrigin("lawyer.juro.uz:443"), "https://lawyer.juro.uz");
-  assert.equal(lawyerPublicOrigin("staging.app.juro.uz"), "https://staging.app.juro.uz");
-  assert.equal(lawyerPublicOrigin("app.staging.juro.uz"), null);
-  assert.equal(lawyerPublicOrigin("lawyer.staging.juro.uz"), null);
-  assert.equal(lawyerPublicOrigin("attacker.invalid"), null);
-});
-
 test("authenticated lawyer host auth resolves by actual role and lifecycle", () => {
   assert.equal(authenticatedAuthRedirect({ mode: "login", reauth: false, lawyerHost: true, profile: client }), null);
   assert.equal(authenticatedAuthRedirect({ mode: "register", reauth: false, lawyerHost: true, profile: client }), null);
@@ -88,7 +78,7 @@ test("lawyers enter their workspace regardless of optional onboarding history", 
   assert.equal(operationalLawyer(pendingLawyer), false);
   assert.equal(lawyerLandingDestination({ ...pendingLawyer, onboardingCompleted: false }, true, "lawyer.juro.uz"), "/ru/dashboard");
   assert.equal(lawyerLandingDestination(pendingLawyer, true, "lawyer.juro.uz"), "/ru/dashboard");
-  assert.equal(lawyerLandingDestination(approvedLawyer, false, "app.juro.uz"), "https://lawyer.juro.uz/ru/dashboard");
+  assert.equal(lawyerLandingDestination(approvedLawyer, false, "app.juro.uz"), "/ru/lawyer/dashboard");
 });
 
 test("account module guard rejects URL role spoofing on the lawyer host", () => {
@@ -126,7 +116,7 @@ test("pending lawyers can open their dashboard but cannot access client tools", 
   }
 });
 
-test("approved lawyers are canonicalized from the client host", () => {
+test("approved lawyers use the workspace on the canonical application host", () => {
   assert.equal(accountModuleRedirect({
     requestedLocale: "ru",
     requestedAccountType: "lawyer",
@@ -134,7 +124,7 @@ test("approved lawyers are canonicalized from the client host", () => {
     lawyerHost: false,
     requestHost: "app.juro.uz",
     profile: approvedLawyer,
-  }), "https://lawyer.juro.uz/ru/dashboard");
+  }), null);
 });
 
 test("canonical staging keeps lawyer routes on the Access-protected shared host", () => {

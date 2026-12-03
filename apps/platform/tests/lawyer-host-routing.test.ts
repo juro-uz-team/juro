@@ -1,5 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
+import { GET as redirectLegacyLawyer } from "../app/legacy-lawyer/[[...path]]/route";
 
 import { lawyerHostTarget } from "../worker/lawyer-host-router";
 
@@ -103,4 +104,20 @@ test("lawyer host fixes registration persona and rejects unknown product pages",
     lawyerHostTarget(new URL("https://lawyer.juro.uz/en/lawyer/settings"))?.pathname,
     "/en/lawyer/settings",
   );
+});
+test("retired lawyer host links redirect to canonical app routes with locale and query intact", () => {
+  for (const [path, location] of [
+    ["/", "/ru/auth/login?accountType=lawyer"],
+    ["/en/register", "/en/auth/register?accountType=lawyer"],
+    ["/ru/auth/login?returnTo=%2Fru%2Flawyer%2Fdashboard", "/ru/auth/login?returnTo=%2Fru%2Flawyer%2Fdashboard&accountType=lawyer"],
+    ["/uz/login?returnTo=%2Fuz%2Fmessages", "/uz/auth/login?returnTo=%2Fuz%2Flawyer%2Fconsultations%3Fview%3Dmessages&accountType=lawyer"],
+    ["/en/messages?case=example", "/en/lawyer/consultations?case=example&view=messages"],
+  ]) {
+    const response = redirectLegacyLawyer(new Request(`https://app.juro.uz/legacy-lawyer${path}`));
+    assert.equal(response.status, 308);
+    assert.equal(response.headers.get("location"), location);
+  }
+  for (const path of ["/api/auth/google/callback", "/en/lawyer/%2fother"]) {
+    assert.equal(redirectLegacyLawyer(new Request(`https://app.juro.uz/legacy-lawyer${path}`)).status, 404);
+  }
 });

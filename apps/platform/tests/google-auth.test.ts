@@ -14,7 +14,7 @@ import { createPrimarySessionIfMfaDisabled } from "../lib/auth/session-managemen
 import { totpCode } from "../lib/auth/totp";
 import { googleOAuthConfig, readGoogleFlow } from "../lib/auth/google-oauth";
 
-const origin = "https://staging.app.juro.uz";
+const origin = "https://app.juro.uz";
 const clientId = "test.apps.googleusercontent.com";
 
 function request(path: string, data: unknown, cookie?: string) {
@@ -67,9 +67,10 @@ test("Google signup, repeat sign-in, explicit existing-account linking and callb
     return Response.json({ id_token: jwt });
   };
 
-  async function begin() {
+  async function begin(accountType: "individual" | "lawyer") {
     const result = await start(request("/api/auth/google/start", {
-      locale: "en", mode: "login", returnTo: "/en/workspace/document-analysis",
+      locale: "en", accountType,
+      ...(accountType === "lawyer" ? { mode: "register" } : { mode: "login", returnTo: "/en/workspace/document-analysis" }),
     }));
     assert.equal(result.status, 200);
     const url = new URL((await result.json()).authorizationUrl);
@@ -82,8 +83,8 @@ test("Google signup, repeat sign-in, explicit existing-account linking and callb
     ver = flow.verifier;
     return { url, flowCookie };
   }
-  async function googleCallback(email: string, subject: string, invalidNonce = false) {
-    const { url, flowCookie } = await begin();
+  async function googleCallback(email: string, subject: string, invalidNonce = false, accountType: "individual" | "lawyer" = "individual") {
+    const { url, flowCookie } = await begin(accountType);
     jwt = await new SignJWT({
       email, email_verified: true, name: "Google QA",
       nonce: invalidNonce ? "different-nonce" : url.searchParams.get("nonce"),
@@ -165,4 +166,13 @@ test("Google signup, repeat sign-in, explicit existing-account linking and callb
     WHERE id='existing-user'`).run(now);
   const deleted = cookieFrom(await googleCallback("existing@gmail.com", "google-existing"), "__Host-juro_google_proof");
   assert.equal((await complete(request("/api/auth/google/complete", { kind: "login" }, deleted))).status, 403);
+
+  const lawyerProof = cookieFrom(await googleCallback("lawyer@gmail.com", "google-lawyer", false, "lawyer"), "__Host-juro_google_proof");
+  const lawyer = await complete(request("/api/auth/google/complete", { ...signup, accountType: "lawyer" }, lawyerProof));
+  assert.equal(lawyer.status, 200);
+  const destination = await lawyer.json();
+  assert.equal(destination.redirectTo, "/en/lawyer/dashboard");
+  assert.equal(destination.handoff, null);
+  assert.match(lawyer.headers.getSetCookie().join(" "), /juro_session=\S+/);
+  assert.equal(sqlite.prepare("SELECT account_type FROM user_profiles WHERE email='lawyer@gmail.com'").get()?.account_type, "lawyer");
 });

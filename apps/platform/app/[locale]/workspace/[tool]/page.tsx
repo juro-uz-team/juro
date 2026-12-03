@@ -1,8 +1,6 @@
-import { headers } from "next/headers";
 import { notFound, redirect } from "next/navigation";
 
 import { getOrCreateUserProfile } from "../../../../lib/document-builder/storage/db";
-import { isLawyerHostRequest, lawyerPublicOrigin } from "../../../../lib/platform/lawyer-entry-routing";
 import { workspaceProfile } from "../../../../lib/platform/profile";
 import { isLocale, platformPath } from "../../../../lib/platform/routing";
 import { workspaceForUser, workspacesForUser } from "../../../../lib/platform/workspace";
@@ -41,10 +39,7 @@ export default async function WorkspaceToolEntry({ params }: {
   const workspace = await workspaceForUser(userProfile);
 
   if (profile?.accountType === "lawyer") {
-    const incomingHeaders = await headers();
-    const origin = lawyerPublicOrigin(incomingHeaders.get("host"));
-    const lawyerOrigin = !isLawyerHostRequest(incomingHeaders) && origin === "https://lawyer.juro.uz" ? origin : "";
-    redirect(`${lawyerOrigin}${platformPath(locale, "lawyer", tool === "team" ? "settings#business-workspace" : destination)}`);
+    redirect(platformPath(locale, "lawyer", tool === "team" ? "settings#business-workspace" : destination));
   }
 
   if (workspace.type === "business") redirect(platformPath(locale, "business", destination, workspace.id));

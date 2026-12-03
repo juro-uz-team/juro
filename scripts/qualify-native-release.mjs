@@ -18,14 +18,13 @@ const settings = parseEnv(await readFile(`/etc/juro/${environment}.env`, "utf8")
 assert.equal(settings.DEPLOYMENT_ENVIRONMENT, environment);
 const port = environment === "production" ? 3200 : 3300;
 const temporary = { ...process.env, ...settings, NODE_ENV: "production", PORT: String(port), WEBSITE_PORT: String(port + 1),
-  ADMIN_PORT: String(port + 2), LAWYER_PORT: String(port + 3), STATUS_PORT: String(port + 4),
+  ADMIN_PORT: String(port + 2), STATUS_PORT: String(port + 4),
   PLATFORM_INTERNAL_ORIGIN: `http://localhost:${port}` };
 const services = [
   { name: "app", app: "platform", entry: "server/index.ts", port, host: new URL(settings.APP_URL).host, path: "/en/auth/login" },
   { name: "website", app: "website", entry: "server/index.ts", port: port + 1, host: new URL(settings.PUBLIC_SITE_URL).host, path: "/en" },
   { name: "admin", app: "admin", entry: "src/server.ts", port: port + 2, host: `localhost:${port + 2}`, path: "/health" },
   { name: "status", app: "platform", entry: "server/index.ts", port: port + 4, host: new URL(settings.STATUS_URL).host, path: "/api/status" },
-  ...(settings.LAWYER_URL ? [{ name: "lawyer", app: "platform", entry: "server/index.ts", port: port + 3, host: new URL(settings.LAWYER_URL).host, path: "/favicon.png" }] : []),
 ];
 const evidence = join(release, ".scratch", "deployment");
 await mkdir(evidence, { recursive: true, mode: 0o700 });
@@ -51,7 +50,7 @@ function probe(service, path = service.path, method = "GET", host = service.host
 try {
   for (const service of services) {
     const child = spawn(process.execPath, ["--import", join(release, "apps/platform/node_modules/tsx/dist/loader.mjs"), service.entry], {
-      cwd: join(release, "apps", service.app), env: { ...temporary, PLATFORM_HOST_ROLE: ["lawyer", "status"].includes(service.name) ? service.name : "app" },
+      cwd: join(release, "apps", service.app), env: { ...temporary, PLATFORM_HOST_ROLE: service.name === "status" ? "status" : "app" },
       stdio: ["ignore", log.fd, log.fd],
     });
     children.push(child);
@@ -79,6 +78,10 @@ try {
   }
   assert.equal((await probe(services[0], "/api/platform/profile")).status, 401);
   report.checks.push("private profile rejects unauthenticated access");
+  const legacyLawyer = await probe(services[0], "/legacy-lawyer/en/register");
+  assert.equal(legacyLawyer.status, 308);
+  assert.equal(legacyLawyer.headers.location, "/en/auth/register?accountType=lawyer");
+  report.checks.push("legacy lawyer registration redirects to the canonical application");
   const website = services.find(service => service.name === "website");
   const homepage = await probe(website);
   assert.ok(homepage.body.includes(`${settings.APP_URL}/en/auth/login`), "Website login link does not use its environment's application origin");

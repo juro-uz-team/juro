@@ -53,11 +53,8 @@ export function isLawyerHostRequest(headers: Pick<Headers, "get">): boolean {
   return headers.get(LAWYER_HOST_REQUEST_HEADER) === "1";
 }
 
-export function lawyerPublicOrigin(requestHost: string | null): string | null {
+function lawyerPublicOrigin(requestHost: string | null): string | null {
   const host = requestHost?.split(":", 1)[0]?.toLowerCase() ?? "";
-  if (host === "app.juro.uz" || host === "lawyer.juro.uz") {
-    return "https://lawyer.juro.uz";
-  }
   if (host === "staging.app.juro.uz") return sharedStagingOrigin;
   return null;
 }
@@ -76,18 +73,8 @@ function lawyerPublicDestination(
 ): string {
   const path = `/${locale}/${page}`;
   if (lawyerHost) return path;
-  const origin = lawyerPublicOrigin(requestHost);
-  if (!origin || origin === sharedStagingOrigin) {
-    const sharedOrigin = origin ?? "";
-    if (page === "onboarding") return `${sharedOrigin}/${locale}/onboarding`;
-    const sharedPage = page === "application"
-      ? "lawyer/profile"
-      : page.startsWith("lawyer/")
-        ? page
-        : `lawyer/${page}`;
-    return `${sharedOrigin}/${locale}/${sharedPage}`;
-  }
-  return origin ? `${origin}${path}` : path;
+  const sharedPage = page === "application" ? "lawyer/profile" : `lawyer/${page}`;
+  return `${lawyerPublicOrigin(requestHost) ?? ""}/${locale}/${sharedPage}`;
 }
 
 export function lawyerLandingDestination(
@@ -125,17 +112,6 @@ function accountDashboard(profile: LawyerEntryProfile): string {
   return `/${profile.locale}/${profile.accountType}/dashboard`;
 }
 
-function publicPageForModule(
-  module: PlatformModule,
-  operational: boolean,
-): string {
-  if (module === "profile" && !operational) return "application";
-  if (["dashboard", "consultations", "calendar", "profile", "settings"].includes(module)) {
-    return module;
-  }
-  return `lawyer/${module}`;
-}
-
 export function accountModuleRedirect({
   requestedLocale,
   requestedAccountType,
@@ -165,15 +141,6 @@ export function accountModuleRedirect({
       profile.locale,
       "application",
       lawyerHost,
-      requestHost,
-    );
-  }
-  const publicOrigin = lawyerPublicOrigin(requestHost);
-  if (!lawyerHost && publicOrigin && publicOrigin !== sharedStagingOrigin) {
-    return lawyerPublicDestination(
-      profile.locale,
-      publicPageForModule(module, operational),
-      false,
       requestHost,
     );
   }
