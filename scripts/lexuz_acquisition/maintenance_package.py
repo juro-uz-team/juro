@@ -1,6 +1,7 @@
 """Package verified daily source additions in the prepared corpus wire format."""
 import argparse
-from contextlib import closing
+import asyncio
+from contextlib import closing, contextmanager
 import hashlib
 import json
 from pathlib import Path
@@ -11,6 +12,7 @@ import tempfile
 
 from .shards import Shards
 from .store import Store, atomic_json, digest, encoded
+from .runner import InputWriter, prepare_chunks
 
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT))
@@ -68,7 +70,22 @@ def bind_attachments(work, subtree):
         subtree[work] = row, {**document, 'units': units, 'chunks': chunks, 'projected_attachments': origins}
 
 
+@contextmanager
+def deferred_chunks():
+    with asyncio.Runner() as loop:
+        inputs = InputWriter()
+        try:
+            yield lambda row, result: loop.run(prepare_chunks(inputs, row, result, json.loads(row['context'])))
+        finally:
+            loop.run(inputs.close())
+
+
 def select_rows(store, works):
+    with deferred_chunks() as prepare:
+        return _select_rows(store, works, prepare)
+
+
+def _select_rows(store, works, prepare):
     selected = {}
     waiting = []
     for work in works:
@@ -94,6 +111,10 @@ def select_rows(store, works):
                 continue
             if key == work and row['state'] != 'done':
                 break
+            if prepared.pop('chunks_deferred', False):
+                prepare(row, prepared)
+                if prepared.get('gaps'):
+                    break
             if key != work and row['state'] == 'blocked':
                 gaps.extend(f'attachment:{key}:{gap}' for gap in
                             prepared.get('gaps') or ['preparation_unavailable'])
@@ -244,6 +265,11 @@ def write_package(store, selected, waiting, destination, provenance=None):
 
 def cumulative_works(root, journal, unresolved):
     """Choose the latest verified capture of each exact publisher edition."""
+    with deferred_chunks() as prepare:
+        yield from _cumulative_works(root, journal, unresolved, prepare)
+
+
+def _cumulative_works(root, journal, unresolved, prepare):
     seen_urls, seen_works, taxonomy = set(), set(), None
     days = journal.execute('SELECT day FROM runs WHERE completed IS NOT NULL ORDER BY day DESC').fetchall()
     for (day,) in days:
@@ -259,7 +285,7 @@ def cumulative_works(root, journal, unresolved):
                 work = source['id']
                 if source is None or source['url'] in seen_urls:
                     continue
-                selected, waiting = select_rows(store, [work])
+                selected, waiting = _select_rows(store, [work], prepare)
                 unresolved.extend(waiting)
                 if not selected:
                     continue

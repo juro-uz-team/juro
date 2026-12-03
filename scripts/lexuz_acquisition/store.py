@@ -53,7 +53,10 @@ def retain_stream(root, chunks):
                     compressed.write(chunk)
             target.flush()
             os.fsync(target.fileno())
-        key = existing_key(root, sha.hexdigest()) or f'objects/{sha.hexdigest()[:2]}/{sha.hexdigest()}.zst'
+        existing = existing_key(root, sha.hexdigest())
+        if existing:
+            return {'object_key': existing, 'sha256': sha.hexdigest(), 'bytes': length}
+        key = f'objects/{sha.hexdigest()[:2]}/{sha.hexdigest()}.zst'
         path = root/key
         path.parent.mkdir(parents=True, exist_ok=True)
         if not path.exists():
@@ -265,7 +268,7 @@ class Store:
             key = f'objects/{sha[:2]}/{sha}{suffix}'
         path = self.root / key
         path.parent.mkdir(exist_ok=True)
-        if path.exists():
+        if path.exists() or (key.endswith('.zst') and path.with_suffix('.zipref').is_file()):
             temporary.unlink()
         else:
             try:
@@ -305,8 +308,8 @@ class Store:
         # before paying compression, file creation and fsync again. Streamed
         # acquisitions still hash while receiving their previously unknown body.
         sha = digest(payload)
-        key = existing_key(self.root, sha) or f'objects/{sha[:2]}/{sha}.zst'
-        if (self.root / key).is_file():
+        key = existing_key(self.root, sha)
+        if key:
             return key
         return retain_stream(self.root, [payload])['object_key']
 

@@ -189,6 +189,24 @@ class InputWriter:
                 await self.process.wait()
 
 
+async def prepare_chunks(inputs, row, result, context):
+    result['chunks'] = []
+    units = (segment for original in result.get('units', []) for segment in script_segments(original))
+    while batch := list(islice(units, 64)):
+        if row['kind'] in ('asset', 'member'):
+            batch = [{**unit, 'hierarchy': context.get('hierarchy', []) + unit['hierarchy']} for unit in batch]
+        responses = await inputs.prepare_many(batch,
+            result.get('title') or context.get('title') or f'Lex.uz {context.get("source", row["url"])}',
+            row['id'], result.get('document_form') or context.get('document_form'))
+        for unit, response in zip(batch, responses, strict=True):
+            if response.get('error'):
+                result.setdefault('gaps', []).append(f'unit:{unit["locator"]}:{response["error"]}')
+                continue
+            for chunk in response['chunks']:
+                chunk.update(work=row['id'], locator=unit['locator'], method=unit['method'])
+            result['chunks'].extend(response['chunks'])
+
+
 class Coordinator:
     def __init__(self, store, media, reserve=10*1024**3, receiver=None):
         self.store, self.media = store, media
@@ -400,6 +418,9 @@ class Coordinator:
                         self.store.enqueue('document', item['url'], {'source': item['source'], 'change_evidence': signature}, row['id'], 'changed_catalog_entry', identity=identity+':final')
             await asyncio.sleep(0)
 
+    def defer_document_chunks(self, row, result):
+        return False
+
     async def prepare_worker(self, inputs=None, lane=None):
         inputs = inputs or self.inputs[0]
         preferred = lane if lane is not None else 0
@@ -461,21 +482,10 @@ class Coordinator:
                         if self.store.get(identity)['state'] == 'pending':
                             self.store.receipt(identity, member['sha256'], member['object_key'], member['bytes'],
                                                {'archive_work': row['id'], 'member': member['name'], 'status': 200})
-                    result['chunks'] = []
-                    units = (segment for original in result.get('units', []) for segment in script_segments(original))
-                    while batch := list(islice(units, 64)):
-                        if row['kind'] in ('asset', 'member'):
-                            batch = [{**unit, 'hierarchy': context.get('hierarchy', []) + unit['hierarchy']} for unit in batch]
-                        responses = await inputs.prepare_many(batch,
-                            result.get('title') or context.get('title') or f'Lex.uz {context.get("source", row["url"])}',
-                            row['id'], result.get('document_form') or context.get('document_form'))
-                        for unit, response in zip(batch, responses, strict=True):
-                            if response.get('error'):
-                                result.setdefault('gaps', []).append(f'unit:{unit["locator"]}:{response["error"]}')
-                                continue
-                            for chunk in response['chunks']:
-                                chunk.update(work=row['id'], locator=unit['locator'], method=unit['method'])
-                            result['chunks'].extend(response['chunks'])
+                    if row['kind'] == 'document' and self.defer_document_chunks(row, result):
+                        result['chunks_deferred'] = True
+                    else:
+                        await prepare_chunks(inputs, row, result, context)
                 if self.store.get(row['id'])['context'] == row['context']:
                     key = publication.get('object_key') or await self.publish_result(result)
                     # Publication yields: a parent correction can supersede this

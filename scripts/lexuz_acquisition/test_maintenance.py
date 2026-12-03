@@ -3,15 +3,56 @@ import sqlite3
 import subprocess
 import tempfile
 import unittest
+import io
+import zipfile
 from pathlib import Path
 
-from .maintenance import DAY, MaintenanceCoordinator, SourceObservations, edition_on_or_after
+from .maintenance import DAY, MaintenanceCoordinator, MaintenanceStore, SourceObservations, content_identity, edition_on_or_after
+from .media import Media
 from .maintenance_package import checked_input, cumulative_works, select_rows, write_package
 from .maintenance_vectors import EmbeddingCache, fill
 from .store import Store, digest
 
 
 class MaintenanceTests(unittest.TestCase):
+    def test_archive_references_reopen_and_fail_without_the_anchor(self):
+        with tempfile.TemporaryDirectory() as temporary, Store(Path(temporary) / 'capture') as store:
+            raw = io.BytesIO()
+            contents = b'Official PDF content' * 2048
+            with zipfile.ZipFile(raw, 'w') as archive:
+                archive.writestr('attachment.pdf', contents)
+            anchor = store.put(raw.getvalue())
+            [member] = Media(store.root).prepare(raw.getvalue(), {})['members']
+            path = store.root / member['object_key']
+            self.assertFalse(path.exists())
+            self.assertEqual(store.put(contents), member['object_key'])
+            self.assertEqual(store.read_object(member['object_key']), contents)
+            (store.root / anchor).unlink()
+            with self.assertRaisesRegex(ValueError, 'parent_not_independent'):
+                store.read_object(member['object_key'])
+
+    def test_daily_checkpoints_share_objects(self):
+        with tempfile.TemporaryDirectory() as temporary:
+            pool = Path(temporary)
+            with MaintenanceStore(pool / '2026-11-24') as first:
+                key = first.put(b'Original publisher bytes')
+            with MaintenanceStore(pool / '2026-11-25') as second:
+                self.assertEqual(second.put(b'Original publisher bytes'), key)
+                self.assertEqual(second.read_object(key), b'Original publisher bytes')
+                self.assertTrue((second.root / key).samefile(pool / key))
+
+    def test_only_known_identical_editions_defer_chunking(self):
+        with tempfile.TemporaryDirectory() as temporary, Store(Path(temporary) / 'day') as store:
+            observations = SourceObservations(sqlite3.connect(':memory:'))
+            url = 'https://lex.uz/docs/10'
+            prior = {'source': '10', 'title': 'Earlier law'}
+            observations.db.execute('INSERT INTO observations VALUES (?,?,?,?,?,?,?,?,?)',
+                                    (url, '10', None, 1, 'raw', 'work', None, None, content_identity(prior)))
+            coordinator = MaintenanceCoordinator(store, None, observations, '2026-11-24', True)
+            self.assertTrue(coordinator.defer_document_chunks({'url': url}, prior))
+            self.assertFalse(coordinator.defer_document_chunks({'url': url}, {**prior, 'title': 'Updated law'}))
+            self.assertFalse(coordinator.defer_document_chunks({'url': url}, {**prior, 'gaps': ['unresolved']}))
+
     def test_embedding_reuses_exact_baseline_and_completed_provider_coordinates(self):
         class Identities:
             def lookup(self, keys):
@@ -103,7 +144,7 @@ class MaintenanceTests(unittest.TestCase):
                 entry, = json.loads(output.stdout)['chunks']
                 compact, _ = checked_input(entry)
                 store.prepared(work, {'source': '123', 'title': 'Кодекс', 'units': [unit], 'gaps': [],
-                                      'chunks': [{**entry, 'work': work, 'locator': '10', 'method': 'html'}]}, 'config', 0)
+                                      'document_form': 'Кодекс', 'chunks_deferred': True}, 'config', 0)
                 selected, waiting = select_rows(store, [work, 'unavailable'])
                 self.assertEqual(waiting, ['unavailable'])
                 pin = write_package(store, selected, waiting, root / 'addon')

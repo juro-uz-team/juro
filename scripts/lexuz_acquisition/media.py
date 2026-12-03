@@ -15,6 +15,8 @@ from pathlib import Path
 
 from .publisher import language
 from .store import ResourcePause, atomic_json, digest, encoded, retain_stream
+from .archive_members import MAX_ARCHIVE, MAX_MEMBER, describe as describe_member, install_reference
+from .compression import existing_key
 
 MODELS = {
     'ch_PP-OCRv5_det_mobile.onnx': '4d97c44a20d30a81aad087d6a396b08f786c4635742afc391f6621f5c6ae78ae',
@@ -457,13 +459,25 @@ class Media:
     def prepare(self, payload, context):
         if payload.startswith(b'PK\x03\x04'):
             members = []
+            anchor = existing_key(self.root, digest(payload)) if len(payload) <= MAX_ARCHIVE else None
+            if anchor and (not anchor.endswith(('.zst', '.gz')) or not (self.root / anchor).is_file()):
+                anchor = None
             with zipfile.ZipFile(io.BytesIO(payload)) as archive:
                 for index, info in enumerate(archive.infolist()):
                     if info.is_dir():
                         continue
                     # Never extract a publisher filename into the filesystem.
-                    with archive.open(info) as stream:
-                        retained = retain_stream(self.root, iter(lambda: stream.read(131072), b''))
+                    if anchor and 8192 <= info.file_size <= MAX_MEMBER:
+                        reference = describe_member(archive, anchor, index)
+                        sha = reference['sha256']
+                        key = existing_key(self.root, sha)
+                        if key is None:
+                            key = f'objects/{sha[:2]}/{sha}.zst'
+                            install_reference(self.root / key, reference)
+                        retained = {'object_key': key, 'sha256': sha, 'bytes': reference['bytes']}
+                    else:
+                        with archive.open(info) as stream:
+                            retained = retain_stream(self.root, iter(lambda: stream.read(131072), b''))
                     members.append({'name': info.filename, 'ordinal': index, **retained})
             return {'members': members, 'units': [], 'gaps': [] if members else ['empty_archive']}
         if payload.startswith(b'%PDF-'):

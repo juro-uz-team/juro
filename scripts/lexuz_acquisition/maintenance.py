@@ -156,6 +156,15 @@ class MaintenanceCoordinator(Coordinator):
         self.planned = observations.planned(catchup)
         self.first_baseline = observations.db.execute('SELECT min(checked) FROM baseline_sources').fetchone()[0]
 
+    def defer_document_chunks(self, row, result):
+        ref = document(row['url'])
+        if (not ref or result.get('gaps') or result.get('scope_exclusion')
+                or result.get('publisher_alias') or str(result.get('source')) != ref['source']):
+            return False
+        prior = self.observations.db.execute(
+            'SELECT content_hash FROM observations WHERE url=?', (ref['url'],)).fetchone()
+        return prior is not None and prior[0] == content_identity(result)
+
     def export_result(self, bounded):
         unresolved = self.store.db.execute("SELECT count(*) FROM work WHERE state NOT IN ('done','excluded')").fetchone()[0]
         material = self.store.db.execute("""SELECT count(*) FROM work WHERE state NOT IN ('done','excluded')
@@ -312,6 +321,15 @@ class MaintenanceCoordinator(Coordinator):
 
 
 class MaintenanceStore(Store):
+    def __init__(self, root):
+        root.mkdir(parents=True, exist_ok=True)
+        pool = root.parent / 'objects'
+        pool.mkdir(exist_ok=True)
+        objects = root / 'objects'
+        if not objects.exists():
+            objects.symlink_to(Path('..') / 'objects', target_is_directory=True)
+        super().__init__(root)
+
     def enqueue(self, kind, url, context=None, parent=None, locator='', identity=None):
         if identity is None and kind in ('document', 'card'):
             identity = digest(encoded([self.root.name, kind, url]))

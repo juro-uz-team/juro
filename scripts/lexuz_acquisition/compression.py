@@ -49,7 +49,14 @@ class _CheckedReader(io.RawIOBase):
 def reader(path):
     path = Path(path)
     if path.suffix == '.zst':
-        with path.open('rb') as source:
+        try:
+            source = path.open('rb')
+        except FileNotFoundError:
+            from .archive_members import read_member
+            with io.BytesIO(read_member(path)) as stream:
+                yield stream
+            return
+        with source:
             with io.BufferedReader(_CheckedReader(source)) as stream:
                 yield stream
     elif path.suffix == '.gz':
@@ -68,4 +75,6 @@ def existing_key(root, sha):
         key = f'objects/{sha[:2]}/{sha}{suffix}'
         if (root/key).is_file():
             return key
+    if (root / f'objects/{sha[:2]}/{sha}.zipref').is_file():
+        return f'objects/{sha[:2]}/{sha}.zst'
     return None
