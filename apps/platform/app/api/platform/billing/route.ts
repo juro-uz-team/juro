@@ -39,16 +39,18 @@ export const GET = withApiErrors(async function GET(request: Request) {
       ).bind(workspace.id),
       db.prepare(
         `SELECT p.id,p.amount_minor AS amountMinor,p.currency,p.status,p.created_at AS createdAt,
-          r.status AS refundStatus,
+          r.status AS refundStatus,r.ticket_id AS refundTicketId,
           EXISTS(SELECT 1 FROM payment_attempts a JOIN marketplace_orders o ON o.id=a.order_id
             WHERE a.payment_id=p.id AND a.provider='click' AND o.customer_user_id=?) AS clickPurchase
-         FROM payments p LEFT JOIN click_refund_requests r ON r.payment_id=p.id
+         FROM payments p LEFT JOIN click_refund_requests r ON r.payment_id=p.id AND EXISTS (
+           SELECT 1 FROM support_tickets t WHERE t.id=r.ticket_id AND t.workspace_id=p.workspace_id AND t.requester_user_id=?
+         )
          WHERE p.workspace_id=? AND (?::boolean OR EXISTS(
            SELECT 1 FROM payment_attempts a JOIN marketplace_orders o ON o.id=a.order_id
            WHERE a.payment_id=p.id AND a.provider='click' AND o.customer_user_id=?
              AND o.order_type IN ('LEGAL_SERVICE','LAWYER_HANDOFF')
          )) ORDER BY p.created_at DESC LIMIT 30`,
-      ).bind(user.id, workspace.id, workspace.role === "owner", user.id),
+      ).bind(user.id, user.id, workspace.id, workspace.role === "owner", user.id),
     ]),
     workspaceEntitlements(db, workspace.id),
   ]);

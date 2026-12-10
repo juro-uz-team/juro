@@ -16,8 +16,9 @@ import { executeAccountDeletionPurge } from "../auth/account-deletion-purge";
 import { z } from "zod";
 import { database } from "../storage/connection";
 import { adminEmail, controlPrincipal, controlAudit } from "../auth/control-admin-auth";
-import { decideClickRefund, recordConfirmedClickRefund } from "../billing/click-refunds";
-import { clickPaymentStatus } from "../billing/click-merchant";
+import { clickRefundReviews, decideClickRefund, recordConfirmedClickRefund } from "../billing/click-refunds";
+import { clickPaymentStatus, clickReversalCredentials } from "../billing/click-merchant";
+import { isPlatformStaffRole, platformStaffRoleAllows } from "../auth/staff-access";
 import { createIdentityProtectionContext, prepareUserIdentityWrite, userIdentityWriteBindings, userIdentityById, resolveUserIdentity } from "../auth/identity-protection";
 import { getSelfHostedRuntime } from "../runtime/self-hosted";
 import { listAiRuntimeSettingsHistory } from "../ai/runtime-settings";
@@ -25,6 +26,26 @@ import { createCostGuardPolicyVersion, setProviderCircuitState, costGuardPolicyM
 import { knowledgeBaseAdminMutationSchema, saveKnowledgeBaseDraft, publishKnowledgeBaseDraft, setKnowledgeBaseArticleStatus, listKnowledgeBaseAdminArticles, getKnowledgeBaseAdminArticle } from "../platform/knowledge-base-admin";
 const reply = (data: unknown, status=200) => Response.json(data,{status,headers:{"cache-control":"private, no-store"}});
 const q = async (sql:string,values:unknown[]=[]) => (await database().pool.query(sql,values)).rows;
+async function refundReviewAuthority(principal: NonNullable<Awaited<ReturnType<typeof controlPrincipal>>>) {
+ if (!principal.userId) return "denied";
+ const now = new Date();
+ const roles = await q(`SELECT role FROM platform_staff_assignments WHERE user_id=$1 AND revoked_at IS NULL
+   AND granted_at<=$2 AND expires_at>$2`,[principal.userId,now.toISOString()]);
+ if (!roles.some(({role}) => isPlatformStaffRole(role) && platformStaffRoleAllows(role,"billing.refunds.approve"))) return "denied";
+ const elapsed = now.getTime() - Date.parse(principal.verifiedAt);
+ const freshMs = 15*60*1000;
+ if (!Number.isFinite(elapsed) || elapsed < 0 || elapsed >= freshMs) return "reauth";
+ const mfa = await q(`SELECT 1 FROM auth_sessions s
+   LEFT JOIN auth_devices d ON d.id=s.device_id
+   WHERE s.user_id=$1 AND s.assurance_level='mfa' AND s.revoked_at IS NULL
+     AND s.mfa_verified_at BETWEEN $2 AND $3
+     AND s.expires_at>$3 AND coalesce(s.idle_expires_at,s.expires_at)>$3
+     AND (s.device_id IS NULL OR (d.id IS NOT NULL AND d.revoked_at IS NULL))
+     AND EXISTS (SELECT 1 FROM auth_totp_credentials t WHERE t.user_id=s.user_id
+       AND t.status='active' AND t.verified_at IS NOT NULL AND t.verified_at<=$3 AND t.disabled_at IS NULL)
+   LIMIT 1`,[principal.userId,new Date(now.getTime()-freshMs).toISOString(),now.toISOString()]);
+ return mfa.length ? "allowed" : "reauth";
+}
 const identity = () => createIdentityProtectionContext(process.env.IDENTITY_PROTECTION_MODE,process.env.IDENTITY_KEYRING);
 const idSchema = z.string().min(1).max(160).regex(/^[a-zA-Z0-9._:-]+$/);
 export function controlPeriod(url: URL, now = Date.now()) {
@@ -63,16 +84,8 @@ export async function handleControlCenter(request: Request): Promise<Response|nu
    return reply({providerStatus});
  }
  if (section === "finance/refunds") return reply({
-   canDecide:Boolean(principal.userId && Date.now()-Date.parse(principal.verifiedAt)<15*60*1000),
-   requests:await q(`SELECT p.id,p.amount_minor,p.currency,p.status AS payment_status,r.status,r.ticket_id,
-      o.order_type,o.id AS order_id,c.click_payment_document_id,r.decision_reason,
-      (SELECT title_ru FROM order_items WHERE order_id=o.id ORDER BY created_at LIMIT 1) AS product,
-      t.subject,(SELECT body FROM support_messages m WHERE m.ticket_id=t.id AND m.author_type='requester'
-        ORDER BY m.created_at LIMIT 1) AS request_reason
-      FROM click_refund_requests r JOIN support_tickets t ON t.id=r.ticket_id JOIN payments p ON p.id=r.payment_id
-      JOIN payment_attempts a ON a.payment_id=p.id AND a.provider='click' JOIN marketplace_orders o ON o.id=a.order_id
-      JOIN click_shop_payments c ON c.payment_attempt_id=a.id
-      ORDER BY CASE r.status WHEN 'requested' THEN 0 WHEN 'review' THEN 1 ELSE 2 END,t.created_at DESC LIMIT 100`),
+   reviewAuthority:await refundReviewAuthority(principal),
+   requests:(await clickRefundReviews()).map(row => ({...row,merchant_review_available:Boolean(clickReversalCredentials(row.service_id))})),
    exceptions:await q(`SELECT o.id,a.provider_status,c.click_payment_document_id,a.updated_at
       FROM payment_attempts a JOIN marketplace_orders o ON o.id=a.order_id
       JOIN click_shop_payments c ON c.payment_attempt_id=a.id
@@ -80,6 +93,12 @@ export async function handleControlCenter(request: Request): Promise<Response|nu
         OR (a.internal_status='prepared' AND o.expires_at::timestamptz<now()))
       ORDER BY a.updated_at LIMIT 100`),
  });
+ if (section.startsWith("finance/payments/")) {
+   const paymentId=z.uuid().parse(section.slice("finance/payments/".length));
+   const payments=await q(`SELECT id,workspace_id,subscription_id,provider_payment_id,amount_minor,currency,status,received_at
+     FROM control_finance_receipts WHERE id=$1 LIMIT 1`,[paymentId]);
+   return payments.length ? reply({payments}) : reply({code:"NOT_FOUND"},404);
+ }
  if (section === "overview") {
   const [audience,professionals,attention,trend,ai,usage,history] = await Promise.all([
    registrationTotals(period,principal.userId),
@@ -261,7 +280,9 @@ export async function handleControlCenter(request: Request): Promise<Response|nu
   const raw=await request.text(); if(Buffer.byteLength(raw)>524288) return reply({code:"TOO_LARGE"},413);
   const data:unknown=JSON.parse(raw);
   if(section==="finance/refunds") {
-   if(!principal.userId || Date.now()-Date.parse(principal.verifiedAt)>=15*60*1000) return reply({code:"RECENT_ADMIN_VERIFICATION_REQUIRED"},403);
+   const authority=await refundReviewAuthority(principal);
+   if(!principal.userId || authority==="denied") return reply({code:"REFUND_APPROVAL_DENIED"},403);
+   if(authority==="reauth") return reply({code:"RECENT_ADMIN_VERIFICATION_REQUIRED"},403);
    if(typeof data==="object" && data!==null && "providerEvidence" in data) {
     const proof=z.object({paymentId:z.uuid(),providerEvidence:z.string().trim().regex(/^[a-zA-Z0-9_-]{4,96}$/),reason:z.string().trim().min(4).max(2000)}).strict().parse(data);
     const outcome=await recordConfirmedClickRefund({...proof,reviewer:principal.userId});

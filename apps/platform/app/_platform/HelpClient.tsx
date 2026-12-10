@@ -5,7 +5,7 @@ import { WorkspaceTitle } from "./WorkspaceTitle";
 
 import { Select } from "../_components/Select";
 
-import { usePlatformBasePath } from "./PlatformRouteContext";
+import { usePlatformBasePath, usePlatformWorkspaceId } from "./PlatformRouteContext";
 import Link from "next/link";
 import { ArrowRight, BookOpenCheck, Bot, ExternalLink, FilePenLine, HelpCircle, LoaderCircle, Scale, Search, ShieldCheck } from "lucide-react";
 import { useCallback, useEffect, useState, type FormEvent } from "react";
@@ -42,9 +42,12 @@ export function HelpClient({ locale }: { locale: PlatformLocale; accountType: Ac
   const copy = pageCopy[locale];
   const support = supportCopy[locale];
   const base = usePlatformBasePath();
+  const workspaceId = usePlatformWorkspaceId();
   const [subject, setSubject] = useState(""); const [message, setMessage] = useState(""); const [category, setCategory] = useState<SupportCategory>("technical"); const [severity, setSeverity] = useState<SupportSeverity>("normal"); const [sending, setSending] = useState(false); const [loadingTickets, setLoadingTickets] = useState(false); const [supportStatus, setSupportStatus] = useState("");
-  const [tickets, setTickets] = useState<Array<{ id: string; subject: string; status: SupportStatus }>>([]);
-  const [selectedTicket, setSelectedTicket] = useState<{ id: string; subject: string; status: SupportStatus; messages: Array<{ id: string; authorType: "requester" | "staff"; body: string }> } | null>(null);
+  const [ticketList, setTickets] = useState<{ workspaceId: string; tickets: Array<{ id: string; subject: string; status: SupportStatus }> }>();
+  const [selection, setSelectedTicket] = useState<{ workspaceId: string; id: string; subject: string; status: SupportStatus; messages: Array<{ id: string; authorType: "requester" | "staff"; body: string }> } | null>(null);
+  const tickets = ticketList?.workspaceId === workspaceId ? ticketList.tickets : [];
+  const selectedTicket = selection?.workspaceId === workspaceId ? selection : null;
   const [reply, setReply] = useState(""); const [replying, setReplying] = useState(false);
   const [knowledgeQuery, setKnowledgeQuery] = useState("");
   const [knowledgeArticles, setKnowledgeArticles] = useState<KnowledgeArticle[]>([]);
@@ -63,13 +66,19 @@ export function HelpClient({ locale }: { locale: PlatformLocale; accountType: Ac
       setKnowledgeError(copy.knowledgeLoadFailed);
     } finally { setLoadingKnowledge(false); }
   }, [copy.knowledgeLoadFailed, locale]);
-  const loadTickets = useCallback(async () => { setLoadingTickets(true); try { const response = await fetch("/api/platform/support-tickets", { cache: "no-store", headers: { "x-juro-locale": locale } }); const body = await response.json() as { tickets?: Array<{ id: string; subject: string; status: SupportStatus }> }; if (!response.ok) throw new Error(); setTickets(body.tickets ?? []); setSupportStatus(support.historyUpdated); } catch { setSupportStatus(copy.ticketsLoadFailed); } finally { setLoadingTickets(false); } }, [copy.ticketsLoadFailed, locale, support.historyUpdated]);
+  const loadTickets = useCallback(async () => { setLoadingTickets(true); try { const response = await fetch("/api/platform/support-tickets", { cache: "no-store", headers: { "x-juro-locale": locale, "x-juro-workspace-id": workspaceId } }); const body = await response.json() as { tickets?: Array<{ id: string; subject: string; status: SupportStatus }> }; if (!response.ok) throw new Error(); setTickets({ workspaceId, tickets: body.tickets ?? [] }); setSupportStatus(support.historyUpdated); } catch { setSupportStatus(copy.ticketsLoadFailed); } finally { setLoadingTickets(false); } }, [copy.ticketsLoadFailed, locale, support.historyUpdated, workspaceId]);
   useEffect(() => { const timer = window.setTimeout(() => void loadTickets(), 0); return () => window.clearTimeout(timer); }, [loadTickets]);
   useEffect(() => { const timer = window.setTimeout(() => void loadKnowledge(), 0); return () => window.clearTimeout(timer); }, [loadKnowledge]);
-  async function openTicket(ticketId: string) { setLoadingTickets(true); try { const response = await fetch(`/api/platform/support-tickets/${encodeURIComponent(ticketId)}`, { cache: "no-store", headers: { "x-juro-locale": locale } }); const body = await response.json() as { ticket?: { id: string; subject: string; status: SupportStatus }; messages?: Array<{ id: string; authorType: "requester" | "staff"; body: string }> }; if (!response.ok || !body.ticket) throw new Error(); setSelectedTicket({ ...body.ticket, messages: body.messages ?? [] }); setReply(""); setSupportStatus(support.detailsLoaded); } catch { setSupportStatus(copy.ticketOpenFailed); } finally { setLoadingTickets(false); } }
+  const openTicket = useCallback(async (ticketId: string) => { setLoadingTickets(true); try { const response = await fetch(`/api/platform/support-tickets/${encodeURIComponent(ticketId)}`, { cache: "no-store", headers: { "x-juro-locale": locale, "x-juro-workspace-id": workspaceId } }); const body = await response.json() as { ticket?: { id: string; subject: string; status: SupportStatus }; messages?: Array<{ id: string; authorType: "requester" | "staff"; body: string }> }; if (!response.ok || !body.ticket) throw new Error(); setSelectedTicket({ ...body.ticket, workspaceId, messages: body.messages ?? [] }); setReply(""); setSupportStatus(support.detailsLoaded); } catch { setSupportStatus(copy.ticketOpenFailed); } finally { setLoadingTickets(false); } },[copy.ticketOpenFailed,locale,support.detailsLoaded,workspaceId]);
+  useEffect(() => {
+    const ticket = new URLSearchParams(window.location.search).get("ticket");
+    if (!ticket || !/^[0-9a-f-]{36}$/i.test(ticket)) return;
+    const timer = window.setTimeout(() => void openTicket(ticket),0);
+    return () => window.clearTimeout(timer);
+  },[openTicket]);
 
-  async function submitSupport(event: FormEvent<HTMLFormElement>) { event.preventDefault(); setSending(true); setSupportStatus(""); try { const response = await fetch("/api/platform/support-tickets", { method: "POST", headers: { "content-type": "application/json", "x-juro-csrf": "1", "x-juro-locale": locale }, body: JSON.stringify({ category, severity, subject, message, locale }) }); const body = await response.json() as { error?: string }; if (!response.ok) throw new Error(platformApiError(locale, body.error, copy.requestFailed)); setSubject(""); setMessage(""); setSupportStatus(copy.sent); await loadTickets(); } catch (value) { setSupportStatus(value instanceof Error ? value.message : copy.requestFailed); } finally { setSending(false); } }
-  async function submitReply(event: FormEvent<HTMLFormElement>) { event.preventDefault(); if (!selectedTicket || !reply.trim()) return; setReplying(true); try { const response = await fetch(`/api/platform/support-tickets/${encodeURIComponent(selectedTicket.id)}`, { method: "POST", headers: { "content-type": "application/json", "x-juro-csrf": "1", "x-juro-locale": locale }, body: JSON.stringify({ message: reply.trim() }) }); const body = await response.json() as { error?: string }; if (!response.ok) throw new Error(platformApiError(locale, body.error, copy.requestFailed)); setReply(""); await openTicket(selectedTicket.id); await loadTickets(); setSupportStatus(copy.replySent); } catch (value) { setSupportStatus(value instanceof Error ? value.message : copy.requestFailed); } finally { setReplying(false); } }
+  async function submitSupport(event: FormEvent<HTMLFormElement>) { event.preventDefault(); setSending(true); setSupportStatus(""); try { const response = await fetch("/api/platform/support-tickets", { method: "POST", headers: { "content-type": "application/json", "x-juro-csrf": "1", "x-juro-locale": locale, "x-juro-workspace-id": workspaceId }, body: JSON.stringify({ category, severity, subject, message, locale }) }); const body = await response.json() as { error?: string }; if (!response.ok) throw new Error(platformApiError(locale, body.error, copy.requestFailed)); setSubject(""); setMessage(""); setSupportStatus(copy.sent); await loadTickets(); } catch (value) { setSupportStatus(value instanceof Error ? value.message : copy.requestFailed); } finally { setSending(false); } }
+  async function submitReply(event: FormEvent<HTMLFormElement>) { event.preventDefault(); if (!selectedTicket || !reply.trim()) return; setReplying(true); try { const response = await fetch(`/api/platform/support-tickets/${encodeURIComponent(selectedTicket.id)}`, { method: "POST", headers: { "content-type": "application/json", "x-juro-csrf": "1", "x-juro-locale": locale, "x-juro-workspace-id": workspaceId }, body: JSON.stringify({ message: reply.trim() }) }); const body = await response.json() as { error?: string }; if (!response.ok) throw new Error(platformApiError(locale, body.error, copy.requestFailed)); setReply(""); await openTicket(selectedTicket.id); await loadTickets(); setSupportStatus(copy.replySent); } catch (value) { setSupportStatus(value instanceof Error ? value.message : copy.requestFailed); } finally { setReplying(false); } }
   const articlesPage = useWorkspacePagination(knowledgeArticles.length, 5, knowledgeQuery);
   const ticketsPage = useWorkspacePagination(tickets.length, 5);
   return (

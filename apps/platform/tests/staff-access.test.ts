@@ -167,6 +167,9 @@ test("platform staff roles are distinct from workspace roles and grant no conten
     platformStaffRoleAllows("administrator", "support.tickets.manage"),
     false,
   );
+  assert.equal(platformStaffRoleAllows("administrator","billing.refunds.approve"),true);
+  assert.equal(platformStaffRoleAllows("support","billing.refunds.approve"),false);
+  assert.equal(platformStaffRoleAllows("legal_reviewer","billing.refunds.approve"),false);
   assert.equal(
     platformStaffRoleAllows("administrator", "legal.sources.review"),
     false,

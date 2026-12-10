@@ -11,6 +11,7 @@ import type { WorkspaceEntitlements } from "../../lib/billing/entitlements";
 import type { companyMemberUsage, workspaceUsage } from "../../lib/billing/usage";
 import type { AccountType, PlatformLocale } from "../../lib/platform/routing";
 import { usePlatformBasePath, usePlatformWorkspaceId } from "./PlatformRouteContext";
+import { Select } from "../_components/Select";
 
 type BillingData = {
   workspace: { name: string; type: string; role: string };
@@ -21,7 +22,7 @@ type BillingData = {
   professional: { status: string } | null;
   subscription: { planCode: string; planNameRu: string | null; planNameUz: string | null; planNameEn: string | null } | null;
   templateCounts: Record<string, { total: number }>;
-  payments: { id: string; amountMinor: number; status: string; createdAt: string; clickPurchase: boolean; refundStatus: string | null }[];
+  payments: { id: string; amountMinor: number; status: string; createdAt: string; clickPurchase: boolean; refundStatus: string | null; refundTicketId: string | null }[];
   paymentOptions: Record<string, string>;
   openOrders: {id:string;amountMinor:number}[];
 };
@@ -41,6 +42,8 @@ export function BillingClient({ locale }: { locale: PlatformLocale; accountType:
   const [quoting, setQuoting] = useState(false);
   const [quoteError, setQuoteError] = useState("");
   const [refundPayment, setRefundPayment] = useState<string | null>(null);
+  const [refundTicket, setRefundTicket] = useState("");
+  const [refundTickets, setRefundTickets] = useState<{ workspaceId: string; tickets: { id: string; subject: string }[] }>();
   const [refundReason, setRefundReason] = useState("");
   const [refundBusy, setRefundBusy] = useState(false);
   const [refundMessage, setRefundMessage] = useState("");
@@ -97,6 +100,7 @@ export function BillingClient({ locale }: { locale: PlatformLocale; accountType:
         method: "POST",
         headers: {"content-type": "application/json", "x-juro-csrf": "1", "x-juro-workspace-id": workspaceId},
         body: JSON.stringify({ category: "tariff", severity: "normal", locale, paymentId, message: refundReason,
+          ...(refundTickets?.workspaceId === workspaceId && refundTicket ? { ticketId: refundTicket } : {}),
           subject: text("Запрос на возврат", "Qaytarim so‘rovi", "Refund request") }),
       });
       if (!response.ok) throw new Error();
@@ -116,6 +120,19 @@ export function BillingClient({ locale }: { locale: PlatformLocale; accountType:
     review: text("Проверяется", "Tekshirilmoqda", "Needs attention"),
     refunded: text("Возвращён", "Qaytarildi", "Refunded"),
   };
+
+  useEffect(() => {
+    if (!refundPayment) return;
+    const request = new AbortController();
+    void fetch("/api/platform/support-tickets?refund=1", {
+      cache: "no-store", headers: { "x-juro-workspace-id": workspaceId }, signal: request.signal,
+    }).then(async response => {
+      if (!response.ok) return;
+      const body = await response.json();
+      if (!request.signal.aborted) setRefundTickets({workspaceId,tickets:body.tickets});
+    }).catch(() => {});
+    return () => request.abort();
+  }, [refundPayment, workspaceId]);
 
   useEffect(() => {
     const request = new AbortController();
@@ -272,11 +289,20 @@ export function BillingClient({ locale }: { locale: PlatformLocale; accountType:
       } {payment.clickPurchase && payment.status === "settled" && <a href={`/api/platform/billing/receipt/${encodeURIComponent(payment.id)}`} target="_blank" rel="noreferrer">
         {text("Фискальный чек", "Fiskal chek", "Fiscal receipt")}
       </a>}
-        {payment.refundStatus ? <span> · {refundLabels[payment.refundStatus]}</span>
+        {payment.refundStatus && payment.refundTicketId ? <> · <Link href={`${base}/help?ticket=${encodeURIComponent(payment.refundTicketId)}#help-support`}>
+          {refundLabels[payment.refundStatus]}
+        </Link></>
         : payment.status === "settled" && payment.clickPurchase && <button type="button" onClick={() => {
-          setRefundPayment(payment.id); setRefundReason(""); setRefundMessage("");
+          setRefundPayment(payment.id); setRefundTicket(""); setRefundTickets(undefined); setRefundReason(""); setRefundMessage("");
         }}>{text("Обратиться в поддержку", "Yordamga murojaat qilish", "Contact support about this payment")}</button>}
         {refundPayment === payment.id && <form onSubmit={event => { event.preventDefault(); void contactSupport(payment.id); }}>
+          {refundTickets?.workspaceId === workspaceId && refundTickets.tickets.length > 0 && <label>
+            {text("Обращение", "Murojaat", "Support ticket")}
+            <Select value={refundTicket} onChange={event => setRefundTicket(event.target.value)} disabled={refundBusy}>
+              <option value="">{text("Создать обращение", "Murojaat yaratish", "Create a ticket")}</option>
+              {refundTickets.tickets.map(ticket => <option key={ticket.id} value={ticket.id}>{ticket.subject}</option>)}
+            </Select>
+          </label>}
           <label>{text("Причина обращения", "Murojaat sababi", "Reason for contacting support")}
             <textarea value={refundReason} onChange={event => setRefundReason(event.target.value)} required minLength={10} maxLength={8000}/>
           </label>

@@ -4,7 +4,7 @@ import { assertSafeWrite, requireApiUser, withApiErrors } from "../../../../../l
 import { isoNow } from "../../../../../lib/document-builder/storage/db";
 import { requireDatabase } from "../../../../../lib/document-builder/storage/runtime";
 import { supportTicketReplySchema } from "../../../../../lib/platform/support";
-import { workspaceForUser } from "../../../../../lib/platform/workspace";
+import { requireSelectedWorkspace } from "../../../../../lib/platform/workspace";
 
 function response(body: unknown, status = 200) {
   return Response.json(body, { status, headers: { "cache-control": "private, no-store", pragma: "no-cache" } });
@@ -23,7 +23,7 @@ export const GET = withApiErrors(async function GET(_request: Request, { params 
   const locale = authLocaleFromRequest(_request);
   const { ticketId } = await params;
   const user = await requireApiUser();
-  const workspace = await workspaceForUser(user);
+  const workspace = await requireSelectedWorkspace(user,_request.headers.get("x-juro-workspace-id"));
   const db = requireDatabase();
   const ticket = await db.prepare(
     "SELECT id,category,severity,status,subject,created_at AS createdAt,updated_at AS updatedAt,closed_at AS closedAt FROM support_tickets WHERE id=? AND workspace_id=? AND requester_user_id=?",
@@ -38,7 +38,7 @@ export const POST = withApiErrors(async function POST(request: Request, { params
   const locale = authLocaleFromRequest(request);
   const { ticketId } = await params;
   const user = await requireApiUser();
-  const workspace = await workspaceForUser(user);
+  const workspace = await requireSelectedWorkspace(user,request.headers.get("x-juro-workspace-id"));
   const parsed = await parseJsonRequest(request, supportTicketReplySchema, 8_512);
   if (!parsed.ok) return response({ code: "INVALID_INPUT", error: message(locale, "Проверьте сообщение.", "Xabarni tekshiring.", "Check your message.") }, parsed.error === "payload_too_large" ? 413 : 400);
   const db = requireDatabase();

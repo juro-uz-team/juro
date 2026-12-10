@@ -1,10 +1,47 @@
 import { randomUUID } from "node:crypto";
+import type { QueryResultRow } from "pg";
 import { transaction } from "../practice/access";
 import { clickReversalCredentials, reverseClickPayment } from "./click-merchant";
 import { BillingDomainError } from "./checkout-service";
+import { database } from "../storage/connection";
+
+export async function clickRefundReviews(query: (sql:string) => Promise<{rows:QueryResultRow[]}> = sql => database().pool.query(sql)) {
+  return (await query(`WITH recent AS (
+      SELECT r.*,t.subject,t.created_at AS ticket_created_at FROM click_refund_requests r JOIN support_tickets t ON t.id=r.ticket_id
+      ORDER BY CASE r.status WHEN 'requested' THEN 0 WHEN 'review' THEN 1 ELSE 2 END,t.created_at DESC LIMIT 100
+    ) SELECT p.id,p.amount_minor,p.currency,p.status AS payment_status,r.status,r.ticket_id,
+      o.order_type,o.id AS order_id,c.service_id,c.click_payment_document_id,r.decision_reason,r.decided_at,
+      (SELECT title_ru FROM order_items WHERE order_id=o.id ORDER BY created_at LIMIT 1) AS product,
+      r.subject,(SELECT body FROM support_messages m WHERE m.ticket_id=r.ticket_id AND m.author_type='requester'
+        ORDER BY (m.id=('click-refund:'||p.id)) DESC,m.created_at,m.id LIMIT 1) AS request_reason,
+      handoff.grant_id IS NOT NULL AS handoff_delivered,
+      jsonb_array_length(handoff.document_ids) AS handoff_documents,
+      adjustment.kind AS adjustment_kind,adjustment.units AS adjustment_units,
+      (SELECT status FROM settlement_allocations s WHERE s.order_id=o.id AND s.allocation_type='LEGAL_SERVICE' LIMIT 1) AS settlement_status,
+      (SELECT p.status FROM legal_service_proposals p JOIN order_items i ON i.reference_id=p.id
+        WHERE i.order_id=o.id AND i.item_type='LEGAL_SERVICE' LIMIT 1) AS proposal_status,
+      term.starts_at AS term_start,term.ends_at AS term_end,
+      answer_usage.used AS answers_used,document_usage.drafts AS drafts_used,document_usage.pages AS pages_used
+    FROM recent r JOIN payments p ON p.id=r.payment_id
+    JOIN payment_attempts a ON a.payment_id=p.id AND a.provider='click' JOIN marketplace_orders o ON o.id=a.order_id
+    JOIN click_shop_payments c ON c.payment_attempt_id=a.id
+    LEFT JOIN click_handoff_orders handoff ON handoff.order_id=o.id
+    LEFT JOIN click_subscription_adjustments adjustment ON adjustment.payment_id=p.id
+    LEFT JOIN paid_subscription_months term ON term.payment_id=COALESCE(adjustment.month_payment_id,p.id)
+    LEFT JOIN LATERAL (SELECT coalesce(sum(units),0) AS used FROM ai_usage_ledger
+       WHERE workspace_id=o.workspace_id AND period_start=to_char(term.starts_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+         AND (o.customer_user_id=user_id OR EXISTS(SELECT 1 FROM workspaces w WHERE w.id=o.workspace_id AND w.type='business'))
+         AND feature='legal_chat' AND status='consumed') answer_usage ON term.payment_id IS NOT NULL
+    LEFT JOIN LATERAL (SELECT coalesce(sum(units) FILTER(WHERE metric='drafts'),0) AS drafts,
+       coalesce(sum(units) FILTER(WHERE metric='pages'),0) AS pages FROM subscription_usage
+       WHERE workspace_id=o.workspace_id AND period_start=to_char(term.starts_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+         AND (o.customer_user_id=user_id OR EXISTS(SELECT 1 FROM workspaces w WHERE w.id=o.workspace_id AND w.type='business'))
+         AND status='consumed') document_usage ON term.payment_id IS NOT NULL
+    ORDER BY CASE r.status WHEN 'requested' THEN 0 WHEN 'review' THEN 1 ELSE 2 END,r.ticket_created_at DESC,r.payment_id`)).rows;
+}
 
 export async function requestClickRefund(input: {
-  paymentId: string; workspaceId: string; userId: string; subject: string; message: string; severity: string;
+  paymentId: string; workspaceId: string; userId: string; subject: string; message: string; severity: string; ticketId?: string;
 }, run = transaction) {
   return run(async client => {
     const payment = (await client.query(`SELECT p.id,p.status FROM payments p
@@ -15,14 +52,27 @@ export async function requestClickRefund(input: {
       FOR UPDATE OF p`, [input.paymentId,input.workspaceId,input.userId])).rows[0];
     if (!payment) throw new BillingDomainError("ORDER_UNAVAILABLE",404,"Payment not found.");
     const existing = (await client.query("SELECT ticket_id FROM click_refund_requests WHERE payment_id=$1", [payment.id])).rows[0];
-    if (existing) return String(existing.ticket_id);
+    if (existing) {
+      if (input.ticketId && existing.ticket_id !== input.ticketId) throw new BillingDomainError("REFUND_ALREADY_REQUESTED",409,"A refund request already exists.");
+      return String(existing.ticket_id);
+    }
     if (payment.status !== "settled") throw new BillingDomainError("INVALID_INPUT",409,"Payment is no longer eligible.");
-    const ticketId = randomUUID();
+    const ticketId = input.ticketId ?? randomUUID();
     const at = new Date().toISOString();
-    await client.query(`INSERT INTO support_tickets(id,workspace_id,requester_user_id,category,severity,status,subject,created_at,updated_at)
-      VALUES($1,$2,$3,'tariff',$4,'open',$5,$6,$6)`, [ticketId,input.workspaceId,input.userId,input.severity,input.subject,at]);
+    if (input.ticketId) {
+      const allowed = await client.query(`SELECT id FROM support_tickets
+        WHERE id=$1 AND workspace_id=$2 AND requester_user_id=$3 AND status NOT IN ('resolved','closed') FOR UPDATE`,
+      [ticketId,input.workspaceId,input.userId]);
+      if (!allowed.rowCount) throw new BillingDomainError("TICKET_UNAVAILABLE",404,"Support ticket not found.");
+      const linked = await client.query("SELECT 1 FROM click_refund_requests WHERE ticket_id=$1",[ticketId]);
+      if (linked.rowCount) throw new BillingDomainError("TICKET_UNAVAILABLE",409,"This support ticket is already linked to a refund.");
+      await client.query("UPDATE support_tickets SET status='open',updated_at=$2,closed_at=NULL WHERE id=$1",[ticketId,at]);
+    } else {
+      await client.query(`INSERT INTO support_tickets(id,workspace_id,requester_user_id,category,severity,status,subject,created_at,updated_at)
+        VALUES($1,$2,$3,'tariff',$4,'open',$5,$6,$6)`, [ticketId,input.workspaceId,input.userId,input.severity,input.subject,at]);
+    }
     await client.query(`INSERT INTO support_messages(id,ticket_id,author_user_id,author_type,body,created_at)
-      VALUES($1,$2,$3,'requester',$4,$5)`, [randomUUID(),ticketId,input.userId,input.message,at]);
+      VALUES($1,$2,$3,'requester',$4,$5)`, [`click-refund:${payment.id}`,ticketId,input.userId,input.message,at]);
     await client.query("INSERT INTO click_refund_requests(payment_id,ticket_id) VALUES($1,$2)", [payment.id,ticketId]);
     return ticketId;
   });

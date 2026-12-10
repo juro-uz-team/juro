@@ -360,8 +360,10 @@ async function controlPage(request:Request,env:Env,session:string,section:string
   if(!await csrf(request,1048576))return new Response(ui("Запрос отклонён"),{status:403,headers:securityHeaders()});
   const f=await request.formData();let data:unknown,endpoint=section;
   if(section==="finance/refunds"){
+   const decision=String(f.get("decision"));
+   if(!["approve","decline","confirmed"].includes(decision))return new Response(ui("Неизвестное действие"),{status:400,headers:securityHeaders()});
    data={paymentId:String(f.get("paymentId")),reason:String(f.get("reason")??""),
-    ...(f.get("decision")==="confirmed"?{providerEvidence:String(f.get("providerEvidence")??"")}:{approve:f.get("decision")==="approve"})};
+    ...(decision==="confirmed"?{providerEvidence:String(f.get("providerEvidence")??"")}:{approve:decision==="approve"})};
   }else if(root==="users"){
    const action=String(f.get("action")),fields:Record<string,string>={};for(const [k,v]of f)if(k.startsWith("field:")&&typeof v==="string")fields[k.slice(6)]=v;
    data={action,reason:String(f.get("reason")??""),...(action==="delete"?{confirmation:String(f.get("confirmation")??"")} : {}),...(action==="edit"?{fields}:{})};
@@ -428,21 +430,29 @@ async function controlPage(request:Request,env:Env,session:string,section:string
  if(!r.response.ok||!r.body)return page(env.APP_ENV,titles[root]??ui("Карточка"),ui('<p class="notice">Не удалось загрузить данные. Проверьте подключение сервера и миграции.</p>'));
  const d=r.body;let body="";const tbl=(rows:Row[],cols:string[],link?:{key:string;path:string;suffix?:string})=>table(rows??[],cols,link);
  if(section==="finance/refunds"){
+  const canDecide=d.reviewAuthority==="allowed";
   body=ui`<p><a href="/finance">Финансы</a></p>`+panel(ui("Запросы на возврат"),
-   (!d.canDecide?ui('<p class="notice">Для решения войдите в панель заново.</p>'):"")+
+   (d.reviewAuthority==="reauth"?ui('<p class="notice">Подтвердите вход с 2FA в JURO и войдите в панель заново.</p>')
+    : !canDecide?ui('<p class="notice">Для решения требуется право подтверждать возвраты.</p>'):"")+
    (d.requests.length ? d.requests.map((row:Row)=>ui`<article class="panel">
     <h3>${escape(row.subject)} · ${value(Number(row.amount_minor)/100)} ${escape(row.currency)}</h3>
     <p>${escape(row.request_reason)}</p><p>${escape(row.product)} · ${escape(row.payment_status)} · ${escape(row.status)} · <a href="/support/${escape(row.ticket_id)}">Обращение</a></p>
-    <p class="small">Заказ ${escape(row.order_id)} · CLICK ${escape(row.click_payment_document_id)}</p>
+    <p class="small"><a href="/finance/payments/${escape(row.id)}">Платёж</a> · Заказ ${escape(row.order_id)} · CLICK ${escape(row.click_payment_document_id)}</p>
+    ${row.term_start && row.term_end ? ui`<p>Период ${escape(row.term_start)} — ${escape(row.term_end)}. Использовано за период — ответов ${value(row.answers_used)}, черновиков ${value(row.drafts_used)}, страниц ${value(row.pages_used)}.</p>` : ""}
+    ${row.adjustment_kind && row.adjustment_kind!=="upgrade" ? ui`<p>Дополнительный пакет — ${value(row.adjustment_units)} единиц.</p>` : ""}
+    ${row.order_type==="LAWYER_HANDOFF" ? ui`<p>${row.handoff_delivered?"Доступ был предоставлен":"Доступ не предоставлен"} · документов ${value(row.handoff_documents)}</p>` : ""}
+    ${row.proposal_status ? ui`<p>Статус предложения — ${escape(row.proposal_status)}</p>` : ""}
+    ${row.settlement_status ? ui`<p>Расчёты с юристом — ${escape(row.settlement_status)}</p>` : ""}
+    ${row.status==="requested" ? ui`<p>${row.merchant_review_available ? "Проверьте условия возврата платежа в CLICK." : "Возврат через API сейчас недоступен. Одобренный запрос поступит на сверку."}</p>` : ""}
     ${row.decision_reason?ui`<p>${escape(row.decision_reason)}</p>`:""}
     <p><a href="?check=${escape(row.id)}">Проверить статус в CLICK</a></p>
-    ${d.canDecide && row.status==="requested"?ui`<form method="post">${h}
+    ${canDecide && row.status==="requested"?ui`<form method="post">${h}
       <input type="hidden" name="paymentId" value="${escape(row.id)}">
       <label>Причина решения<textarea name="reason" required minlength="4" maxlength="2000"></textarea></label>
       <button name="decision" value="approve">Одобрить полный возврат</button>
       <button name="decision" value="decline">Отклонить</button>
     </form>`:""}
-    ${d.canDecide && ["processing","review"].includes(String(row.status))?ui`<form method="post">${h}
+    ${canDecide && ["processing","review"].includes(String(row.status))?ui`<form method="post">${h}
       <input type="hidden" name="paymentId" value="${escape(row.id)}">
       <label>Номер подтверждения возврата в CLICK<input name="providerEvidence" pattern="[A-Za-z0-9_-]{4,96}" required></label>
       <label>Сообщение клиенту<textarea name="reason" required minlength="4" maxlength="2000"></textarea></label>
@@ -450,6 +460,9 @@ async function controlPage(request:Request,env:Env,session:string,section:string
     </form>`:""}
    </article>`).join("") : ui("<p>Запросов пока нет.</p>")))+panel(ui("Платежи на сверке"),
      tbl(d.exceptions,["id","provider_status","click_payment_document_id","updated_at"]));
+ }else if(section.startsWith("finance/payments/")){
+  body=ui`<p><a href="/finance/refunds">Запросы на возврат</a></p>`+
+   panel(ui("Платёж"),tbl(d.payments,["id","workspace_id","subscription_id","amount_minor","currency","status","provider_payment_id","received_at"]));
  }else if(root==="overview"){
   const a=d.audience,pending=d.professionals.filter((p:Row)=>p.marketplace_status==="pending_review").reduce((s:number,p:Row)=>s+Number(p.count),0);
   const change=Number(a.previous_registrations)>0?ui`${Math.round((a.registrations/a.previous_registrations-1)*100)}% к предыдущему периоду`:ui("Нет базы сравнения");

@@ -6,7 +6,7 @@ import type { PoolClient } from "pg";
 import { confirmSubscriptionCheckout, createSubscriptionCheckout, readCheckoutOrder } from "../lib/billing/checkout-service";
 import { applyClickSubscriptionCallback, startClickSubscription } from "../lib/billing/click-subscriptions";
 import { withPostgresRollback } from "./helpers/postgres-rollback";
-import { decideClickRefund, requestClickRefund } from "../lib/billing/click-refunds";
+import { clickRefundReviews, decideClickRefund, requestClickRefund } from "../lib/billing/click-refunds";
 import { workspaceEntitlements } from "../lib/billing/entitlements";
 
 test("CLICK captures each paid month once, retains the anniversary and permits a single staff-approved refund", async () => {
@@ -102,5 +102,24 @@ test("CLICK captures each paid month once, retains the anniversary and permits a
     assert.ok("merchant_prepare_id" in prepared);
     assert.equal((await applyClickSubscriptionCallback("11",{...extra,prepareId:Number(prepared.merchant_prepare_id)},"complete",renewalDay,run)).error,0);
     assert.equal((await workspaceEntitlements(db,workspaceId,renewalDay)).limits.answers,200);
+    const topupPaymentId = await db.prepare("SELECT payment_id FROM payment_attempts WHERE order_id=?")
+      .bind(topup.order.id).first<string>("payment_id");
+    assert.ok(topupPaymentId);
+    const existingTicket = randomUUID();
+    await client.query(`INSERT INTO support_tickets
+      (id,workspace_id,requester_user_id,subject,category,severity,status,created_at,updated_at)
+      VALUES($1,$2,$3,'Earlier question','other','normal','open',$4,$4)`, [existingTicket,workspaceId,userId,at]);
+    const topupRefund = {...message,paymentId:topupPaymentId,ticketId:existingTicket,message:"Please review my answers top-up."};
+    await assert.rejects(requestClickRefund({...topupRefund,ticketId:randomUUID()},run),{code:"TICKET_UNAVAILABLE"});
+    assert.equal(await requestClickRefund(topupRefund,run),existingTicket);
+    assert.equal(await requestClickRefund(topupRefund,run),existingTicket);
+    assert.equal((await client.query("SELECT count(*)::int AS count FROM support_messages WHERE ticket_id=$1", [existingTicket])).rows[0].count,1);
+    await client.query(`INSERT INTO subscription_usage
+      (workspace_id,user_id,metric,operation_id,request_hash,period_start,period_end,units,status)
+      VALUES($1,$2,'pages','review-fixture','input-hash','2027-01-31T07:00:00.000Z','2027-02-28T07:00:00.000Z',20,'consumed')`,[workspaceId,userId]);
+    const evidence = (await clickRefundReviews(sql => client.query(sql))).find(row => row.id === topupPaymentId);
+    assert.equal(evidence?.request_reason,topupRefund.message);
+    assert.equal(Number(evidence?.adjustment_units),100);
+    assert.equal(Number(evidence?.pages_used),20);
   });
 });
