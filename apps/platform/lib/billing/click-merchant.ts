@@ -9,10 +9,17 @@ export function clickMerchantCredentials(serviceId?: string) {
   return shop && userId && /^\d+$/.test(userId) ? { ...shop, userId } : null;
 }
 
-type MerchantCredentials = NonNullable<ReturnType<typeof clickMerchantCredentials>>;
-type MerchantResult = { error_code?: number; payment_id?: string; paymentId?: string; qrCodeURL?: string };
+export function clickReversalCredentials(serviceId?: string) {
+  const standard = clickCredentials();
+  const approved = serviceId === standard?.serviceId ? process.env.CLICK_PRODUCTION_APPROVED
+    : process.env.CLICK_SPLIT_PRODUCTION_APPROVED;
+  return approved === "true" ? clickMerchantCredentials(serviceId) : null;
+}
 
-async function clickPaymentRequest(credentials: MerchantCredentials, path: "reversal" | "ofd_data", paymentDocumentId: string, method: "DELETE" | "GET") {
+type MerchantCredentials = NonNullable<ReturnType<typeof clickMerchantCredentials>>;
+type MerchantResult = { error_code?: number; payment_id?: string; payment_status?: number; paymentId?: string; qrCodeURL?: string };
+
+async function clickPaymentRequest(credentials: MerchantCredentials, path: "reversal" | "ofd_data" | "status", paymentDocumentId: string, method: "DELETE" | "GET") {
   if (!/^\d{1,19}$/.test(paymentDocumentId)) return null;
   const timestamp = String(Math.floor(Date.now() / 1000));
   const digest = createHash("sha1").update(timestamp + credentials.secret).digest("hex");
@@ -31,6 +38,14 @@ async function clickPaymentRequest(credentials: MerchantCredentials, path: "reve
 export async function reverseClickPayment(credentials: MerchantCredentials, paymentDocumentId: string): Promise<boolean> {
   const result = await clickPaymentRequest(credentials,"reversal",paymentDocumentId,"DELETE");
   return result?.error_code === 0 && result.payment_id === paymentDocumentId;
+}
+
+export async function clickPaymentStatus(serviceId: string, paymentDocumentId: string) {
+  const credentials = clickMerchantCredentials(serviceId);
+  if (credentials?.serviceId !== serviceId) return null;
+  const result = await clickPaymentRequest(credentials,"status",paymentDocumentId,"GET");
+  if (result?.error_code !== 0 || result.payment_id !== paymentDocumentId || !Number.isInteger(result.payment_status)) return null;
+  return result.payment_status;
 }
 
 export async function clickFiscalReceipt(credentials: MerchantCredentials, paymentDocumentId: string) {

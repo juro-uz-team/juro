@@ -43,8 +43,12 @@ export const GET = withApiErrors(async function GET(request: Request) {
           EXISTS(SELECT 1 FROM payment_attempts a JOIN marketplace_orders o ON o.id=a.order_id
             WHERE a.payment_id=p.id AND a.provider='click' AND o.customer_user_id=?) AS clickPurchase
          FROM payments p LEFT JOIN click_refund_requests r ON r.payment_id=p.id
-         WHERE p.workspace_id=? AND ?::boolean ORDER BY p.created_at DESC LIMIT 30`,
-      ).bind(user.id, workspace.id, workspace.role === "owner"),
+         WHERE p.workspace_id=? AND (?::boolean OR EXISTS(
+           SELECT 1 FROM payment_attempts a JOIN marketplace_orders o ON o.id=a.order_id
+           WHERE a.payment_id=p.id AND a.provider='click' AND o.customer_user_id=?
+             AND o.order_type IN ('LEGAL_SERVICE','LAWYER_HANDOFF')
+         )) ORDER BY p.created_at DESC LIMIT 30`,
+      ).bind(user.id, workspace.id, workspace.role === "owner", user.id),
     ]),
     workspaceEntitlements(db, workspace.id),
   ]);

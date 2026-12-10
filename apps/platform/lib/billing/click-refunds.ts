@@ -1,6 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { transaction } from "../practice/access";
-import { clickMerchantCredentials, reverseClickPayment } from "./click-merchant";
+import { clickReversalCredentials, reverseClickPayment } from "./click-merchant";
 import { BillingDomainError } from "./checkout-service";
 
 export async function requestClickRefund(input: {
@@ -11,7 +11,7 @@ export async function requestClickRefund(input: {
       JOIN payment_attempts a ON a.payment_id=p.id AND a.provider='click'
       JOIN marketplace_orders o ON o.id=a.order_id
       JOIN workspace_members m ON m.workspace_id=o.workspace_id AND m.user_id=o.customer_user_id AND m.status='active'
-      WHERE p.id=$1 AND o.workspace_id=$2 AND o.customer_user_id=$3 AND (m.role='owner' OR o.order_type='LEGAL_SERVICE')
+      WHERE p.id=$1 AND o.workspace_id=$2 AND o.customer_user_id=$3 AND (m.role='owner' OR o.order_type IN ('LEGAL_SERVICE','LAWYER_HANDOFF'))
       FOR UPDATE OF p`, [input.paymentId,input.workspaceId,input.userId])).rows[0];
     if (!payment) throw new BillingDomainError("ORDER_UNAVAILABLE",404,"Payment not found.");
     const existing = (await client.query("SELECT ticket_id FROM click_refund_requests WHERE payment_id=$1", [payment.id])).rows[0];
@@ -29,7 +29,7 @@ export async function requestClickRefund(input: {
 }
 
 export async function decideClickRefund(input: { paymentId: string; reviewer: string; approve: boolean; reason: string },
-  run = transaction, reverse = reverseClickPayment, merchantCredentials = clickMerchantCredentials,
+  run = transaction, reverse = reverseClickPayment, merchantCredentials = clickReversalCredentials,
 ) {
   const reserved = await run(async client => {
     const payment = (await client.query(`SELECT p.id,p.workspace_id,p.status,r.ticket_id,r.status AS request_status,
@@ -51,11 +51,23 @@ export async function decideClickRefund(input: { paymentId: string; reviewer: st
   const {credentials} = reserved;
   if (reserved.status !== "processing" || !credentials) return reserved.status;
   const confirmed = await reverse(credentials, reserved.payment.click_payment_document_id).catch(() => false);
+  if (!confirmed) {
+    await run(client => client.query("UPDATE click_refund_requests SET status='review' WHERE payment_id=$1 AND status='processing'", [input.paymentId]));
+    return "review";
+  }
+  return recordConfirmedClickRefund(input,run);
+}
+
+export async function recordConfirmedClickRefund(input: {paymentId:string;reviewer:string;reason:string;providerEvidence?:string}, run = transaction) {
   return run(async client => {
-    await client.query("SELECT id FROM workspaces WHERE id=$1 FOR UPDATE", [reserved.payment.workspace_id]);
-    if (!confirmed) {
-      await client.query("UPDATE click_refund_requests SET status='review' WHERE payment_id=$1 AND status='processing'", [input.paymentId]);
-      return "review";
+    const workspace = (await client.query("SELECT workspace_id FROM payments WHERE id=$1", [input.paymentId])).rows[0];
+    if (!workspace) throw new BillingDomainError("ORDER_UNAVAILABLE",404,"Payment not found.");
+    await client.query("SELECT id FROM workspaces WHERE id=$1 FOR UPDATE", [workspace.workspace_id]);
+    const request = (await client.query(`SELECT ticket_id,status FROM click_refund_requests
+      WHERE payment_id=$1 FOR UPDATE`,[input.paymentId])).rows[0];
+    if (request?.status === "refunded") return "refunded";
+    if (!request || !(request.status === "processing" || (input.providerEvidence && request.status === "review"))) {
+      throw new BillingDomainError("ORDER_NOT_CONFIRMABLE",409,"Refund has not been approved.");
     }
     const at = new Date().toISOString();
     const payment = (await client.query(`UPDATE payments SET status='refunded',updated_at=$2 WHERE id=$1 AND status='settled' RETURNING amount_minor`, [input.paymentId,at])).rows[0];
@@ -79,7 +91,11 @@ export async function decideClickRefund(input: { paymentId: string; reviewer: st
       FROM click_handoff_orders h WHERE h.order_id=$1 AND h.grant_id=g.id AND g.revoked_at IS NULL`,[original.order_id,at]);
     await client.query(`UPDATE lawyer_requests r SET status='access_revoked',updated_at=$2
       FROM click_handoff_orders h WHERE h.order_id=$1 AND h.request_id=r.id AND r.status='access_granted'`,[original.order_id,at]);
-    await recordOutcome(client,reserved.payment.ticket_id,input.reviewer,input.reason);
+    if (input.providerEvidence) await client.query(`INSERT INTO workspace_audit_events
+      (id,workspace_id,actor_user_id,entity_type,entity_id,action,metadata_json,created_at)
+      VALUES($1,$2,$3,'payment',$4,'click_refund_provider_confirmed',$5,$6)`,
+      [randomUUID(),workspace.workspace_id,input.reviewer,input.paymentId,JSON.stringify({providerEvidence:input.providerEvidence}),at]);
+    await recordOutcome(client,request.ticket_id,input.reviewer,input.reason);
     return "refunded";
   });
 }

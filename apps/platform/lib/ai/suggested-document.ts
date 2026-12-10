@@ -2,7 +2,7 @@ import type { SqlDatabase } from "../storage/database";
 import { z } from "zod";
 import { workspaceEntitlements } from "../billing/entitlements";
 import { resolvedDocument } from "../document-builder/registry/published";
-import { templateAvailableOnPlan, templateLanguages } from "../document-builder/template-access";
+import { templateAvailableOnPlan, templateLanguages, verifiedTemplatePractitioner } from "../document-builder/template-access";
 import type { DocumentDefinition, QuestionnaireField } from "../document-builder/registry";
 import { createQuestionnaireAnswers, localize, setAnswer } from "../document-builder/registry/engine";
 import { createConfiguredDocument } from "../document-builder/storage/configured-documents";
@@ -116,7 +116,8 @@ async function suggestionContext(row: StoredSuggestedDocumentMessage, input: Sug
     resolvedDocument(suggested.templateCode, undefined, input.db), workspaceEntitlements(input.db, input.workspaceId),
   ]);
   const language = input.locale === "uz" ? "uz" : "ru";
-  if (!definition || terms.readOnly || !templateAvailableOnPlan(definition, terms.planCode) || !templateLanguages(definition).includes(language)) {
+  const verified = Boolean(definition?.allowedPlans?.includes("lawyer") && await verifiedTemplatePractitioner(input.db,input.userId));
+  if (!definition || terms.readOnly || !templateAvailableOnPlan(definition, terms.planCode, verified) || !templateLanguages(definition).includes(language)) {
     throw new AiSuggestedDocumentError("AI_SUGGESTED_DOCUMENT_UNAVAILABLE");
   }
   return {definition,reason:suggested.reason,caseId:row.caseId,answer:result};

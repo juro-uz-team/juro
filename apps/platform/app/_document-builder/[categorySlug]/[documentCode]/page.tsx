@@ -16,7 +16,7 @@ export default async function ConfiguredDocumentPage({ params, workspaceId, acco
   const user = await getChatGPTUser();
   const terms = await templateWorkspaceTerms(user, workspaceId, accountType);
   const languages = templateLanguages(definition);
-  if (terms?.readOnly || !templateAvailableOnPlan(definition, terms?.planCode ?? "free") || languages.length === 0) notFound();
+  if (terms?.readOnly || !templateAvailableOnPlan(definition, terms?.planCode ?? "free", terms?.verifiedPractitioner) || languages.length === 0) notFound();
   const returnTo = `/document-builder/${categorySlug}/${documentCode}`;
   if (definition.specialBuilder === "receipt" && !definition.version.startsWith("control-")) {
     return <DocumentBuilderLoader initialUser={user} signInPath={chatGPTSignInPath(`${returnTo}?resume=1`)}/>;

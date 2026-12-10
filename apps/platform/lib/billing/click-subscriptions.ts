@@ -51,7 +51,7 @@ async function approvedSplitTarget(client: PoolClient, sale: Sale) {
       JOIN lawyer_profiles l ON l.id=p.lawyer_profile_id AND l.user_id=p.lawyer_user_id
       JOIN click_marketplace_payees y ON y.lawyer_profile_id=l.id AND y.enabled AND y.counterparty_id=s.lawyer_counterparty_id
       JOIN lawyer_access_grants g ON g.lawyer_request_id=p.lawyer_request_id AND g.lawyer_user_id=p.lawyer_user_id
-        AND g.revoked_at IS NULL AND (g.expires_at IS NULL OR g.expires_at>now()::text)
+        AND g.revoked_at IS NULL AND (g.expires_at IS NULL OR g.expires_at::timestamptz>now())
       WHERE s.order_id=$1 AND p.client_user_id=$3 AND p.workspace_id=$4 AND p.status='ACCEPTED'
         AND l.status='public_approved' AND l.marketplace_status='public_approved'
         AND case_visible_to(p.case_id,$3)
@@ -266,7 +266,7 @@ export async function applyClickSubscriptionCallback(service: string, event: Cli
     await client.query(`INSERT INTO payment_provider_events(id,provider,provider_event_id,event_type,payload_sha256,signature_verified,internal_status,order_id,payment_attempt_id,received_at,processed_at)
       VALUES($1,'click',$2,'payment.funded',$3,1,'processed',$4,$5,$6,$6)`,
     [randomUUID(), service + ":" + event.transactionId, createHash("sha256").update(body).digest("hex"), sale.id, attempt.id, at]);
-    await postClickCapture(client, sale, paymentId, fulfilled, at);
+    await postClickCapture(client, sale, paymentId, fulfilled, at, splitOffer?.lawyer_profile_id);
     if (!fulfilled) await notifyClickCustomer(client, sale, "click_payment_under_review", at);
     return clickReply(0, event, recorded.prepare_id);
   });
@@ -288,7 +288,7 @@ async function notifyClickCustomer(client: PoolClient, sale: Sale, kind: "click_
     FROM user_profiles u WHERE u.id=$11`, [randomUUID(),sale.workspace_id,kind,...copy.flat(),at,sale.customer_user_id]);
 }
 
-async function postClickCapture(client: PoolClient, sale: Sale, paymentId: string, fulfilled: boolean, at: string) {
+async function postClickCapture(client: PoolClient, sale: Sale, paymentId: string, fulfilled: boolean, at: string, lawyerProfileId?: string) {
   const ledgerId = `click:capture:${paymentId}`;
   const [base, vat] = [sale.juro_base_amount_minor, sale.juro_vat_amount_minor];
   await client.query(`INSERT INTO ledger_transactions(id,external_id,workspace_id,order_id,payment_id,transaction_type,status,idempotency_key,occurred_at,created_at,updated_at)
@@ -300,13 +300,15 @@ async function postClickCapture(client: PoolClient, sale: Sale, paymentId: strin
   for (const [i, [code, side, amount]] of lines.entries()) {
     if (!amount) continue;
     const liability = code === "LAWYER_PAYABLE";
-    const beneficiary = liability ? sale.reference_id : "JURO";
+    const beneficiary = liability ? lawyerProfileId : "JURO";
     const owner = liability ? "lawyer" : "platform";
-    const accountId = `ledger:${owner}:${beneficiary}:${code}:UZS`;
+    const ledgerAccountId = `ledger:${owner}:${beneficiary}:${code}:UZS`;
     await client.query(`INSERT INTO ledger_accounts(id,owner_type,owner_id,code,currency,status,created_at)
-      VALUES($1,$2,$3,$4,'UZS','active',$5) ON CONFLICT(id) DO NOTHING`, [accountId,owner,beneficiary,code,at]);
+      VALUES($1,$2,$3,$4,'UZS','active',$5) ON CONFLICT(owner_type,owner_id,code,currency) DO NOTHING`, [ledgerAccountId,owner,beneficiary,code,at]);
+    const account = (await client.query<{id:string}>(`SELECT id FROM ledger_accounts
+      WHERE owner_type=$1 AND owner_id=$2 AND code=$3 AND currency='UZS'`, [owner,beneficiary,code])).rows[0]!;
     await client.query(`INSERT INTO ledger_entries(id,transaction_id,account_id,sequence,side,amount_minor,memo,created_at)
-      VALUES($1,$2,$3,$4,$5,$6,'CLICK payment capture',$7)`, [`${ledgerId}:${i}`, ledgerId, accountId, i + 1, side, amount, at]);
+      VALUES($1,$2,$3,$4,$5,$6,'CLICK payment capture',$7)`, [`${ledgerId}:${i}`, ledgerId, account.id, i + 1, side, amount, at]);
   }
   await client.query(`UPDATE ledger_transactions SET status='posted',debit_total_minor=$2,credit_total_minor=$2,
     posted_at=$3,updated_at=$3,version=version+1 WHERE id=$1`, [ledgerId, sale.total_amount_minor, at]);

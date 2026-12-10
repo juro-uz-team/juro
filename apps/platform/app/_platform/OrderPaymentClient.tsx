@@ -24,7 +24,7 @@ const paymentCopy = {
 
 function money(value: number, locale: PlatformLocale) {
   const numberLocale = { ru: "ru-RU", uz: "uz-UZ", en: "en-GB" }[locale];
-  return `${new Intl.NumberFormat(numberLocale, { maximumFractionDigits: 0 }).format(value / 100)} ${paymentCopy[locale].currency}`;
+  return `${new Intl.NumberFormat(numberLocale, { maximumFractionDigits: 2 }).format(value / 100)} ${paymentCopy[locale].currency}`;
 }
 
 export function OrderPaymentClient({ locale, accountType, orderId, workspaceId }: { locale: PlatformLocale; accountType: AccountType; orderId: string; workspaceId?: string }) {
@@ -65,6 +65,17 @@ export function OrderPaymentClient({ locale, accountType, orderId, workspaceId }
 
   if (loading) return <div className="billing-loading" role="status"><LoaderCircle className="spin"/><span>{copy.loading}</span></div>;
   if (!view) return <section className="checkout-workspace"><p className="billing-error" role="alert"><CircleAlert/>{error}</p></section>;
+  const refunded = view.order.providerStatus === "refunded";
+  const review = view.order.providerStatus === "fulfilment_review" || view.paymentAttempt?.providerStatus === "reversal_review";
+  if (refunded || review) {
+    const label = refunded ? {ru:"Оплата возвращена",uz:"To‘lov qaytarildi",en:"Payment refunded"}[locale]
+      : {ru:"Оплата на сверке",uz:"To‘lov tekshirilmoqda",en:"Payment under review"}[locale];
+    return <section className="checkout-workspace workspace-page">
+      <WorkspaceTitle icon={<ShieldCheck />} title={label} />
+      <p>{money(view.order.totalAmountMinor,locale)} · {view.invoice?.invoiceNumber ?? view.order.id}</p>
+      <Link href={`${platformBasePath(locale,accountType,workspaceId)}/billing`}>{copy.returnToBilling}</Link>
+    </section>;
+  }
   const active = view.order.status === "ACTIVE" && (view.order.orderType === "LEGAL_SERVICE" || view.invoice?.status === "paid");
   const failed = view.paymentAttempt?.internalStatus === "failed";
   const basePath = platformBasePath(locale, accountType, workspaceId);
@@ -73,11 +84,11 @@ export function OrderPaymentClient({ locale, accountType, orderId, workspaceId }
     && view.paymentAttempt.checkoutUrl?.startsWith("https://my.click.uz/services/pay?");
   return <section className="checkout-workspace payment-status-workspace workspace-page">
     <Link className="checkout-back" href={`${basePath}/billing`}><ArrowLeft/>{copy.back}</Link>
-  <WorkspaceTitle icon={active ? <CheckCircle2 /> : <ShieldCheck />} title={active ? copy.confirmed : failed ? copy.declined : copy.confirmation} description={view.order.provider === "click" ? copy.awaitingDescription : active ? (service ? copy.serviceActive : copy.subscriptionActive) : copy.stagingDescription} />
+  <WorkspaceTitle icon={active ? <CheckCircle2 /> : <ShieldCheck />} title={active ? copy.confirmed : failed ? copy.declined : copy.confirmation} description={view.order.provider === "click" ? (active ? undefined : failed ? copy.providerRejected : copy.awaitingDescription) : active ? (service ? copy.serviceActive : copy.subscriptionActive) : copy.stagingDescription} />
     {hosted && <a className="payment-primary" href={view.paymentAttempt?.checkoutUrl}>CLICK</a>}
     {failed && view.order.provider === "click" && !service && <Link href={`${basePath}/checkout/${encodeURIComponent(orderId)}`}>{copy.checkAgain}</Link>}
     {error && <p className="billing-error" role="alert"><CircleAlert/>{error}</p>}
     <article className="payment-card"><div><span>{copy.amount}</span><strong>{money(view.order.totalAmountMinor, locale)}</strong></div><div><span>{copy.invoice}</span><strong>{view.invoice?.invoiceNumber ?? "—"}</strong></div><div><span>{copy.status}</span><strong>{active ? copy.paid : failed ? copy.rejected : copy.pending}</strong></div></article>
-    {active ? <div className="payment-actions"><Link className="payment-primary" href={`${basePath}/billing`}><CheckCircle2/>{copy.returnToBilling}</Link></div> : view.availability?.sandboxEnabled ? <div className="sandbox-panel"><div><small>STAGING SANDBOX</small><h2>{failed ? copy.repeatTest : copy.chooseProvider}</h2><p>{copy.sandboxDescription}</p></div><div className="sandbox-actions"><button type="button" disabled={Boolean(processing)} onClick={() => void authorize("FUNDED")}>{processing === "FUNDED" ? <LoaderCircle className="spin"/> : <CreditCard/>}{copy.testPay}</button><button type="button" className="secondary" disabled={Boolean(processing)} onClick={() => void authorize("DECLINED")}>{processing === "DECLINED" ? <LoaderCircle className="spin"/> : <CircleAlert/>}{copy.testDecline}</button></div></div> : <div className="billing-empty"><ShieldCheck/><div><h2>{copy.awaitingProvider}</h2><p>{copy.awaitingDescription}</p><button type="button" onClick={() => { setLoading(true); void load(); }}><RotateCcw/>{copy.checkAgain}</button></div></div>}
+    {active ? <div className="payment-actions"><Link className="payment-primary" href={`${basePath}/billing`}><CheckCircle2/>{copy.returnToBilling}</Link></div> : view.order.provider !== "click" && view.availability?.sandboxEnabled ? <div className="sandbox-panel"><div><small>STAGING SANDBOX</small><h2>{failed ? copy.repeatTest : copy.chooseProvider}</h2><p>{copy.sandboxDescription}</p></div><div className="sandbox-actions"><button type="button" disabled={Boolean(processing)} onClick={() => void authorize("FUNDED")}>{processing === "FUNDED" ? <LoaderCircle className="spin"/> : <CreditCard/>}{copy.testPay}</button><button type="button" className="secondary" disabled={Boolean(processing)} onClick={() => void authorize("DECLINED")}>{processing === "DECLINED" ? <LoaderCircle className="spin"/> : <CircleAlert/>}{copy.testDecline}</button></div></div> : <div className="billing-empty"><ShieldCheck/><div><h2>{copy.awaitingProvider}</h2><p>{copy.awaitingDescription}</p><button type="button" onClick={() => { setLoading(true); void load(); }}><RotateCcw/>{copy.checkAgain}</button></div></div>}
   </section>;
 }

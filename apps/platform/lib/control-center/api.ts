@@ -16,7 +16,8 @@ import { executeAccountDeletionPurge } from "../auth/account-deletion-purge";
 import { z } from "zod";
 import { database } from "../storage/connection";
 import { adminEmail, controlPrincipal, controlAudit } from "../auth/control-admin-auth";
-import { decideClickRefund } from "../billing/click-refunds";
+import { decideClickRefund, recordConfirmedClickRefund } from "../billing/click-refunds";
+import { clickPaymentStatus } from "../billing/click-merchant";
 import { createIdentityProtectionContext, prepareUserIdentityWrite, userIdentityWriteBindings, userIdentityById, resolveUserIdentity } from "../auth/identity-protection";
 import { getSelfHostedRuntime } from "../runtime/self-hosted";
 import { listAiRuntimeSettingsHistory } from "../ai/runtime-settings";
@@ -53,6 +54,14 @@ export async function handleControlCenter(request: Request): Promise<Response|nu
  try {
  if (request.method === "GET") {
  if (section === "session") return reply({email:principal.email,expiresAt:principal.expiresAt});
+ if (section === "finance/refunds" && url.searchParams.has("check")) {
+   const reference=z.uuid().parse(url.searchParams.get("check"));
+   const [payment]=await q(`SELECT c.service_id,c.click_payment_document_id FROM click_shop_payments c
+     JOIN payment_attempts a ON a.id=c.payment_attempt_id WHERE a.payment_id=$1 OR a.order_id=$1
+     ORDER BY a.created_at DESC LIMIT 1`,[reference]);
+   const providerStatus=payment ? await clickPaymentStatus(payment.service_id,payment.click_payment_document_id).catch(()=>null) : null;
+   return reply({providerStatus});
+ }
  if (section === "finance/refunds") return reply({
    canDecide:Boolean(principal.userId && Date.now()-Date.parse(principal.verifiedAt)<15*60*1000),
    requests:await q(`SELECT p.id,p.amount_minor,p.currency,p.status AS payment_status,r.status,r.ticket_id,
@@ -253,6 +262,11 @@ export async function handleControlCenter(request: Request): Promise<Response|nu
   const data:unknown=JSON.parse(raw);
   if(section==="finance/refunds") {
    if(!principal.userId || Date.now()-Date.parse(principal.verifiedAt)>=15*60*1000) return reply({code:"RECENT_ADMIN_VERIFICATION_REQUIRED"},403);
+   if(typeof data==="object" && data!==null && "providerEvidence" in data) {
+    const proof=z.object({paymentId:z.uuid(),providerEvidence:z.string().trim().regex(/^[a-zA-Z0-9_-]{4,96}$/),reason:z.string().trim().min(4).max(2000)}).strict().parse(data);
+    const outcome=await recordConfirmedClickRefund({...proof,reviewer:principal.userId});
+    return reply({status:outcome});
+   }
    const decision=z.object({paymentId:z.uuid(),approve:z.boolean(),reason:z.string().trim().min(4).max(2000)}).strict().parse(data);
    const outcome=await decideClickRefund({...decision,reviewer:principal.userId});
    await controlAudit(principal.email,decision.approve?"click_refund_approved":"click_refund_declined","payment",decision.paymentId,{outcome});

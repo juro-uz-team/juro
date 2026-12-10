@@ -360,7 +360,8 @@ async function controlPage(request:Request,env:Env,session:string,section:string
   if(!await csrf(request,1048576))return new Response(ui("Запрос отклонён"),{status:403,headers:securityHeaders()});
   const f=await request.formData();let data:unknown,endpoint=section;
   if(section==="finance/refunds"){
-   data={paymentId:String(f.get("paymentId")),approve:f.get("decision")==="approve",reason:String(f.get("reason")??"")};
+   data={paymentId:String(f.get("paymentId")),reason:String(f.get("reason")??""),
+    ...(f.get("decision")==="confirmed"?{providerEvidence:String(f.get("providerEvidence")??"")}:{approve:f.get("decision")==="approve"})};
   }else if(root==="users"){
    const action=String(f.get("action")),fields:Record<string,string>={};for(const [k,v]of f)if(k.startsWith("field:")&&typeof v==="string")fields[k.slice(6)]=v;
    data={action,reason:String(f.get("reason")??""),...(action==="delete"?{confirmation:String(f.get("confirmation")??"")} : {}),...(action==="edit"?{fields}:{})};
@@ -416,6 +417,12 @@ async function controlPage(request:Request,env:Env,session:string,section:string
   else if(r.response.ok)return redirect(root==="content"&&r.body?.articleId?`/content/${encodeURIComponent(r.body.articleId)}`:url.pathname+"?saved=1");
   if(!r.response.ok)notice=r.body?.code==="ADMIN_JURO_PROFILE_REQUIRED"?ui("Для этого действия требуется существующий профиль JURO с разрешённым e-mail администратора."):ui("Изменение не сохранено. Проверьте поля и состояние объекта.");
  }
+ const checkPayment=section==="finance/refunds"?url.searchParams.get("check"):null;
+ if(checkPayment && /^[a-f0-9-]{36}$/i.test(checkPayment)){
+  const result=await platform<{providerStatus:number|null}>(env,`/api/internal/admin/control/finance/refunds?check=${encodeURIComponent(checkPayment)}`,{session});
+  notice=result.body?.providerStatus==null?ui("Статус CLICK недоступен."):ui(`Код статуса CLICK: ${result.body.providerStatus}`);
+  url.searchParams.delete("check");
+ }
  const r=await platform<any>(env,`/api/internal/admin/control/${section}${url.search}`,{session});
  if(r.response.status===403)return redirect("/login",clearCookies());
  if(!r.response.ok||!r.body)return page(env.APP_ENV,titles[root]??ui("Карточка"),ui('<p class="notice">Не удалось загрузить данные. Проверьте подключение сервера и миграции.</p>'));
@@ -428,11 +435,18 @@ async function controlPage(request:Request,env:Env,session:string,section:string
     <p>${escape(row.request_reason)}</p><p>${escape(row.product)} · ${escape(row.payment_status)} · ${escape(row.status)} · <a href="/support/${escape(row.ticket_id)}">Обращение</a></p>
     <p class="small">Заказ ${escape(row.order_id)} · CLICK ${escape(row.click_payment_document_id)}</p>
     ${row.decision_reason?ui`<p>${escape(row.decision_reason)}</p>`:""}
+    <p><a href="?check=${escape(row.id)}">Проверить статус в CLICK</a></p>
     ${d.canDecide && row.status==="requested"?ui`<form method="post">${h}
       <input type="hidden" name="paymentId" value="${escape(row.id)}">
       <label>Причина решения<textarea name="reason" required minlength="4" maxlength="2000"></textarea></label>
       <button name="decision" value="approve">Одобрить полный возврат</button>
       <button name="decision" value="decline">Отклонить</button>
+    </form>`:""}
+    ${d.canDecide && ["processing","review"].includes(String(row.status))?ui`<form method="post">${h}
+      <input type="hidden" name="paymentId" value="${escape(row.id)}">
+      <label>Номер подтверждения возврата в CLICK<input name="providerEvidence" pattern="[A-Za-z0-9_-]{4,96}" required></label>
+      <label>Сообщение клиенту<textarea name="reason" required minlength="4" maxlength="2000"></textarea></label>
+      <button name="decision" value="confirmed">Зафиксировать подтверждённый возврат</button>
     </form>`:""}
    </article>`).join("") : ui("<p>Запросов пока нет.</p>")))+panel(ui("Платежи на сверке"),
      tbl(d.exceptions,["id","provider_status","click_payment_document_id","updated_at"]));

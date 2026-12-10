@@ -19,6 +19,7 @@ type AccountModuleRouteInput = {
   accountType: string;
   module: PlatformModule;
   planHint?: string;
+  clientConsultations?: boolean;
 };
 
 type BusinessModuleRouteInput = {
@@ -32,11 +33,11 @@ type BusinessModuleRouteInput = {
  * authentication and rendering path. Static routes exist only so their CSS
  * can be emitted with the module that needs it, rather than every workspace.
  */
-export async function renderAccountModuleRoute({ locale, accountType, module, planHint }: AccountModuleRouteInput) {
+export async function renderAccountModuleRoute({ locale, accountType, module, planHint, clientConsultations }: AccountModuleRouteInput) {
   if (!isLocale(locale) || !isAuthenticatedPlatformLocaleReady(locale) || !isAccountType(accountType) || !isPlatformModule(module)) notFound();
   const requestHeaders = await headers();
   const lawyerHost = isLawyerHostRequest(requestHeaders);
-  const query = planHint ? `?plan=${encodeURIComponent(planHint)}#plan-${encodeURIComponent(planHint)}` : "";
+  const query = planHint ? `?plan=${encodeURIComponent(planHint)}#plan-${encodeURIComponent(planHint)}` : clientConsultations ? "?view=client" : "";
   const user = await requireChatGPTUser(`/${locale}/${accountType}/${module}${query}`);
   const profile = await workspaceProfile(user.email);
   if (module === "billing" && profile?.accountType === "lawyer" && accountType === "individual") {
@@ -58,6 +59,7 @@ export async function renderAccountModuleRoute({ locale, accountType, module, pl
       accountType={accountType}
       module={module}
       verifiedLawyer={Boolean(profile && operationalLawyer(profile))}
+      clientConsultations={clientConsultations}
       userName={safeDisplayName(user.fullName ?? user.displayName)}
       publicUrlImportEnabled={publicUrlImportEnabled}
     />

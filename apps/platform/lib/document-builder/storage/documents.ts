@@ -17,7 +17,7 @@ export interface CreateDocumentInput {
 export async function createStoredDocument(user: UserProfile, input: CreateDocumentInput, workspaceId?: string | null): Promise<StoredDocument> {
   const db = requireDatabase();
   const workspace = await workspaceForContentEditor(user, workspaceId);
-  await assertTemplatePlan("0602001", input.answers.language === "uz-cyrl" ? "uz" : input.answers.language, workspace.id, db);
+  await assertTemplatePlan("0602001", input.answers.language === "uz-cyrl" ? "uz" : input.answers.language, workspace.id, db, user.id);
   await ensureTemplateSeed();
   const id = crypto.randomUUID();
   const now = isoNow();

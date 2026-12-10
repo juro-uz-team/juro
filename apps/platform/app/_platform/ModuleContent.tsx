@@ -1,5 +1,6 @@
 
 import { WorkspaceTitle } from "./WorkspaceTitle";
+import Link from "next/link";
 import { UserRound } from "lucide-react";
 import type {
   AccountType,
@@ -143,6 +144,7 @@ export function ModuleContent({
   workspaceId,
   publicUrlImportEnabled,
   verifiedLawyer = false,
+  clientConsultations = false,
 }: {
   locale: PlatformLocale;
   accountType: AccountType;
@@ -151,11 +153,19 @@ export function ModuleContent({
   workspaceId?: string;
   publicUrlImportEnabled: boolean;
   verifiedLawyer?: boolean;
+  clientConsultations?: boolean;
 }) {
   if (verifiedLawyer && module === "dashboard")
     return <LawyerDashboardClient locale={locale} userName={userName} />;
-  if (verifiedLawyer && module === "consultations")
-    return <LawyerHubClient locale={locale} />;
+  if (verifiedLawyer && module === "consultations") {
+    const label = clientConsultations
+      ? {ru:"Работа юриста",uz:"Yurist ishlari",en:"Lawyer work"}[locale]
+      : {ru:"Мои консультации как клиента",uz:"Mijoz sifatidagi maslahatlarim",en:"My consultations as a client"}[locale];
+    return <>
+      <Link href={`/${locale}/lawyer/consultations${clientConsultations ? "" : "?view=client"}`} className="checkout-back">{label}</Link>
+      {clientConsultations ? <ConsultationsClient locale={locale} accountType={accountType} /> : <LawyerHubClient locale={locale} />}
+    </>;
+  }
   if (verifiedLawyer && module === "calendar")
     return <LawyerScheduleClient locale={locale} />;
   if (module === "action-plan")

@@ -79,7 +79,7 @@ export async function createConfiguredDocument(
 ): Promise<GenericStoredDocument> {
   const db = dependencies.db ?? requireDatabase();
   const workspace = dependencies.workspace ?? await workspaceForContentEditor(user);
-  await assertTemplatePlan(input.definition.code, input.language, workspace.id, db);
+  await assertTemplatePlan(input.definition.code, input.language, workspace.id, db, user.id);
   await ensureConfiguredTemplateSeed(input.definition, db);
   const id = crypto.randomUUID();
   const now = isoNow();

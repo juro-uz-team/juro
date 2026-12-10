@@ -343,7 +343,7 @@ export async function confirmSubscriptionCheckout(
   const view = await readCheckoutOrder(db, actor, orderId);
   if (!view) throw new BillingDomainError("ORDER_UNAVAILABLE", 404, "Заказ недоступен / Buyurtma mavjud emas.");
   const order = view.order;
-  if (order.orderType !== "SUBSCRIPTION" || !view.pricingSnapshot || !view.invoice) {
+  if (order.provider === "click" || order.orderType !== "SUBSCRIPTION" || !view.pricingSnapshot || !view.invoice) {
     throw new BillingDomainError("ORDER_NOT_CONFIRMABLE", 409, "Заказ нельзя подтвердить / Buyurtmani tasdiqlab bo‘lmaydi.");
   }
   const retryAfterFailure = Boolean(
@@ -352,6 +352,10 @@ export async function confirmSubscriptionCheckout(
     && view.paymentAttempt?.internalStatus === "failed",
   );
   if (order.acceptedPricingSnapshotId && !retryAfterFailure) return view;
+  const retired = await db.prepare(`SELECT 1 AS retired FROM order_items i
+    JOIN subscription_plan_versions v ON v.id=i.reference_id JOIN subscription_plans p ON p.id=v.plan_id
+    WHERE i.order_id=? AND p.code='lawyer' LIMIT 1`).bind(orderId).first("retired");
+  if (retired) throw new BillingDomainError("PLAN_UNAVAILABLE", 404, "This plan has been retired.");
   if (!retryAfterFailure && order.status !== "PRICED") throw new BillingDomainError("ORDER_NOT_CONFIRMABLE", 409, "Заказ уже изменился / Buyurtma holati o‘zgargan.");
   if (typeof order.expiresAt === "string" && Date.parse(order.expiresAt) <= now.getTime()) {
     throw new BillingDomainError("ORDER_EXPIRED", 409, "Расчёт истёк / Hisob muddati tugagan.");
@@ -381,11 +385,11 @@ export async function confirmSubscriptionCheckout(
   const auditId = `checkout-confirmed:${orderId}`;
   const orderUpdate = retryAfterFailure
     ? db.prepare(`UPDATE marketplace_orders SET provider_status='created',failed_at=NULL,version=version+1,updated_at=?
-        WHERE id=? AND workspace_id=? AND customer_user_id=? AND status='AWAITING_PAYMENT' AND accepted_pricing_snapshot_id=?`)
+        WHERE id=? AND workspace_id=? AND customer_user_id=? AND status='AWAITING_PAYMENT' AND provider='sandbox' AND accepted_pricing_snapshot_id=?`)
       .bind(at, orderId, actor.workspaceId, actor.userId, snapshotId)
     : db.prepare(`UPDATE marketplace_orders SET accepted_pricing_snapshot_id=?,total_amount_minor=?,
         status='AWAITING_PAYMENT',provider='sandbox',provider_status='created',version=version+1,updated_at=?
-        WHERE id=? AND workspace_id=? AND customer_user_id=? AND status='PRICED' AND accepted_pricing_snapshot_id IS NULL`)
+        WHERE id=? AND workspace_id=? AND customer_user_id=? AND status='PRICED' AND provider IS NULL AND accepted_pricing_snapshot_id IS NULL`)
       .bind(snapshotId, totalAmountMinor, at, orderId, actor.workspaceId, actor.userId);
   await db.batch([
     orderUpdate,

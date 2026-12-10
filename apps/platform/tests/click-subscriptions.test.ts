@@ -3,7 +3,7 @@ import { randomUUID } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import test from "node:test";
 import type { PoolClient } from "pg";
-import { createSubscriptionCheckout, readCheckoutOrder } from "../lib/billing/checkout-service";
+import { confirmSubscriptionCheckout, createSubscriptionCheckout, readCheckoutOrder } from "../lib/billing/checkout-service";
 import { applyClickSubscriptionCallback, startClickSubscription } from "../lib/billing/click-subscriptions";
 import { withPostgresRollback } from "./helpers/postgres-rollback";
 import { decideClickRefund, requestClickRefund } from "../lib/billing/click-refunds";
@@ -50,6 +50,9 @@ test("CLICK captures each paid month once, retains the anniversary and permits a
       const quote = await createSubscriptionCheckout(db, actor, { requestId: randomUUID(), planVersionId, provider: "click" }, now);
       const orderId = String(quote.order.id);
       assert.equal(quote.order.totalAmountMinor, 4_990_000);
+      await assert.rejects(confirmSubscriptionCheckout(db, actor, orderId, {
+        requestId:randomUUID(),renewalMode:"ONE_TIME",checkoutUrl:"/sandbox",
+      }, now), {code:"ORDER_NOT_CONFIRMABLE"});
       const url = await startClickSubscription({ ...actor, orderId, returnUrl: "https://app.example.invalid/order" }, { merchantId: "7", serviceId: "11" }, now, run);
       const event = { error: 0 as const, reference: new URL(url).searchParams.get("transaction_param")!, amountMinor: 4_990_000,
         transactionId: `600400${i}`, paymentDocumentId: `800100${i}`, providerError: 0, prepareId: null };
@@ -84,5 +87,20 @@ test("CLICK captures each paid month once, retains the anniversary and permits a
     assert.equal(verifiedReversals,1);
     assert.equal((await workspaceEntitlements(db,workspaceId,new Date("2027-02-25T07:00:00.000Z"))).planCode,"starter");
     assert.equal((await workspaceEntitlements(db,workspaceId,new Date("2027-03-01T07:00:00.000Z"))).planCode,"free");
+    const renewalDay = new Date("2027-02-25T07:00:00.000Z");
+    const next = await createSubscriptionCheckout(db,actor,{requestId:randomUUID(),planVersionId,provider:"click"},renewalDay);
+    assert.equal(next.delivery?.through,"2027-03-31T07:00:00.000Z");
+    const topup = await createSubscriptionCheckout(db,actor,{requestId:randomUUID(),planVersionId,provider:"click",adjustment:"answers"},renewalDay);
+    assert.equal(topup.order.totalAmountMinor,1_500_000);
+    assert.equal(topup.delivery?.through,"2027-02-28T07:00:00.000Z");
+    const url = await startClickSubscription({...actor,orderId:String(topup.order.id),returnUrl:"https://app.example.invalid/order"},
+      {merchantId:"7",serviceId:"11"},renewalDay,run);
+    const extra = {error:0 as const,reference:new URL(url).searchParams.get("transaction_param")!,amountMinor:1_500_000,
+      transactionId:"6004003",paymentDocumentId:"8001003",providerError:0,prepareId:null};
+    const prepared = await applyClickSubscriptionCallback("11",extra,"prepare",renewalDay,run);
+    assert.equal(prepared.error,0);
+    assert.ok("merchant_prepare_id" in prepared);
+    assert.equal((await applyClickSubscriptionCallback("11",{...extra,prepareId:Number(prepared.merchant_prepare_id)},"complete",renewalDay,run)).error,0);
+    assert.equal((await workspaceEntitlements(db,workspaceId,renewalDay)).limits.answers,200);
   });
 });

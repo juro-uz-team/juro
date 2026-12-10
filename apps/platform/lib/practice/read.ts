@@ -14,7 +14,7 @@ import { tashkentToday } from "../platform/calendar";
 import { currencyScales } from "./money";
 import { hasAiConfiguration } from "../document-builder/ai/openai";
 import { matterScopeFor } from "./case-scope";
-import { juroMaterial } from "./juro";
+import { juroMaterial, practiceMaterialScope } from "./juro";
 
 export const matterScope = matterScopeFor();
 const values = (actor: Actor) => [actor.workspaceId, actor.role, actor.userId];
@@ -340,6 +340,7 @@ export async function readPractice(
         search,
         `SELECT d.id,d.title,d.language,'material' AS kind,d.updated_at,d.title AS search FROM documents d JOIN practice_matters m ON m.case_id=d.case_id JOIN cases c ON c.id=m.case_id AND c.workspace_id=d.workspace_id
         WHERE m.workspace_id=$1 AND ${matterScope}${caseCondition} AND NOT EXISTS(SELECT 1 FROM practice_documents WHERE document_id=d.id)
+        AND ${practiceMaterialScope()}
         AND (d.owner_user_id=$3 OR ($2<>'client' AND d.owner_user_id=c.owner_user_id) OR EXISTS(SELECT 1 FROM document_collaborators dc WHERE dc.document_id=d.id AND dc.user_id=$3 AND dc.can_view=1 AND dc.invitation_status='accepted' AND dc.status IN ('active','opened','confirmed') AND dc.revoked_at IS NULL))`,
         args,
         { updated: "updated_at DESC,id", title: "title,id" },

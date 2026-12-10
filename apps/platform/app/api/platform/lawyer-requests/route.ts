@@ -1,5 +1,6 @@
 import { parseJsonRequest } from "../../../../lib/auth/input";
 import { workspaceEntitlements } from "../../../../lib/billing/entitlements";
+import { clickSalesAvailable } from "../../../../lib/billing/click-shop";
 import { assertSafeWrite, requireApiUser, withApiErrors } from "../../../../lib/document-builder/auth/api";
 import { isoNow } from "../../../../lib/document-builder/storage/db";
 import { requireDatabase, runtimeEnv } from "../../../../lib/document-builder/storage/runtime";
@@ -87,7 +88,7 @@ export const POST = withApiErrors(async function POST(request: Request) {
     ).bind(requestId, workspace.id, parsed.data.caseId, user.id, lawyer?.id ?? null, status, parsed.data.anonymizedSummary, JSON.stringify({
       scope: "case",
       consentVersion: "2026-07-31",
-      paidTransfer: "required",
+      ...(clickSalesAvailable() ? { paidTransfer: "required" } : {}),
       serviceCode: parsed.data.serviceCode ?? null,
       preferredFormat: parsed.data.preferredFormat ?? null,
       proposedStartsAt: parsed.data.proposedStartsAt ?? null,
