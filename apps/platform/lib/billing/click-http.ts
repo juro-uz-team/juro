@@ -15,7 +15,7 @@ export async function clickCallbackResponse(request: Request, action: "0" | "1")
   const rawId = (JSON as unknown as { rawJSON(value: string): unknown }).rawJSON(event.transactionId);
   try {
     return Response.json({
-      ...await applyClickSubscriptionCallback(credentials.serviceId, event, body.text), click_trans_id: rawId,
+      ...await applyClickSubscriptionCallback(credentials.serviceId,event,body.text,undefined,undefined,false,{enforceAvailability:true}), click_trans_id: rawId,
     }, {
       headers: { "cache-control": "no-store" },
     });

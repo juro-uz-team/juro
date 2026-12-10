@@ -1,5 +1,5 @@
 import { readCheckoutOrder } from "../../../../lib/billing/checkout-service";
-import { clickSalesAvailable } from "../../../../lib/billing/click-shop";
+import { clickCheckoutScope } from "../../../../lib/billing/click-shop";
 import { paymentFoundationStatus } from "../../../../lib/billing/foundation";
 import { checkoutOrderParamsSchema, checkoutWorkspaceQuerySchema } from "../../../../lib/billing/input";
 import { requireApiUser, withApiErrors } from "../../../../lib/document-builder/auth/api";
@@ -23,10 +23,12 @@ export const GET = withApiErrors(async function GET(request: Request, context: C
   if (!workspace) return Response.json({ code: "ORDER_UNAVAILABLE" }, { status: 404 });
   const availability = paymentFoundationStatus(runtimeEnv());
   const { orderId } = route.data;
-  const checkout = await readCheckoutOrder(requireDatabase(), { userId: user.id, workspaceId: workspace.id }, orderId);
+  const actor = { userId: user.id, workspaceId: workspace.id };
+  const clickAvailable = Boolean(clickCheckoutScope(actor));
+  const checkout = await readCheckoutOrder(requireDatabase(), actor, orderId);
   if (!checkout) return Response.json({ code: "ORDER_UNAVAILABLE" }, { status: 404 });
-  if (!availability.enabled && !clickSalesAvailable() && checkout.order.provider !== "click") {
+  if (!availability.enabled && !clickAvailable && checkout.order.provider !== "click") {
     return Response.json({ code: "CHECKOUT_UNAVAILABLE", reason: availability.reason }, { status: 503 });
   }
-  return Response.json({ ...checkout, availability: { ...availability, clickAvailable: clickSalesAvailable() } }, { headers: { "cache-control": "private, no-store", pragma: "no-cache" } });
+  return Response.json({ ...checkout, availability: { ...availability, clickAvailable } }, { headers: { "cache-control": "private, no-store", pragma: "no-cache" } });
 });

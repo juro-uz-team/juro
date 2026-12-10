@@ -6,7 +6,7 @@ import { billingErrorMessage } from "../../../../../lib/billing/localization";
 import { assertSafeWrite, requireApiUser, withApiErrors } from "../../../../../lib/document-builder/auth/api";
 import { requireDatabase, runtimeEnv } from "../../../../../lib/document-builder/storage/runtime";
 import { workspaceForUser, workspaceForUserById } from "../../../../../lib/platform/workspace";
-import { clickCredentials, clickSalesAvailable } from "../../../../../lib/billing/click-shop";
+import { clickCheckoutScope, clickCredentials } from "../../../../../lib/billing/click-shop";
 import { startClickSubscription } from "../../../../../lib/billing/click-subscriptions";
 
 type Context = { params: Promise<{ orderId: string }> };
@@ -34,13 +34,15 @@ export const POST = withApiErrors(async function POST(request: Request, context:
   const checkoutUrl = `${base}/orders/${orderId}/payment`;
   try {
     if (parsed.data.paymentMethod === "CLICK") {
+      const actor = {userId: user.id, workspaceId: workspace.id};
+      const scope = clickCheckoutScope(actor);
       const credentials = clickCredentials();
       const appUrl = runtimeEnv().APP_URL;
-      if (!credentials || !appUrl || !clickSalesAvailable()) return response({ code: "PAYMENT_METHOD_UNAVAILABLE" }, 503);
+      if (!credentials || !appUrl || !scope) return response({ code: "PAYMENT_METHOD_UNAVAILABLE" }, 503);
       if (parsed.data.renewalMode !== "ONE_TIME") return response({ code: "INVALID_INPUT" }, 400);
       const returnUrl = new URL(checkoutUrl, appUrl);
       returnUrl.searchParams.set("workspaceId", workspace.id);
-      const redirectUrl = await startClickSubscription({orderId, userId: user.id, workspaceId: workspace.id, returnUrl: returnUrl.href}, credentials);
+      const redirectUrl = await startClickSubscription({orderId, ...actor, returnUrl: returnUrl.href, acceptance: scope === "acceptance"}, credentials);
       return response({ redirectUrl });
     }
     if (!availability.enabled || !availability.sandboxEnabled) return response({ code: "PAYMENT_METHOD_UNAVAILABLE", reason: availability.reason }, 503);

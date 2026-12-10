@@ -86,7 +86,7 @@ export async function recoverClickPayment(input: z.infer<typeof clickRecoverySch
       error:0,transactionId:attempt.click_transaction_id,paymentDocumentId:input.documentId,
       reference:attempt.id,amountMinor:input.amountMinor,prepareId:attempt.prepare_id,
       providerError:input.resolution === "paid" ? 0 : -9,
-    },`merchant-status:${input.evidenceReference}`,occurredAt,async apply => apply(client),attempt.split,"merchant_status",receivedAt);
+    },`merchant-status:${input.evidenceReference}`,occurredAt,async apply => apply(client),attempt.split,{source:"merchant_status",receivedAt});
     const success = input.resolution === "paid" ? [0,-4].includes(result.error) : result.error === -9;
     if (!success) throw new BillingDomainError("CLICK_RECOVERY_EVIDENCE_MISMATCH",409,"The prepared order no longer matches the verified outcome.");
     await client.query(`INSERT INTO workspace_audit_events(id,workspace_id,actor_user_id,entity_type,entity_id,action,metadata_json,created_at)

@@ -50,7 +50,7 @@ export async function clickSplitResponse(request: Request) {
       AND a.internal_status IN ('client_action_required','prepared') LIMIT 1`,[parsed.reference])).rowCount);
     return open ? Response.json({error:0,error_note:"Success",params:{}}) : reply(-250,"Order unavailable");
   }
-  const result = await applyClickSubscriptionCallback(credentials.serviceId,parsed.event,body.text,new Date(),transaction,true).catch(() => null);
+  const result = await applyClickSubscriptionCallback(credentials.serviceId,parsed.event,body.text,undefined,transaction,true,{enforceAvailability:true}).catch(() => null);
   const fields = result as {error?:number;merchant_prepare_id?:number;merchant_confirm_id?:number;split?:unknown} | null;
   if (!fields || fields.error !== 0) return reply(fields?.error === -4 ? -4 : -250,fields?.error === -4 ? "Already paid" : "Order unavailable");
   const raw = (JSON as unknown as {rawJSON:(value:string)=>unknown}).rawJSON;

@@ -25,6 +25,7 @@ type BillingData = {
   payments: { id: string; amountMinor: number; status: string; createdAt: string; clickPurchase: boolean; refundStatus: string | null; refundTicketId: string | null;
     saleReceiptLookup?: boolean; fiscalReceipts?: {kind:"sale"|"refund";seller:"juro"|"lawyer"|"combined"}[] | null }[];
   paymentOptions: Record<string, string>;
+  clickExtrasAvailable: boolean;
   openOrders: {id:string;amountMinor:number}[];
 };
 
@@ -265,12 +266,12 @@ export function BillingClient({ locale }: { locale: PlatformLocale; accountType:
     <section className="subscription-extras" aria-labelledby="extras-title">
       <div className="subscription-section-heading">
         <h2 id="extras-title"><Files aria-hidden="true" />{text("Дополнительные услуги", "Qo‘shimcha xizmatlar", "Optional services")}</h2>
-        {(!data || !Object.keys(data.paymentOptions).length) && <p className="subscription-notice"><LockKeyhole aria-hidden="true" />{text("Покупка пока недоступна", "Sotib olish hozircha mavjud emas", "Currently unavailable to purchase")}</p>}
+        {(!data?.clickExtrasAvailable || !Object.keys(data.paymentOptions).length) && <p className="subscription-notice"><LockKeyhole aria-hidden="true" />{text("Покупка пока недоступна", "Sotib olish hozircha mavjud emas", "Currently unavailable to purchase")}</p>}
       </div>
       <dl className="subscription-extra-grid">{extras.map(([key, Icon, label]) => <div key={key} data-tone={key}>
         <dt><span className="subscription-extra-icon"><Icon aria-hidden="true" /></span><span>{label}</span></dt>
         <dd><strong>{money(subscriptionExtras[key].priceMinor)}</strong>{key !== "handoff" && <span>+{number.format(subscriptionExtras[key].units)}</span>}
-          {key !== "handoff" && terms && !terms.readOnly && data?.paymentOptions?.[terms.planCode] && <button type="button" disabled={quoting}
+          {key !== "handoff" && terms && !terms.readOnly && data?.clickExtrasAvailable && data.paymentOptions?.[terms.planCode] && <button type="button" disabled={quoting}
             onClick={() => void openCheckout(data.paymentOptions[terms.planCode]!, key)}>
             {text("Купить", "Sotib olish", "Buy")}
           </button>}</dd>

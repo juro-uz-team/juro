@@ -4,6 +4,7 @@ import { calculatePricing } from "./pricing";
 import { BASIS_POINTS_SCALE } from "./money";
 import { subscriptionExtras, subscriptionPlans } from "../../config/pricing";
 import { subscriptionPeriod } from "./entitlements";
+import { isClickAcceptancePlan } from "./click-shop";
 
 export class BillingDomainError extends Error {
   constructor(
@@ -138,13 +139,16 @@ export async function readCheckoutOrder(
 export async function createSubscriptionCheckout(
   db: SqlDatabase,
   actor: WorkspaceActor,
-  input: Readonly<{ requestId: string; planVersionId: string; provider?: "click"; adjustment?: Adjustment;
+  input: Readonly<{ requestId: string; planVersionId: string; provider?: "click"; adjustment?: Adjustment; acceptance?: boolean;
     handoff?: {lawyerUserId:string;documentIds:string[]} }>,
   now = new Date(),
 ): Promise<CheckoutOrderView> {
   const idempotencyKey = `checkout:subscription:${actor.userId}:${input.requestId}`;
   const orderItemType = input.handoff ? "LAWYER_HANDOFF" : input.adjustment ?? "SUBSCRIPTION_PERIOD";
   if (input.handoff && (input.provider !== "click" || input.adjustment)) throw new BillingDomainError("PLAN_UNAVAILABLE",404,"Checkout unavailable.");
+  if (input.acceptance && (input.provider !== "click" || orderItemType !== "SUBSCRIPTION_PERIOD")) {
+    throw new BillingDomainError("PLAN_UNAVAILABLE",404,"Only one Starter month is available for CLICK acceptance.");
+  }
   const replayCheckout = async () => {
     const existing = await db.prepare(
       "SELECT id FROM marketplace_orders WHERE idempotency_key=? LIMIT 1",
@@ -194,6 +198,9 @@ export async function createSubscriptionCheckout(
       ORDER BY version DESC LIMIT 1`).bind(at, at).first<TaxProfileRow>(),
   ]);
   if (!plan || plan.currency !== "UZS") throw new BillingDomainError("PLAN_UNAVAILABLE", 404, "Тариф не утверждён / Tarif tasdiqlanmagan.");
+  if (input.acceptance && (plan.billingPeriod !== "monthly" || !isClickAcceptancePlan(plan.planCode,plan.priceMinor))) {
+    throw new BillingDomainError("PLAN_UNAVAILABLE",404,"Only one Starter month is available for CLICK acceptance.");
+  }
   if (plan.planCode === "lawyer") throw new BillingDomainError("PLAN_UNAVAILABLE", 404, "This plan has been retired.");
   if (!policy) throw new BillingDomainError("PRICING_POLICY_UNAVAILABLE", 503, "Расчёт оплаты не утверждён / To‘lov hisobi tasdiqlanmagan.");
   if (!taxProfile || taxProfile.taxModel === "MANUAL_TAX_POLICY") {

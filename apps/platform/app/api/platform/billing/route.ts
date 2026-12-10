@@ -16,7 +16,7 @@ import { canManageTeam } from "../../../../lib/platform/permissions";
 import { companyMemberUsage, workspaceUsage } from "../../../../lib/billing/usage";
 import { publishedDefinitions } from "../../../../lib/document-builder/registry/published";
 import { templatesOnPlan } from "../../../../lib/document-builder/template-access";
-import { clickSalesAvailable } from "../../../../lib/billing/click-shop";
+import { clickCheckoutScope, isClickAcceptancePlan } from "../../../../lib/billing/click-shop";
 
 function response(body: unknown, status = 200) {
   return Response.json(body, {
@@ -29,6 +29,7 @@ export const GET = withApiErrors(async function GET(request: Request) {
   const user = await requireApiUser();
   const workspace = await requireSelectedWorkspace(user, request.headers.get("x-juro-workspace-id"));
   const db = requireDatabase();
+  const clickScope = workspace.role === "owner" ? clickCheckoutScope({userId: user.id, workspaceId: workspace.id}) : null;
   const [records, entitlements] = await Promise.all([
     db.batch([
       db.prepare(
@@ -74,12 +75,17 @@ export const GET = withApiErrors(async function GET(request: Request) {
       ORDER BY o.created_at DESC LIMIT 10`).bind(workspace.id,user.id,new Date().toISOString()).all(),
     publishedDefinitions(),
     db.prepare(aiAnswerCeilingQuery).first<{ value: string }>(),
-    clickSalesAvailable() && workspace.role === "owner"
-      ? db.prepare(`SELECT DISTINCT ON (p.code) p.code,v.id FROM subscription_plan_versions v JOIN subscription_plans p ON p.id=v.plan_id
+    clickScope
+      ? db.prepare(`SELECT DISTINCT ON (p.code) p.code,v.id,v.price_minor AS priceMinor
+          FROM subscription_plan_versions v JOIN subscription_plans p ON p.id=v.plan_id
           WHERE p.status='active' AND v.approval_status='approved' AND v.currency='UZS' AND v.billing_period='monthly'
             AND v.effective_from<=? AND (v.effective_to IS NULL OR v.effective_to>?)
             AND ((?='business' AND p.code='company') OR (?='individual' AND p.code IN ('starter','advanced')))
-          ORDER BY p.code,v.version DESC`).bind(new Date().toISOString(), new Date().toISOString(), workspace.type, workspace.type).all<{code:string; id:string}>()
+            AND (?::boolean OR (p.code='starter' AND NOT EXISTS(
+              SELECT 1 FROM payment_attempts a JOIN marketplace_orders o ON o.id=a.order_id
+              WHERE o.workspace_id=? AND a.provider='click' AND a.payment_id IS NOT NULL)))
+          ORDER BY p.code,v.version DESC`).bind(new Date().toISOString(), new Date().toISOString(), workspace.type, workspace.type,
+            clickScope === "public", workspace.id).all<{code:string; id:string; priceMinor:number}>()
       : null,
   ]);
   const templateCounts = Object.fromEntries(pricingConfig.plans.map(plan => {
@@ -99,7 +105,10 @@ export const GET = withApiErrors(async function GET(request: Request) {
       const payment = row as Record<string,unknown>;
       return {...payment,fiscalReceipts:typeof payment.fiscalReceipts === "string" ? JSON.parse(payment.fiscalReceipts) : payment.fiscalReceipts};
     }),
-    paymentOptions: Object.fromEntries(paymentOptions?.results.map(({ code, id }) => [code,id]) ?? []),
+    paymentOptions: Object.fromEntries(paymentOptions?.results
+      .filter(plan => clickScope === "public" || isClickAcceptancePlan(plan.code,plan.priceMinor))
+      .map(({code,id}) => [code,id]) ?? []),
+    clickExtrasAvailable: clickScope === "public",
     openOrders: openOrders.results,
     entitlements,
     workspace,

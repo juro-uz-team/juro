@@ -59,13 +59,16 @@ test("CLICK captures each paid month once, retains the anniversary and permits a
       [2, "2027-02-20T07:00:00.000Z", "2027-03-31T07:00:00.000Z"],
     ] as const) {
       const now = new Date(time);
-      const quote = await createSubscriptionCheckout(db, actor, { requestId: randomUUID(), planVersionId, provider: "click" }, now);
+      const quote = await createSubscriptionCheckout(db, actor, { requestId: randomUUID(), planVersionId, provider: "click", acceptance:i === 1 }, now);
       const orderId = String(quote.order.id);
       assert.equal(quote.order.totalAmountMinor, 4_990_000);
       await assert.rejects(confirmSubscriptionCheckout(db, actor, orderId, {
         requestId:randomUUID(),renewalMode:"ONE_TIME",checkoutUrl:"/sandbox",
       }, now), {code:"ORDER_NOT_CONFIRMABLE"});
-      const url = await startClickSubscription({ ...actor, orderId, returnUrl: "https://app.example.invalid/order" }, { merchantId: "7", serviceId: "11" }, now, run);
+      const start = { ...actor, orderId, returnUrl: "https://app.example.invalid/order" };
+      const credentials = { merchantId:"7",serviceId:"11" };
+      if (i === 2) await assert.rejects(startClickSubscription({...start,acceptance:true},credentials,now,run),{code:"ORDER_NOT_CONFIRMABLE"});
+      const url = await startClickSubscription({ ...start, acceptance:i === 1 },credentials,now,run);
       const event = { error: 0 as const, reference: new URL(url).searchParams.get("transaction_param")!, amountMinor: 4_990_000,
         transactionId: `600400${i}`, paymentDocumentId: `800100${i}`, providerError: 0, prepareId: null };
       const prepared = await applyClickSubscriptionCallback("11", event, "prepare", now, run);

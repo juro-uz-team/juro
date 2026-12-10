@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { createHash } from "node:crypto";
 import test from "node:test";
-import { clickCheckoutUrl, parseClickCallback } from "../lib/billing/click-shop";
+import { clickCheckoutScope, clickCheckoutUrl, clickSalesAvailable, isClickAcceptancePlan, parseClickCallback } from "../lib/billing/click-shop";
 import { parseClickSplit } from "../lib/billing/click-split";
 
 const config = { merchantId: "7", serviceId: "11", secret: "test-secret" };
@@ -22,6 +22,33 @@ test("CLICK receives exactly 49,900 UZS with the opaque reference", () => {
   assert.equal(url.origin + url.pathname, "https://my.click.uz/services/pay");
   assert.equal(url.searchParams.get("amount"), "49900.00");
   assert.equal(url.searchParams.get("transaction_param"), "checkout-id");
+});
+
+test("CLICK acceptance is available only to its designated account and workspace with public sales off", () => {
+  const settings = {
+    CLICK_CHECKOUT_ENABLED:"false", CLICK_PRODUCTION_APPROVED:"false", CLICK_SERVICE_ID:"11",
+    CLICK_MERCHANT_ID:"7", CLICK_SHOP_SECRET:config.secret, CLICK_ACCEPTANCE_USER_ID:"selected-user",
+    CLICK_ACCEPTANCE_WORKSPACE_ID:"selected-workspace",
+  };
+  const previous = Object.fromEntries(Object.keys(settings).map(key => [key, process.env[key]]));
+  Object.assign(process.env,settings);
+  try {
+    const actor = {userId:"selected-user",workspaceId:"selected-workspace"};
+    assert.equal(clickSalesAvailable(),false);
+    assert.equal(clickCheckoutScope(actor),"acceptance");
+    assert.equal(clickCheckoutScope({...actor,userId:"other-user"}),null);
+    assert.equal(clickCheckoutScope({...actor,workspaceId:"other-workspace"}),null);
+    delete process.env.CLICK_SHOP_SECRET;
+    assert.equal(clickCheckoutScope(actor),null);
+    assert.equal(isClickAcceptancePlan("starter",4_990_000),true);
+    assert.equal(isClickAcceptancePlan("advanced",4_990_000),false);
+    assert.equal(isClickAcceptancePlan("starter",1),false);
+  } finally {
+    for (const [key,value] of Object.entries(previous)) {
+      if (value === undefined) delete process.env[key];
+      else process.env[key] = value;
+    }
+  }
 });
 
 test("a valid Prepare callback preserves large provider IDs and prices in tiyin", () => {

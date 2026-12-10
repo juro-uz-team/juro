@@ -1,4 +1,5 @@
 import { createHash, timingSafeEqual } from "node:crypto";
+import { subscriptionPlans } from "../../config/pricing";
 
 type ClickCredentials = { merchantId: string; serviceId: string; secret: string };
 type CallbackAction = "0" | "1";
@@ -12,6 +13,20 @@ export function clickCredentials() {
 export function clickSalesAvailable() {
   return Boolean(clickCredentials() && process.env.CLICK_CHECKOUT_ENABLED === "true"
     && process.env.CLICK_PRODUCTION_APPROVED === "true");
+}
+
+const starterPriceMinor = subscriptionPlans.find(plan => plan.code === "starter")!.priceMinor;
+
+export function isClickAcceptancePlan(planCode: string, amountMinor: number) {
+  return planCode === "starter" && amountMinor === starterPriceMinor;
+}
+
+export function clickCheckoutScope(actor: { userId: string; workspaceId: string }) {
+  if (clickSalesAvailable()) return "public" as const;
+  const { CLICK_ACCEPTANCE_USER_ID: userId, CLICK_ACCEPTANCE_WORKSPACE_ID: workspaceId } = process.env;
+  return userId && workspaceId && actor.userId === userId && actor.workspaceId === workspaceId && clickCredentials()
+    ? "acceptance" as const
+    : null;
 }
 
 export function clickSplitCredentials() {

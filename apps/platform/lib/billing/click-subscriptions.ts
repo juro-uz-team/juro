@@ -2,7 +2,7 @@ import { createHash, randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
 import { transaction } from "../practice/access";
 import { BillingDomainError } from "./checkout-service";
-import { clickCheckoutUrl, type ClickCallback } from "./click-shop";
+import { clickCheckoutScope, clickCheckoutUrl, clickMarketplaceAvailable, isClickAcceptancePlan, type ClickCallback } from "./click-shop";
 import { subscriptionPeriod } from "./entitlements";
 import { postClickLedger, type ClickLedgerLine } from "./click-ledger";
 import { queueClickFiscalDocuments } from "./click-fiscal";
@@ -18,6 +18,7 @@ type Sale = {
   snapshot_id: string;
   plan_version_id: string;
   plan_code: string;
+  billing_period: string | null;
   juro_base_amount_minor: number;
   juro_vat_amount_minor: number;
   juro_gross_amount_minor: number;
@@ -30,7 +31,7 @@ type Sale = {
 const saleQuery = `SELECT o.id,o.workspace_id,o.customer_user_id,o.expires_at,o.status,o.provider,o.total_amount_minor,
     s.id AS snapshot_id,s.juro_base_amount_minor,s.juro_vat_amount_minor,s.juro_gross_amount_minor,s.lawyer_gross_amount_minor,
     s.lawyer_expected_payout_minor,
-    v.id AS plan_version_id,p.code AS plan_code,i.item_type,i.reference_id
+    v.id AS plan_version_id,p.code AS plan_code,v.billing_period,i.item_type,i.reference_id
   FROM marketplace_orders o
   JOIN order_items i ON i.order_id=o.id AND i.item_type IN ('SUBSCRIPTION_PERIOD','upgrade','answers','drafts','pages','LAWYER_HANDOFF','LEGAL_SERVICE')
   JOIN pricing_snapshots s ON s.order_id=o.id AND (o.accepted_pricing_snapshot_id IS NULL OR s.id=o.accepted_pricing_snapshot_id)
@@ -123,8 +124,19 @@ async function eligiblePlanPurchase(client: PoolClient, sale: Sale, now: Date) {
   return sale.item_type === "SUBSCRIPTION_PERIOD" ? Boolean(await paidMonth(client,sale,now)) : eligibleAdjustment(client,sale,now);
 }
 
+function isAcceptanceSale(sale: Sale) {
+  return sale.item_type === "SUBSCRIPTION_PERIOD" && sale.billing_period === "monthly" &&
+    isClickAcceptancePlan(sale.plan_code,sale.total_amount_minor);
+}
+
+async function hasCapturedClickPayment(client: PoolClient, workspaceId: string) {
+  const result = await client.query(`SELECT 1 FROM payment_attempts a JOIN marketplace_orders o ON o.id=a.order_id
+    WHERE o.workspace_id=$1 AND a.provider='click' AND a.payment_id IS NOT NULL LIMIT 1`,[workspaceId]);
+  return Boolean(result.rowCount);
+}
+
 export async function startClickSubscription(
-  input: { orderId: string; workspaceId: string; userId: string; returnUrl: string; split?: boolean },
+  input: { orderId: string; workspaceId: string; userId: string; returnUrl: string; split?: boolean; acceptance?: boolean },
   config: { merchantId: string; serviceId: string },
   now = new Date(),
   run = transaction,
@@ -135,6 +147,14 @@ export async function startClickSubscription(
     if (!sale || sale.provider !== "click" || Boolean(input.split) !== (sale.item_type === "LEGAL_SERVICE")
       || sale.workspace_id !== input.workspaceId || sale.customer_user_id !== input.userId || !await ownerCanPurchase(client, sale)) {
       throw new BillingDomainError("ORDER_UNAVAILABLE", 404, "Order unavailable.");
+    }
+    if (input.acceptance) {
+      if (!isAcceptanceSale(sale)) {
+        throw new BillingDomainError("PLAN_UNAVAILABLE",404,"Only one Starter month is available for CLICK acceptance.");
+      }
+      if (await hasCapturedClickPayment(client,input.workspaceId)) {
+        throw new BillingDomainError("ORDER_NOT_CONFIRMABLE",409,"The CLICK acceptance payment has already been captured.");
+      }
     }
     const last = (await client.query<{ checkout_url: string; internal_status: string }>(`SELECT checkout_url,internal_status FROM payment_attempts
       WHERE order_id=$1 AND provider='click' ORDER BY created_at DESC,id DESC LIMIT 1`, [sale.id])).rows[0];
@@ -175,13 +195,15 @@ export function clickReply(error: number, event?: ClickCallback, id?: number) {
     ...(id && (event.prepareId === null ? { merchant_prepare_id: id } : { merchant_confirm_id: id })) };
 }
 
-export async function applyClickSubscriptionCallback(service: string, event: ClickCallback, body: string, now = new Date(), run = transaction, split = false,
-  source: "callback" | "merchant_status" = "callback", receivedAt = now) {
+export async function applyClickSubscriptionCallback(service: string, event: ClickCallback, body: string, fixedTime?: Date, run = transaction, split = false,
+  options: { source?: "callback" | "merchant_status"; receivedAt?: Date; enforceAvailability?: boolean } = {}) {
+  const { source = "callback", receivedAt = fixedTime ?? new Date(), enforceAvailability = false } = options;
   return run(async client => {
     const order = (await client.query<{ workspace_id: string }>(`SELECT o.workspace_id FROM payment_attempts a
       JOIN marketplace_orders o ON o.id=a.order_id WHERE a.provider='click' AND a.id=$1`, [event.reference])).rows[0];
     if (!order) return clickReply(-5, event);
     await client.query("SELECT id FROM workspaces WHERE id=$1 FOR UPDATE", [order.workspace_id]);
+    const now = fixedTime ?? new Date();
     const attempt = (await client.query<Attempt>("SELECT * FROM payment_attempts WHERE id=$1 FOR UPDATE", [event.reference])).rows[0];
     const sale = (await client.query<Sale>(saleQuery, [attempt.order_id])).rows[0];
     if (!sale || split !== (sale.item_type === "LEGAL_SERVICE")) return clickReply(-5,event);
@@ -214,6 +236,17 @@ export async function applyClickSubscriptionCallback(service: string, event: Cli
       }
       if (event.providerError !== 0 || attempt.internal_status !== "client_action_required" || sale.status !== "AWAITING_PAYMENT"
         || Date.parse(sale.expires_at) <= now.getTime() || !await ownerCanPurchase(client, sale) || !await eligiblePlanPurchase(client, sale, now)) return clickReply(-9, event);
+      if (enforceAvailability) {
+        const scope = split ? (clickMarketplaceAvailable() ? "public" : null)
+          : clickCheckoutScope({userId:sale.customer_user_id,workspaceId:sale.workspace_id});
+        if (!scope || (scope === "acceptance" && (!isAcceptanceSale(sale) || await hasCapturedClickPayment(client,sale.workspace_id)))) {
+          return clickReply(-9,event);
+        }
+      }
+      const reserved = await client.query(`SELECT 1 FROM payment_attempts a JOIN marketplace_orders o ON o.id=a.order_id
+        WHERE o.workspace_id=$1 AND a.provider='click' AND a.internal_status='prepared' AND a.id<>$2 LIMIT 1`,
+      [sale.workspace_id,attempt.id]);
+      if (reserved.rowCount) return clickReply(-9,event);
       const prepared = (await client.query<{ prepare_id: number }>(`INSERT INTO click_shop_payments(payment_attempt_id,service_id,click_transaction_id,click_payment_document_id)
         VALUES($1,$2,$3,$4) ON CONFLICT DO NOTHING RETURNING prepare_id`, [attempt.id, service, event.transactionId, event.paymentDocumentId])).rows[0];
       if (!prepared) return clickReply(-6, event);
