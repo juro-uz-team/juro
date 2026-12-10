@@ -5,6 +5,7 @@ import {
   PLATFORM_TIME_ZONE,
   formatPlatformDate,
   formatPlatformDateTime,
+  formatPlatformLongDate,
   platformDate,
   platformIntlLocale,
 } from "../lib/platform/date-time";
@@ -29,4 +30,8 @@ test("platform date helpers preserve a calendar date and reject invalid input sa
   assert.equal(platformDate("not a date"), null);
   assert.equal(formatPlatformDate("not a date", "uz"), "");
   assert.match(formatPlatformDateTime("2026-08-12T20:30:00.000Z", "uz"), /13/);
+});
+
+test("a billing cycle at midnight in Tashkent displays the local Uzbek month name", () => {
+  assert.equal(formatPlatformLongDate("2026-12-31T19:00:00Z", "uz"), "1-yanvar, 2027");
 });

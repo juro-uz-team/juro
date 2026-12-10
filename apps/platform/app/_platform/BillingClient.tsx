@@ -9,6 +9,7 @@ import { useEffect, useState } from "react";
 import { historicalLawyerPlan, subscriptionExtras, subscriptionPlans } from "../../config/pricing";
 import type { WorkspaceEntitlements } from "../../lib/billing/entitlements";
 import type { companyMemberUsage, workspaceUsage } from "../../lib/billing/usage";
+import { formatPlatformLongDate } from "../../lib/platform/date-time";
 import type { AccountType, PlatformLocale } from "../../lib/platform/routing";
 import { usePlatformBasePath, usePlatformWorkspaceId } from "./PlatformRouteContext";
 import { Select } from "../_components/Select";
@@ -52,7 +53,6 @@ export function BillingClient({ locale }: { locale: PlatformLocale; accountType:
   const text = (ru: string, uz: string, en: string) => ({ ru, uz, en })[locale];
   const number = new Intl.NumberFormat(({ ru: "ru-UZ", uz: "uz-UZ", en: "en-US" })[locale]);
   const percentage = new Intl.NumberFormat(number.resolvedOptions().locale, { style: "percent", maximumFractionDigits: 1 });
-  const date = new Intl.DateTimeFormat(number.resolvedOptions().locale, { dateStyle: "medium", timeZone: "Asia/Tashkent" });
   const money = (minor: number) => number.format(minor / 100) + " " + text("сум", "so‘m", "UZS");
   const load = result?.workspaceId === workspaceId ? result : undefined;
   const data = load?.data;
@@ -187,7 +187,7 @@ export function BillingClient({ locale }: { locale: PlatformLocale; accountType:
             : <p className="subscription-cycle">
               <CalendarDays aria-hidden="true" />
               <span>{text("Лимиты обновятся", "Limitlar yangilanadi", "Allowances reset")}</span>
-              <time dateTime={terms.periodEnd}>{date.format(new Date(terms.periodEnd))}</time>
+              <time dateTime={terms.periodEnd}>{formatPlatformLongDate(terms.periodEnd, locale)}</time>
             </p>}
           {data.workspace.type === "business" && <Link href={base + "/team"}>{text("Команда", "Jamoa", "Team")}<ArrowUpRight aria-hidden="true" /></Link>}
         </div>
@@ -286,7 +286,7 @@ export function BillingClient({ locale }: { locale: PlatformLocale; accountType:
     {!!data?.payments.length && <details className="subscription-details">
       <summary>{text("История платежей", "To‘lovlar tarixi", "Financial history")}</summary>
       {refundMessage && <p role="status">{refundMessage}</p>}
-      <ul>{data.payments.map(payment => <li key={payment.id}>{date.format(new Date(payment.createdAt))} · {money(payment.amountMinor)} · {
+      <ul>{data.payments.map(payment => <li key={payment.id}><time dateTime={payment.createdAt}>{formatPlatformLongDate(payment.createdAt, locale)}</time> · {money(payment.amountMinor)} · {
         ({ paid: text("Оплачен", "To‘langan", "Paid"), settled: text("Завершён", "Yakunlangan", "Settled"), refunded: text("Возвращён", "Qaytarilgan", "Refunded") } as Record<string, string>)[payment.status] ?? payment.status
       } {payment.saleReceiptLookup && payment.status === "settled" && !payment.fiscalReceipts?.length && <a href={`/api/platform/billing/receipt/${encodeURIComponent(payment.id)}`} target="_blank" rel="noreferrer">
         {text("Фискальный чек", "Fiskal chek", "Fiscal receipt")}

@@ -1,6 +1,6 @@
 import Image from "next/image";
 import Link from "next/link";
-import { ArrowDown, ArrowRight, ArrowUpRight, BookOpen, BriefcaseBusiness, CalendarDays, ChevronDown, FileText, House, Layers, ListChecks, MessageSquareText, PencilLine, Receipt, Wallet } from "lucide-react";
+import { ArrowDown, ArrowRight, ArrowUpRight, BookOpen, BriefcaseBusiness, Building2, CalendarDays, ChevronDown, FileCheck2, FileText, House, Layers, ListChecks, MessageSquareText, PencilLine, Receipt, Sparkles, Wallet } from "lucide-react";
 import { homepageCopy } from "../../../content/homepage";
 import { subscriptionPlans } from "../../../../platform/config/pricing";
 import { workspaceCopy } from "../../../content/homepage-workspace";
@@ -17,6 +17,7 @@ import styles from "./juro-home.module.css";
 
 const contractIcons = { lease: House, supplier: BriefcaseBusiness };
 const briefIcons = [FileText, Receipt, MessageSquareText];
+const planIcons = { free: Sparkles, starter: FileCheck2, advanced: Layers, company: Building2, lawyer: BriefcaseBusiness };
 const chatIcons = { pay: Wallet, leave: CalendarDays };
 const labourCode = {
   ru: { pay: "https://lex.uz/ru/docs/6257291#6263982", leave: "https://lex.uz/ru/docs/6257291#6263232" },
@@ -31,10 +32,11 @@ export function JuroHomepage({ language }: { language: PublicLanguage }) {
   const chatHref = platformToolHref(language, "ai-chat");
   const sources = language === "ru" ? labourCode.ru : labourCode.uz;
   const prices = {
-    ru: { title: "Тарифы JURO", period: "сум в месяц", action: "Открыть тариф в JURO" },
-    uz: { title: "JURO tariflari", period: "so‘m oyiga", action: "Tarifni JURO’da ochish" },
-    en: { title: "JURO plans", period: "UZS per month", action: "View plan in JURO" },
+    ru: { title: "Тарифы JURO", intro: "От первых юридических вопросов до совместной работы с документами в компании.", period: "сум в месяц", action: "Открыть тариф", answers: "Ответы ИИ", pages: "Страницы анализа" },
+    uz: { title: "JURO tariflari", intro: "Ilk huquqiy savollardan kompaniyada hujjatlar ustida birgalikda ishlashgacha.", period: "so‘m oyiga", action: "Tarifni ochish", answers: "AI javoblari", pages: "Tahlil sahifalari" },
+    en: { title: "JURO plans", intro: "From your first legal questions to working on documents as a team.", period: "UZS per month", action: "View plan", answers: "AI answers", pages: "Analysis pages" },
   }[language];
+  const number = new Intl.NumberFormat(language);
 
   return (
     <div className={styles.page}>
@@ -210,14 +212,27 @@ export function JuroHomepage({ language }: { language: PublicLanguage }) {
 
         <HomepageWorkspace language={language} />
         <section className={`${styles.wrap} ${styles.planSection}`} id="pricing" aria-labelledby="pricing-title">
-          <h2 id="pricing-title">{prices.title}</h2>
-          <ul className={styles.planGrid}>{subscriptionPlans.map(plan => <li key={plan.code}>
-            <h3>{plan.name[language]}</h3>
-            <p>{plan.audience[language]}</p>
-            <strong>{new Intl.NumberFormat(language).format(plan.priceMinor / 100)}</strong>
-            <span>{prices.period}</span>
-            <a className={styles.textLink} aria-label={`${prices.action} · ${plan.name[language]}`} href={platformPersonalHref(language, `billing?plan=${plan.code}#plan-${plan.code}`)}>{prices.action}<ArrowUpRight aria-hidden="true" size={17} /></a>
-          </li>)}</ul>
+          <header className={styles.planIntro}>
+            <h2 id="pricing-title">{prices.title}</h2>
+            <p>{prices.intro}</p>
+          </header>
+          <ul className={styles.planGrid} role="list">{subscriptionPlans.map(plan => {
+            const Icon = planIcons[plan.code];
+            return <li key={plan.code} className={styles.planCard} data-plan={plan.code}>
+              <div className={styles.planIdentity}>
+                <span className={styles.planIcon}><Icon aria-hidden="true" size={22} /></span>
+                <h3>{plan.name[language]}</h3>
+                <p>{plan.audience[language]}</p>
+              </div>
+              <p className={styles.planPrice}><strong>{number.format(plan.priceMinor / 100)}</strong><span>{prices.period}</span></p>
+              <p className={styles.planBenefit}>{plan.benefit[language]}</p>
+              <dl className={styles.planLimits}>
+                <div><dt>{prices.answers}</dt><dd>{number.format(plan.limits.answers)}</dd></div>
+                <div><dt>{prices.pages}</dt><dd>{number.format(plan.limits.pages)}</dd></div>
+              </dl>
+              <a className={styles.planAction} aria-label={`${prices.action} · ${plan.name[language]}`} href={platformPersonalHref(language, `billing?plan=${plan.code}#plan-${plan.code}`)}>{prices.action}<ArrowUpRight aria-hidden="true" size={17} /></a>
+            </li>;
+          })}</ul>
         </section>
         <section className={`${styles.wrap} ${styles.faq}`} id="faq" aria-labelledby="faq-title" data-home-reveal>
           <div id="trust">
