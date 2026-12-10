@@ -601,41 +601,54 @@
   border-radius: clamp(20px, 3vw, 32px);
   background: radial-gradient(ellipse at 95% 0%, var(--accent-subtle), transparent 62%), var(--surface-subtle);
 }
-.planSection :is(h2, h3, p, dl, dd) { margin: 0; }
+.planSection :is(h2, h3, h4, p, dl, dd) { margin: 0; }
 .planIntro { display: flex; align-items: end; justify-content: space-between; flex-wrap: wrap; gap: 12px 28px; }
 .planIntro h2 { font: 400 clamp(2rem, 5cqi, 3.8rem) / 1.03 Georgia, serif; letter-spacing: -.05em; text-wrap: balance; }
 .planIntro p { max-inline-size: 38ch; color: var(--muted); font-size: 1rem; line-height: 1.55; }
 .planGrid { display: grid; grid-template-columns: minmax(0, 1fr); gap: 16px; padding: 0; margin: 0; list-style: none; }
 .planCard {
-  --plan-accent: light-dark(#526f82, #b0cbdb);
-  --plan-line: color-mix(in srgb, var(--plan-accent) 28%, var(--surface-raised));
-  --plan-wash: color-mix(in srgb, var(--plan-accent) 9%, var(--surface-raised));
+  --plan-deep: #244c68;
+  --plan-color: #427998;
+  --plan-light: #9de6ef;
+  --plan-accent: light-dark(var(--plan-deep), var(--plan-light));
+  --plan-line: color-mix(in srgb, var(--plan-color) 32%, var(--rule));
+  --plan-wash: color-mix(in srgb, var(--plan-color) 12%, var(--surface-raised));
+  --plan-gutter: clamp(14px, 2cqi, 24px);
+  display: grid;
+  gap: 14px;
+  min-inline-size: 0;
+  padding-block-end: var(--plan-gutter);
+  border: 1px solid var(--plan-line);
+  border-radius: 18px;
+  background: linear-gradient(160deg, var(--plan-wash), var(--surface-raised) 80%);
+}
+.planCard[data-plan='starter'] { --plan-deep: #17418a; --plan-color: #3275e4; --plan-light: #8dcaff; }
+.planCard[data-plan='advanced'] {
+  --plan-deep: #53278c;
+  --plan-color: #8a48dd;
+  --plan-light: #d2acff;
+  --plan-line: color-mix(in srgb, var(--plan-color) 56%, var(--rule));
+  box-shadow: 0 12px 30px color-mix(in srgb, var(--plan-color) 16%, transparent);
+}
+.planCard[data-plan='company'] { --plan-deep: #075044; --plan-color: #008a70; --plan-light: #72efc3; }
+.planCard > :not(.planCover) { margin-inline: var(--plan-gutter); }
+.planCover {
   position: relative;
   isolation: isolate;
   display: grid;
   gap: 14px;
-  min-inline-size: 0;
-  padding: clamp(14px, 2cqi, 24px);
-  border: 1px solid var(--plan-line);
-  border-radius: 18px;
-  background: linear-gradient(155deg, var(--plan-wash), var(--surface-raised) 54%);
+  padding: var(--plan-gutter);
+  border-radius: 17px 17px 0 0;
+  background: radial-gradient(ellipse at 100% 0%, var(--plan-color), transparent 80%), var(--plan-deep);
+  color: #fff;
 }
-.planCard[data-plan='starter'] { --plan-accent: light-dark(#255b87, #9acaf7); }
-.planCard[data-plan='advanced'] {
-  --plan-accent: var(--gold-ink);
-  --plan-line: color-mix(in srgb, var(--plan-accent) 62%, var(--surface-raised));
-  --plan-wash: color-mix(in srgb, var(--stage-gold) 17%, var(--surface-raised));
-  box-shadow: 0 12px 30px color-mix(in srgb, var(--plan-accent) 12%, transparent);
-}
-.planCard[data-plan='company'] { --plan-accent: light-dark(#256653, #91dbc0); }
-.planCard::before {
+.planCover::before {
   position: absolute;
   z-index: -1;
-  inset: 0 0 auto;
-  block-size: 126px;
+  inset: 0;
   border-radius: inherit;
-  background: repeating-radial-gradient(circle at 100% 0%, transparent 0 11px, var(--plan-line) 12px 13px, transparent 14px 22px);
-  mask-image: linear-gradient(225deg, black, transparent 57%);
+  background: repeating-radial-gradient(circle at 100% 0%, transparent 0 21px, #ffffff33 22px 23px, transparent 24px 36px);
+  mask-image: linear-gradient(225deg, black, transparent 73%);
   content: '';
   pointer-events: none;
 }
@@ -646,19 +659,21 @@
   inline-size: 44px;
   aspect-ratio: 1;
   margin-block-end: 9px;
-  border: 1px solid var(--plan-line);
+  border: 1px solid #ffffff60;
   border-radius: 12px;
-  background: var(--plan-wash);
-  color: var(--plan-accent);
+  background: #ffffff1f;
+  color: #fff;
 }
 .planIdentity h3 { font-size: clamp(1.1rem, 2cqi, 1.35rem); line-height: 1.16; font-weight: 800; letter-spacing: -.035em; }
-.planIdentity p, .planPrice span { color: var(--muted); font-size: .875rem; line-height: 1.4; }
-.planPrice { display: grid; gap: 3px; padding-block: 13px; border-block: 1px solid var(--plan-line); }
+.planIdentity p, .planPrice span { color: #f0f3fb; font-size: .875rem; line-height: 1.4; }
+.planPrice { display: grid; gap: 3px; padding-block-start: 13px; border-block-start: 1px solid #ffffff38; }
 .planPrice strong { font-size: clamp(1.9rem, 4cqi, 2.7rem); font-weight: 800; line-height: 1.05; letter-spacing: -.065em; font-variant-numeric: tabular-nums; }
-.planBenefit { font-size: .94rem; font-weight: 700; line-height: 1.45; text-wrap: pretty; }
-.planLimits { display: grid; align-content: start; gap: 4px; color: var(--muted); font-size: .875rem; }
-.planLimits div { display: flex; justify-content: space-between; gap: 8px; }
-.planLimits dd { color: var(--ink); font-weight: 800; font-variant-numeric: tabular-nums; }
+.planBenefit { display: flex; align-items: baseline; gap: 8px; color: var(--plan-accent); font-size: .94rem; font-weight: 750; line-height: 1.45; text-wrap: pretty; }
+.planBenefit svg { align-self: flex-start; flex: none; margin-block-start: 3px; }
+.planLimits { display: grid; align-content: start; gap: 14px; color: var(--muted); font-size: .875rem; }
+.planLimits h4 { padding-block-end: 5px; color: var(--plan-accent); font-size: .78rem; font-weight: 800; }
+.planLimits dl > div { display: flex; justify-content: space-between; gap: 8px; padding-block: 6px; border-block-start: 1px solid var(--rule); }
+.planLimits dd { color: var(--ink); font-weight: 800; font-variant-numeric: tabular-nums; white-space: nowrap; }
 .planAction {
   display: flex;
   align-items: center;
@@ -676,11 +691,12 @@
 }
 .planAction svg { flex: none; }
 .planAction:is(:hover, :focus-visible) { border-color: var(--plan-accent); background: var(--surface-elevated); }
-.planCard[data-plan='advanced'] .planAction { background: var(--interactive-primary); color: var(--text-on-interactive); }
-.planCard[data-plan='advanced'] .planAction:is(:hover, :focus-visible) { background: var(--interactive-hover); }
+.planCard[data-plan='advanced'] .planAction { background: var(--plan-accent); color: light-dark(#fff, var(--midnight)); }
+.planCard[data-plan='advanced'] .planAction:is(:hover, :focus-visible) { background: color-mix(in srgb, var(--plan-accent) 87%, var(--plan-color)); }
 @container (width >= 480px) {
   .planGrid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .planCard { grid-row: span 5; grid-template-rows: subgrid; row-gap: 12px; }
+  .planCover { grid-row: span 2; grid-template-rows: subgrid; }
 }
 @container (width >= 820px) {
   .planGrid { grid-template-columns: repeat(4, minmax(0, 1fr)); }

@@ -1,6 +1,6 @@
 import Image from "next/image";
 import Link from "next/link";
-import { ArrowDown, ArrowRight, ArrowUpRight, BookOpen, BriefcaseBusiness, Building2, CalendarDays, ChevronDown, FileCheck2, FileText, House, Layers, ListChecks, MessageSquareText, PencilLine, Receipt, Sparkles, Wallet } from "lucide-react";
+import { ArrowDown, ArrowRight, ArrowUpRight, BookOpen, BriefcaseBusiness, Building2, CalendarDays, Check, ChevronDown, FileCheck2, FileText, House, Layers, ListChecks, MessageSquareText, PencilLine, Receipt, Sparkles, Wallet } from "lucide-react";
 import { homepageCopy } from "../../../content/homepage";
 import { subscriptionPlans } from "../../../../platform/config/pricing";
 import { workspaceCopy } from "../../../content/homepage-workspace";
@@ -32,11 +32,29 @@ export function JuroHomepage({ language }: { language: PublicLanguage }) {
   const chatHref = platformToolHref(language, "ai-chat");
   const sources = language === "ru" ? labourCode.ru : labourCode.uz;
   const prices = {
-    ru: { title: "Тарифы JURO", intro: "От первых юридических вопросов до совместной работы с документами в компании.", period: "сум в месяц", action: "Открыть тариф", answers: "Ответы ИИ", pages: "Страницы анализа" },
-    uz: { title: "JURO tariflari", intro: "Ilk huquqiy savollardan kompaniyada hujjatlar ustida birgalikda ishlashgacha.", period: "so‘m oyiga", action: "Tarifni ochish", answers: "AI javoblari", pages: "Tahlil sahifalari" },
-    en: { title: "JURO plans", intro: "From your first legal questions to working on documents as a team.", period: "UZS per month", action: "View plan", answers: "AI answers", pages: "Analysis pages" },
+    ru: {
+      title: "Тарифы JURO", intro: "От первых юридических вопросов до совместной работы с документами в компании.",
+      period: "сум в месяц", action: "Открыть тариф", monthly: "Лимиты на месяц", workspace: "Лимиты пространства",
+      answers: "Ответы ИИ", drafts: "Черновики документов", pages: "Страницы анализа", cases: "Активные дела",
+      pagesPerRun: "Страниц за анализ", storage: "Хранилище", file: "Размер файла",
+    },
+    uz: {
+      title: "JURO tariflari", intro: "Ilk huquqiy savollardan kompaniyada hujjatlar ustida birgalikda ishlashgacha.",
+      period: "so‘m oyiga", action: "Tarifni ochish", monthly: "Oylik limitlar", workspace: "Makon limitlari",
+      answers: "AI javoblari", drafts: "Hujjat qoralamalari", pages: "Tahlil sahifalari", cases: "Faol ishlar",
+      pagesPerRun: "Bir tahlilda sahifalar", storage: "Xotira", file: "Fayl hajmi",
+    },
+    en: {
+      title: "JURO plans", intro: "From your first legal questions to working on documents as a team.",
+      period: "UZS per month", action: "View plan", monthly: "Monthly allowances", workspace: "Workspace limits",
+      answers: "AI answers", drafts: "Document drafts", pages: "Analysis pages", cases: "Active cases",
+      pagesPerRun: "Pages per analysis", storage: "Storage", file: "Max file size",
+    },
   }[language];
   const number = new Intl.NumberFormat(language);
+  const size = (bytes: number) => bytes >= 1_000_000_000
+    ? `${number.format(bytes / 1_000_000_000)} GB`
+    : `${number.format(bytes / 1_000_000)} MB`;
 
   return (
     <div className={styles.page}>
@@ -218,19 +236,35 @@ export function JuroHomepage({ language }: { language: PublicLanguage }) {
           </header>
           <ul className={styles.planGrid} role="list">{subscriptionPlans.map(plan => {
             const Icon = planIcons[plan.code];
+            const { limits } = plan;
+            const groups = [
+              { title: prices.monthly, rows: [
+                [prices.answers, number.format(limits.answers)],
+                [prices.drafts, number.format(limits.drafts)],
+                [prices.pages, number.format(limits.pages)],
+              ] },
+              { title: prices.workspace, rows: [
+                [prices.cases, number.format(limits.activeCases)],
+                [prices.storage, size(limits.storageBytes)],
+                [prices.pagesPerRun, number.format(limits.pagesPerRun)],
+                [prices.file, size(limits.fileBytes)],
+              ] },
+            ];
             return <li key={plan.code} className={styles.planCard} data-plan={plan.code}>
-              <div className={styles.planIdentity}>
-                <span className={styles.planIcon}><Icon aria-hidden="true" size={22} /></span>
-                <h3>{plan.name[language]}</h3>
-                <p>{plan.audience[language]}</p>
-              </div>
-              <p className={styles.planPrice}><strong>{number.format(plan.priceMinor / 100)}</strong><span>{prices.period}</span></p>
-              <p className={styles.planBenefit}>{plan.benefit[language]}</p>
-              <dl className={styles.planLimits}>
-                <div><dt>{prices.answers}</dt><dd>{number.format(plan.limits.answers)}</dd></div>
-                <div><dt>{prices.pages}</dt><dd>{number.format(plan.limits.pages)}</dd></div>
-              </dl>
+              <header className={styles.planCover}>
+                <div className={styles.planIdentity}>
+                  <span className={styles.planIcon}><Icon aria-hidden="true" size={22} /></span>
+                  <h3>{plan.name[language]}</h3>
+                  <p>{plan.audience[language]}</p>
+                </div>
+                <p className={styles.planPrice}><strong>{number.format(plan.priceMinor / 100)}</strong><span>{prices.period}</span></p>
+              </header>
               <a className={styles.planAction} aria-label={`${prices.action} · ${plan.name[language]}`} href={platformPersonalHref(language, `billing?plan=${plan.code}#plan-${plan.code}`)}>{prices.action}<ArrowUpRight aria-hidden="true" size={17} /></a>
+              <p className={styles.planBenefit}><Check aria-hidden="true" size={16} />{plan.benefit[language]}</p>
+              <div className={styles.planLimits}>{groups.map(({ title, rows }) => <div key={title}>
+                <h4>{title}</h4>
+                <dl>{rows.map(([label, value]) => <div key={label}><dt>{label}</dt><dd>{value}</dd></div>)}</dl>
+              </div>)}</div>
             </li>;
           })}</ul>
         </section>
