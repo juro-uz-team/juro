@@ -32,6 +32,15 @@ test("platform date helpers preserve a calendar date and reject invalid input sa
   assert.match(formatPlatformDateTime("2026-08-12T20:30:00.000Z", "uz"), /13/);
 });
 
-test("a billing cycle at midnight in Tashkent displays the local Uzbek month name", () => {
+test("Uzbek billing dates work when the browser has only placeholder month names", (context) => {
+  const originalFormat = Object.getOwnPropertyDescriptor(Intl.DateTimeFormat.prototype, "format")!.get!;
+  context.mock.getter(Intl.DateTimeFormat.prototype, "format", function (this: Intl.DateTimeFormat) {
+    return this.resolvedOptions().locale.startsWith("uz") ? () => "2027 M01 1" : originalFormat.call(this);
+  });
+
   assert.equal(formatPlatformLongDate("2026-12-31T19:00:00Z", "uz"), "1-yanvar, 2027");
+  assert.equal(formatPlatformLongDate("2026-12-31T18:59:59Z", "uz"), "31-dekabr, 2026");
+  assert.equal(formatPlatformLongDate("2027-09-03", "uz"), "3-sentabr, 2027");
+  assert.equal(formatPlatformLongDate("2027-10-03", "uz"), "3-oktabr, 2027");
+  assert.equal(formatPlatformLongDate("invalid", "uz"), "");
 });

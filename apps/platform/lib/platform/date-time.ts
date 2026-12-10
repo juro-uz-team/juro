@@ -9,6 +9,16 @@ export type PlatformDateLocale = "ru" | "uz" | "en";
 export const PLATFORM_TIME_ZONE = "Asia/Tashkent";
 
 const CALENDAR_DATE = /^\d{4}-\d{2}-\d{2}$/;
+const UZBEK_MONTHS = [
+  "yanvar", "fevral", "mart", "aprel", "may", "iyun",
+  "iyul", "avgust", "sentabr", "oktabr", "noyabr", "dekabr",
+];
+const tashkentDateParts = new Intl.DateTimeFormat("en-GB", {
+  timeZone: PLATFORM_TIME_ZONE,
+  day: "numeric",
+  month: "numeric",
+  year: "numeric",
+});
 
 export function platformIntlLocale(
   locale: PlatformDateLocale,
@@ -51,6 +61,13 @@ export function formatPlatformMonth(value: Date | string, locale: PlatformDateLo
 }
 
 export function formatPlatformLongDate(value: Date | string, locale: PlatformDateLocale): string {
+  if (locale === "uz") {
+    const date = platformDate(value);
+    if (!date) return "";
+    // Chrome can return M01 in place of yanvar when Uzbek calendar data is absent.
+    const { day, month, year } = Object.fromEntries(tashkentDateParts.formatToParts(date).map(part => [part.type, part.value]));
+    return `${Number(day)}-${UZBEK_MONTHS[Number(month) - 1]}, ${year}`;
+  }
   return formatPlatformDate(value, locale, { day: "numeric", month: "long", year: "numeric" });
 }
 
