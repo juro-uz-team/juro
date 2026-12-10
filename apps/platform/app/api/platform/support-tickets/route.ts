@@ -5,7 +5,9 @@ import { isoNow } from "../../../../lib/document-builder/storage/db";
 import { requireDatabase } from "../../../../lib/document-builder/storage/runtime";
 import { supportTicketSchema } from "../../../../lib/platform/support";
 import { trackSupportTicketCreated } from "../../../../lib/platform/analytics";
-import { workspaceForUser } from "../../../../lib/platform/workspace";
+import { workspaceForUser, workspaceForUserById } from "../../../../lib/platform/workspace";
+import { BillingDomainError } from "../../../../lib/billing/checkout-service";
+import { requestClickRefund } from "../../../../lib/billing/click-refunds";
 
 function response(body: unknown, status = 200) { return Response.json(body, { status, headers: { "cache-control": "private, no-store", pragma: "no-cache" } }); }
 
@@ -19,6 +21,19 @@ export const POST = withApiErrors(async function POST(request: Request) {
   assertSafeWrite(request); const user = await requireApiUser(); const workspace = await workspaceForUser(user);
   const parsed = await parseJsonRequest(request, supportTicketSchema, 10_240);
   if (!parsed.ok) return response({ code: "INVALID_INPUT", error: localizedRequestFormatError(request) }, parsed.error === "payload_too_large" ? 413 : 400);
+  if (parsed.data.paymentId) {
+    const selectedId = request.headers.get("x-juro-workspace-id");
+    const selected = selectedId ? await workspaceForUserById(user.id, selectedId) : workspace;
+    if (!selected) return response({ code: "ORDER_UNAVAILABLE" }, 404);
+    try {
+      const ticketId = await requestClickRefund({ ...parsed.data, paymentId: parsed.data.paymentId,
+        workspaceId: selected.id, userId: user.id });
+      return response({ ok: true, ticketId }, 201);
+    } catch (error) {
+      if (error instanceof BillingDomainError) return response({ code: error.code }, error.status);
+      throw error;
+    }
+  }
   const db = requireDatabase(); const now = isoNow(); const ticketId = crypto.randomUUID();
   await db.batch([
     db.prepare("INSERT INTO support_tickets (id,workspace_id,requester_user_id,category,severity,status,subject,created_at,updated_at) VALUES (?,?,?,?,?,'open',?,?,?)").bind(ticketId, workspace.id, user.id, parsed.data.category, parsed.data.severity, parsed.data.subject, now, now),

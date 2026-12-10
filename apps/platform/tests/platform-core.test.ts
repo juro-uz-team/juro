@@ -976,7 +976,7 @@ test("the localized catalogue preserves the published plan prices and keeps chec
   assert.equal(pricingConfig.currency, "UZS");
   assert.equal(pricingConfig.checkoutAvailable, false);
   assert.deepEqual(pricingConfig.plans.map((plan) => [plan.code, plan.priceMinor]), [
-    ["free", 0], ["starter", 4_990_000], ["advanced", 7_990_000], ["company", 15_000_000], ["lawyer", 5_500_000],
+    ["free", 0], ["starter", 4_990_000], ["advanced", 7_990_000], ["company", 15_000_000],
   ]);
   for (const plan of pricingConfig.plans) {
     assert.ok(plan.name.ru.length > 2);

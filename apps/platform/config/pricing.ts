@@ -53,11 +53,12 @@ export const subscriptionPlans = [
     { ru: "Одна компания · участники без ограничений", uz: "Bitta kompaniya · a’zolar soni cheklanmagan", en: "One company · unlimited members" },
     { ru: "Управление командой и общие лимиты", uz: "Jamoa boshqaruvi va umumiy limitlar", en: "Team management and shared allowances" },
     150_000, { answers: 500, drafts: 20, pages: 200, pagesPerRun: 40, activeCases: 50, storageBytes: 15_000_000_000 }),
-  plan("lawyer", { ru: "Для юристов", uz: "Yuristlar uchun", en: "Lawyer" },
-    { ru: "Один практикующий юрист", uz: "Bitta amaliyotchi yurist", en: "One legal practitioner" },
-    { ru: "Клиенты, дела и учёт работы", uz: "Mijozlar, ishlar va ish vaqti hisobi", en: "Clients, matters and time tracking" },
-    55_000, { answers: 150, drafts: 10, pages: 100, pagesPerRun: 30, activeCases: 50, storageBytes: 10_000_000_000 }),
 ] as const;
+
+export const historicalLawyerPlan = plan("lawyer",
+  { ru: "Для юристов", uz: "Yuristlar uchun", en: "Lawyer" }, personal,
+  { ru: "Клиенты, дела и учёт работы", uz: "Mijozlar, ishlar va ish vaqti hisobi", en: "Clients, matters and time tracking" },
+  55_000, { answers: 150, drafts: 10, pages: 100, pagesPerRun: 30, activeCases: 50, storageBytes: 10_000_000_000 });
 
 export const subscriptionExtras = {
   answers: { units: 100, priceMinor: 1_500_000 },

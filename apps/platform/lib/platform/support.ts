@@ -6,6 +6,7 @@ export const supportTicketSchema = z.object({
   subject: z.string().trim().min(4).max(180),
   message: z.string().trim().min(10).max(8_000),
   locale: z.enum(["ru", "uz", "en"]),
+  paymentId: z.uuid().optional(),
 }).strict();
 
 export const supportTicketReplySchema = z.object({

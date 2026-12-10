@@ -16,6 +16,7 @@ import { canManageTeam } from "../../../../lib/platform/permissions";
 import { companyMemberUsage, workspaceUsage } from "../../../../lib/billing/usage";
 import { publishedDefinitions } from "../../../../lib/document-builder/registry/published";
 import { templatesOnPlan } from "../../../../lib/document-builder/template-access";
+import { clickSalesAvailable } from "../../../../lib/billing/click-shop";
 
 function response(body: unknown, status = 200) {
   return Response.json(body, {
@@ -37,22 +38,37 @@ export const GET = withApiErrors(async function GET(request: Request) {
          FROM subscriptions s LEFT JOIN subscription_plan_versions v ON v.id=s.plan_version_id WHERE s.workspace_id=? LIMIT 1`,
       ).bind(workspace.id),
       db.prepare(
-        `SELECT id,amount_minor AS amountMinor,currency,status,created_at AS createdAt
-         FROM payments WHERE workspace_id=? AND ?::boolean ORDER BY created_at DESC LIMIT 30`,
-      ).bind(workspace.id, workspace.role === "owner"),
+        `SELECT p.id,p.amount_minor AS amountMinor,p.currency,p.status,p.created_at AS createdAt,
+          r.status AS refundStatus,
+          EXISTS(SELECT 1 FROM payment_attempts a JOIN marketplace_orders o ON o.id=a.order_id
+            WHERE a.payment_id=p.id AND a.provider='click' AND o.customer_user_id=?) AS clickPurchase
+         FROM payments p LEFT JOIN click_refund_requests r ON r.payment_id=p.id
+         WHERE p.workspace_id=? AND ?::boolean ORDER BY p.created_at DESC LIMIT 30`,
+      ).bind(user.id, workspace.id, workspace.role === "owner"),
     ]),
     workspaceEntitlements(db, workspace.id),
   ]);
   const [subscription, payments] = records;
-  const [usage, members, professional, definitions, ceiling] = await Promise.all([
+  const [usage, members, professional, openOrders, definitions, ceiling, paymentOptions] = await Promise.all([
     workspaceUsage(db, workspace.id, user.id, entitlements),
     workspace.type === "business" && canManageTeam(workspace.role)
       ? companyMemberUsage(db, workspace.id, entitlements.periodStart) : [],
     workspace.type === "individual"
       ? db.prepare("SELECT marketplace_status AS status FROM lawyer_profiles WHERE user_id=? LIMIT 1").bind(user.id).first()
       : null,
+    db.prepare(`SELECT o.id,o.total_amount_minor AS amountMinor FROM marketplace_orders o
+      WHERE o.workspace_id=? AND o.customer_user_id=? AND o.provider='click' AND o.status='AWAITING_PAYMENT'
+        AND ((o.expires_at>?) OR EXISTS(SELECT 1 FROM payment_attempts a WHERE a.order_id=o.id AND a.internal_status='prepared'))
+      ORDER BY o.created_at DESC LIMIT 10`).bind(workspace.id,user.id,new Date().toISOString()).all(),
     publishedDefinitions(),
     db.prepare(aiAnswerCeilingQuery).first<{ value: string }>(),
+    clickSalesAvailable() && workspace.role === "owner"
+      ? db.prepare(`SELECT DISTINCT ON (p.code) p.code,v.id FROM subscription_plan_versions v JOIN subscription_plans p ON p.id=v.plan_id
+          WHERE p.status='active' AND v.approval_status='approved' AND v.currency='UZS' AND v.billing_period='monthly'
+            AND v.effective_from<=? AND (v.effective_to IS NULL OR v.effective_to>?)
+            AND ((?='business' AND p.code='company') OR (?='individual' AND p.code IN ('starter','advanced')))
+          ORDER BY p.code,v.version DESC`).bind(new Date().toISOString(), new Date().toISOString(), workspace.type, workspace.type).all<{code:string; id:string}>()
+      : null,
   ]);
   const templateCounts = Object.fromEntries(pricingConfig.plans.map(plan => {
     const available = templatesOnPlan(definitions, plan.code);
@@ -68,6 +84,8 @@ export const GET = withApiErrors(async function GET(request: Request) {
     config: pricingConfig,
     subscription: subscription.results[0] ?? null,
     payments: payments.results,
+    paymentOptions: Object.fromEntries(paymentOptions?.results.map(({ code, id }) => [code,id]) ?? []),
+    openOrders: openOrders.results,
     entitlements,
     workspace,
     usage,

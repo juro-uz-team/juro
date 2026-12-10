@@ -116,7 +116,7 @@ export async function practiceAi(
       await assertProviderCallAllowed({ db, environment, provider: "openai" });
       const runtime = await resolveAiRuntimeSettings({ db, env });
       const entitlements = await workspaceEntitlements(db, workspaceId);
-      if (entitlements.planCode === "lawyer") {
+      if (entitlements.version !== null) {
         draftReserved = await reserveSubscriptionUsage({ ...draftUsage, db, units: 1, requestHash }) === "reserved";
         if (!draftReserved) throw new PracticeError("AI_REQUEST_PENDING", 409);
       }

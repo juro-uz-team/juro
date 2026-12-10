@@ -1,4 +1,5 @@
 import { readCheckoutOrder } from "../../../../lib/billing/checkout-service";
+import { clickSalesAvailable } from "../../../../lib/billing/click-shop";
 import { paymentFoundationStatus } from "../../../../lib/billing/foundation";
 import { checkoutOrderParamsSchema, checkoutWorkspaceQuerySchema } from "../../../../lib/billing/input";
 import { requireApiUser, withApiErrors } from "../../../../lib/document-builder/auth/api";
@@ -13,15 +14,19 @@ export const GET = withApiErrors(async function GET(request: Request, context: C
   const query = checkoutWorkspaceQuerySchema.safeParse({ workspaceId: url.searchParams.get("workspaceId") || undefined });
   const route = checkoutOrderParamsSchema.safeParse(await context.params);
   if (!query.success || !route.success) return Response.json({ code: "ORDER_UNAVAILABLE" }, { status: 404 });
-  const requestedWorkspaceId = query.data.workspaceId;
+  const requestedWorkspaceId = query.data.workspaceId ?? await requireDatabase().prepare(
+    "SELECT workspace_id AS workspaceId FROM marketplace_orders WHERE id=? AND customer_user_id=? LIMIT 1",
+  ).bind(route.data.orderId,user.id).first<string>("workspaceId");
   const workspace = requestedWorkspaceId
     ? await workspaceForUserById(user.id, requestedWorkspaceId)
     : await workspaceForUser(user);
   if (!workspace) return Response.json({ code: "ORDER_UNAVAILABLE" }, { status: 404 });
   const availability = paymentFoundationStatus(runtimeEnv());
-  if (!availability.enabled) return Response.json({ code: "CHECKOUT_UNAVAILABLE", reason: availability.reason }, { status: 503 });
   const { orderId } = route.data;
   const checkout = await readCheckoutOrder(requireDatabase(), { userId: user.id, workspaceId: workspace.id }, orderId);
   if (!checkout) return Response.json({ code: "ORDER_UNAVAILABLE" }, { status: 404 });
-  return Response.json({ ...checkout, availability }, { headers: { "cache-control": "private, no-store", pragma: "no-cache" } });
+  if (!availability.enabled && !clickSalesAvailable() && checkout.order.provider !== "click") {
+    return Response.json({ code: "CHECKOUT_UNAVAILABLE", reason: availability.reason }, { status: 503 });
+  }
+  return Response.json({ ...checkout, availability: { ...availability, clickAvailable: clickSalesAvailable() } }, { headers: { "cache-control": "private, no-store", pragma: "no-cache" } });
 });

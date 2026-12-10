@@ -30,6 +30,8 @@ export const conflictCheckDecisionSchema = z.object({
 export const lawyerAccessGrantSchema = z.object({
   consent: z.literal(true),
   locale: localizedLocale,
+  checkoutRequestId: z.uuid().optional(),
+  documentIds: z.array(z.string().max(128)).max(50).optional(),
 }).strict();
 
 export function localizedHandoffError(locale: PlatformLocale, code: string) {

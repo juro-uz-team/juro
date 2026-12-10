@@ -84,6 +84,8 @@ export const GET = withApiErrors(async function GET() {
        JOIN lawyer_requests r ON r.id=g.lawyer_request_id AND r.lawyer_profile_id=?
          AND r.case_id=d.case_id AND r.workspace_id=d.workspace_id AND r.requester_user_id=d.owner_user_id
        WHERE g.lawyer_user_id=? AND g.revoked_at IS NULL AND (g.expires_at IS NULL OR g.expires_at>?)
+         AND NOT EXISTS(SELECT 1 FROM consents scope WHERE scope.id=('click-handoff:' || g.id)
+           AND NOT EXISTS(SELECT 1 FROM json_each(json_extract(scope.scope_json,'$.documentIds')) selected WHERE selected.value=d.id))
        ORDER BY d.updated_at DESC LIMIT 100`,
     ).bind(profile.id, user.id, now).all(),
     db.prepare(

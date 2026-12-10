@@ -3,6 +3,7 @@ import { database } from "../storage/connection";
 import { entitlementsForSubscription } from "../billing/entitlements";
 import { PracticeError, roles, type Actor, type Role } from "./domain";
 import { matterScopeFor } from "./case-scope";
+import { initializePractice } from "./crm";
 
 export async function transaction<T>(
   run: (client: PoolClient) => Promise<T>,
@@ -30,14 +31,13 @@ export async function practiceActor(
   if (process.env.PRACTICE_ENABLED === "false")
     throw new PracticeError("MODULE_DISABLED", 503);
   // Enrollment and membership are read afresh, including every file and export.
-  const config = (
+  let config = (
     await client.query(
       `SELECT enabled,pilot_until,features FROM practice_workspaces
     WHERE workspace_id=$1 FOR SHARE`,
       [workspaceId],
     )
   ).rows[0];
-  if (!config) throw new PracticeError("PILOT_INVITATION_REQUIRED", 403);
   const member = (
     await client.query(
       `SELECT role FROM workspace_members WHERE workspace_id=$1 AND user_id=$2 AND status='active' FOR SHARE`,
@@ -58,6 +58,31 @@ export async function practiceActor(
     if (!contact) throw new PracticeError("ACCESS_DENIED", 403);
     role = "client";
   }
+  const approvedOwner = (await client.query(
+    `SELECT u.id,w.type,u.locale FROM workspaces w
+     JOIN workspace_members m ON m.workspace_id=w.id AND m.role='owner' AND m.status='active'
+     JOIN user_profiles u ON u.id=m.user_id AND u.account_type='lawyer'
+     JOIN lawyer_profiles p ON p.user_id=u.id AND p.status='public_approved' AND p.marketplace_status='public_approved'
+     WHERE w.id=$1 LIMIT 1 FOR SHARE OF p,m`,
+    [workspaceId],
+  )).rows[0];
+  if (role !== "client" && !approvedOwner) throw new PracticeError("ACCESS_DENIED", 403);
+  if (!config && role === "owner" && approvedOwner?.id === userId && approvedOwner.type === "individual") {
+    const enrolled = await client.query(
+      `INSERT INTO practice_workspaces(workspace_id,enabled,features,seat_limit,granted_by)
+       VALUES($1,true,'{"practice":true}',1,$2) ON CONFLICT(workspace_id) DO NOTHING`,
+      [workspaceId, userId],
+    );
+    if (enrolled.rowCount) {
+      const locale = approvedOwner.locale === "uz" || approvedOwner.locale === "en" ? approvedOwner.locale : "ru";
+      await initializePractice(client, workspaceId, locale);
+    }
+    config = (await client.query(
+      "SELECT enabled,pilot_until,features FROM practice_workspaces WHERE workspace_id=$1 FOR SHARE",
+      [workspaceId],
+    )).rows[0];
+  }
+  if (!config) throw new PracticeError("PILOT_INVITATION_REQUIRED", 403);
   const subscription =
     (
       await client.query(
@@ -67,12 +92,9 @@ export async function practiceActor(
       )
     ).rows[0] ?? null;
   const entitlement = entitlementsForSubscription(subscription);
-  // Only an explicitly recorded staff grant admits a pilot without a paid plan.
-  const paid =
-    (entitlement.planCode === "lawyer" || entitlement.version === null) && config.features.practice === true;
   const pilot =
     config.pilot_until && new Date(config.pilot_until).getTime() > Date.now();
-  const writable = Boolean(config.enabled && (paid || pilot));
+  const writable = Boolean(config.enabled && approvedOwner && (config.features.practice === true || pilot));
   if (write && !writable) throw new PracticeError("READ_ONLY", 403);
   return {
     userId,

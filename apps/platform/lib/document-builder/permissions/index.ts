@@ -168,6 +168,7 @@ export async function getDocumentAccess(documentId: string, userId: string): Pro
   if (!row.caseId || !row.workspaceId) return null;
   if (!await hasActiveLawyerDocumentGrant(db, {
     caseId: row.caseId,
+    documentId: row.id,
     workspaceId: row.workspaceId,
     ownerUserId: row.ownerUserId,
     lawyerUserId: userId,

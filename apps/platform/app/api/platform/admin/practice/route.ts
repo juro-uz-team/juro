@@ -13,7 +13,7 @@ const schema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("commission"), source: z.string().min(1).max(100), planCode: z.enum(["free", "individual", "business", "legal_team"]), serviceType: z.string().min(1).max(100), rateBps: z.number().int().min(0).max(10000), active: z.boolean(), reason: z.string().trim().min(10).max(500) }).strict(),
   z.object({ action: z.literal("publish-template"), templateId: z.string().max(100), reason: z.string().trim().min(10).max(500) }).strict(),
   z.object({ action: z.literal("grant-subscription"), requestId: z.uuid(), workspaceId: z.string().max(100),
-    planCode: z.enum(["starter", "advanced", "company", "lawyer"]), reason: z.string().trim().min(10).max(500) }).strict(),
+    planCode: z.enum(["starter", "advanced", "company"]), reason: z.string().trim().min(10).max(500) }).strict(),
 ]);
 const json = (body: unknown, status = 200) => Response.json(body, { status, headers: { "cache-control": "private, no-store" } });
 export const GET = withPlatformStaffErrors(async (request: Request) => {
@@ -44,14 +44,9 @@ export const POST = withPlatformStaffErrors(async (request: Request) => {
           : json({ code: "IDEMPOTENCY_CONFLICT" }, 409);
       }
       const plan = subscriptionPlans.find(candidate => candidate.code === input.planCode)!;
-      const workspace = (await client.query(`SELECT w.id,w.type,w.locale,
-        (SELECT count(*) FROM workspace_members WHERE workspace_id=w.id AND status='active')::int AS members,
-        EXISTS(SELECT 1 FROM workspace_members m JOIN user_profiles u ON u.id=m.user_id
-          WHERE m.workspace_id=w.id AND m.status='active' AND m.role='owner' AND u.account_type='lawyer') AS lawyer
-        FROM workspaces w WHERE w.id=$1 FOR UPDATE`, [input.workspaceId])).rows[0];
+      const workspace = (await client.query(`SELECT id,type FROM workspaces WHERE id=$1 FOR UPDATE`, [input.workspaceId])).rows[0];
       if (!workspace) return json({ code: "NOT_FOUND" }, 404);
-      if ((workspace.type === "business") !== (plan.code === "company") ||
-        (plan.code === "lawyer" && (!workspace.lawyer || workspace.members !== 1))) {
+      if ((workspace.type === "business") !== (plan.code === "company")) {
         return json({ code: "PLAN_WORKSPACE_MISMATCH" }, 409);
       }
       const existing = (await client.query(`SELECT id,provider,plan_code,status,started_at,current_period_ends_at
@@ -84,13 +79,6 @@ export const POST = withPlatformStaffErrors(async (request: Request) => {
         current_period_ends_at=excluded.current_period_ends_at,updated_at=excluded.updated_at,version=subscriptions.version+1,
         provider_customer_id=NULL,provider_subscription_id=NULL,order_id=NULL,auto_renew_consent_at=NULL,
         grace_period_ends_at=NULL,cancel_at_period_end=0`, [crypto.randomUUID(),workspace.id,plan.code,versionId,start,periodEnd,at]);
-      if (plan.code === "lawyer") {
-        await client.query(`INSERT INTO practice_workspaces(workspace_id,enabled,features,seat_limit,granted_by)
-          VALUES($1,true,'{"practice":true,"subscriptionWorkspace":true}',1,$2) ON CONFLICT(workspace_id) DO UPDATE SET
-          enabled=true,features=practice_workspaces.features || '{"practice":true,"subscriptionWorkspace":true}'::jsonb,seat_limit=1,updated_at=now()`,
-          [workspace.id,staff.userId]);
-        await initializePractice(client, workspace.id, workspace.locale === "uz" || workspace.locale === "en" ? workspace.locale : "ru");
-      }
       await client.query(`INSERT INTO workspace_audit_events
         (id,workspace_id,actor_user_id,entity_type,entity_id,action,metadata_json,created_at)
         VALUES($1,$2,$3,'subscription',$2,'subscription_granted',$4,$5)`, [

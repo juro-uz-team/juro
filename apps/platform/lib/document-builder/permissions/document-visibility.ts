@@ -96,6 +96,8 @@ export function documentVisibilityScope(
               AND grant_row.lawyer_user_id = ?
               AND grant_row.revoked_at IS NULL
               AND (grant_row.expires_at IS NULL OR grant_row.expires_at > ?)
+              AND NOT EXISTS(SELECT 1 FROM consents scope WHERE scope.id=('click-handoff:' || grant_row.id)
+                AND NOT EXISTS(SELECT 1 FROM json_each(json_extract(scope.scope_json,'$.documentIds')) selected WHERE selected.value=d.id))
           )
         )
       )

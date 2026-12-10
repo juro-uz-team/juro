@@ -17,6 +17,7 @@ export const billingPlanSelectionSchema = z.object({
 export const checkoutCreateSchema = z.object({
   requestId: z.uuid(),
   planVersionId: z.uuid(),
+  adjustment: z.enum(["upgrade", "answers", "drafts", "pages"]).optional(),
   locale: billingLocaleSchema,
   workspaceId: z.string().regex(/^[A-Za-z0-9_-]{3,128}$/).optional(),
 }).strict();
@@ -27,7 +28,7 @@ export const checkoutConfirmSchema = z.object({
   accountType: z.enum(["individual", "entrepreneur", "lawyer", "business"]),
   workspaceId: z.string().regex(/^[A-Za-z0-9_-]{3,128}$/).optional(),
   renewalMode: z.enum(["ONE_TIME", "AUTO_RENEW"]),
-  paymentMethod: z.enum(["SANDBOX_CARD"]),
+  paymentMethod: z.enum(["SANDBOX_CARD", "CLICK"]),
 }).strict();
 
 export const sandboxAuthorizeSchema = z.object({

@@ -11,9 +11,9 @@ import { platformBasePath, type AccountType, type PlatformLocale } from "../../l
 
 type PaymentView = {
   availability?: { sandboxEnabled?: boolean };
-  order: { id: string; orderType: string; status: string; totalAmountMinor: number; providerStatus: string | null; settledAt: string | null };
+  order: { id: string; orderType: string; status: string; totalAmountMinor: number; provider: string | null; providerStatus: string | null; settledAt: string | null };
   invoice: { invoiceNumber: string; status: string; paidAt: string | null } | null;
-  paymentAttempt: { internalStatus: string; providerStatus: string | null; amountMinor: number } | null;
+  paymentAttempt: { internalStatus: string; providerStatus: string | null; amountMinor: number; checkoutUrl?: string } | null;
 };
 
 const paymentCopy = {
@@ -69,9 +69,13 @@ export function OrderPaymentClient({ locale, accountType, orderId, workspaceId }
   const failed = view.paymentAttempt?.internalStatus === "failed";
   const basePath = platformBasePath(locale, accountType, workspaceId);
   const service = view.order.orderType === "LEGAL_SERVICE";
+  const hosted = view.order.provider === "click" && view.paymentAttempt?.internalStatus === "client_action_required"
+    && view.paymentAttempt.checkoutUrl?.startsWith("https://my.click.uz/services/pay?");
   return <section className="checkout-workspace payment-status-workspace workspace-page">
     <Link className="checkout-back" href={`${basePath}/billing`}><ArrowLeft/>{copy.back}</Link>
-  <WorkspaceTitle icon={active ? <CheckCircle2 /> : <ShieldCheck />} title={active ? copy.confirmed : failed ? copy.declined : copy.confirmation} description={active ? (service ? copy.serviceActive : copy.subscriptionActive) : copy.stagingDescription} />
+  <WorkspaceTitle icon={active ? <CheckCircle2 /> : <ShieldCheck />} title={active ? copy.confirmed : failed ? copy.declined : copy.confirmation} description={view.order.provider === "click" ? copy.awaitingDescription : active ? (service ? copy.serviceActive : copy.subscriptionActive) : copy.stagingDescription} />
+    {hosted && <a className="payment-primary" href={view.paymentAttempt?.checkoutUrl}>CLICK</a>}
+    {failed && view.order.provider === "click" && !service && <Link href={`${basePath}/checkout/${encodeURIComponent(orderId)}`}>{copy.checkAgain}</Link>}
     {error && <p className="billing-error" role="alert"><CircleAlert/>{error}</p>}
     <article className="payment-card"><div><span>{copy.amount}</span><strong>{money(view.order.totalAmountMinor, locale)}</strong></div><div><span>{copy.invoice}</span><strong>{view.invoice?.invoiceNumber ?? "—"}</strong></div><div><span>{copy.status}</span><strong>{active ? copy.paid : failed ? copy.rejected : copy.pending}</strong></div></article>
     {active ? <div className="payment-actions"><Link className="payment-primary" href={`${basePath}/billing`}><CheckCircle2/>{copy.returnToBilling}</Link></div> : view.availability?.sandboxEnabled ? <div className="sandbox-panel"><div><small>STAGING SANDBOX</small><h2>{failed ? copy.repeatTest : copy.chooseProvider}</h2><p>{copy.sandboxDescription}</p></div><div className="sandbox-actions"><button type="button" disabled={Boolean(processing)} onClick={() => void authorize("FUNDED")}>{processing === "FUNDED" ? <LoaderCircle className="spin"/> : <CreditCard/>}{copy.testPay}</button><button type="button" className="secondary" disabled={Boolean(processing)} onClick={() => void authorize("DECLINED")}>{processing === "DECLINED" ? <LoaderCircle className="spin"/> : <CircleAlert/>}{copy.testDecline}</button></div></div> : <div className="billing-empty"><ShieldCheck/><div><h2>{copy.awaitingProvider}</h2><p>{copy.awaitingDescription}</p><button type="button" onClick={() => { setLoading(true); void load(); }}><RotateCcw/>{copy.checkAgain}</button></div></div>}

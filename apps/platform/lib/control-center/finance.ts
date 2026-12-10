@@ -1,12 +1,18 @@
 import {database} from '../storage/connection';
 export async function financialMetrics(start:string,end:string,population:number){const query=async(sql:string,values:unknown[]=[]) =>(await database().pool.query(sql,values)).rows;
  const [revenue,recurring,subscribers,changes,history,ai,ledger,payingUsers]=await Promise.all([
- query(`SELECT currency,
+ query(`WITH receipts AS (
+   SELECT r.workspace_id,r.currency,r.amount_minor,
+     CASE WHEN c.refunded_at IS NOT NULL THEN 'settled' ELSE r.status END AS status,r.received_at
+     FROM control_finance_receipts r LEFT JOIN click_refund_requests c ON c.payment_id=r.id
+   UNION ALL SELECT p.workspace_id,p.currency,p.amount_minor,'refunded',c.refunded_at
+     FROM click_refund_requests c JOIN payments p ON p.id=c.payment_id WHERE c.refunded_at IS NOT NULL
+ ) SELECT currency,
    sum(amount_minor) FILTER (WHERE status IN ('settled','succeeded','paid','success','confirmed')) AS gross_received_minor,
    sum(amount_minor) FILTER (WHERE status IN ('refunded','refund')) AS refunded_minor,
    count(DISTINCT workspace_id) FILTER (WHERE status IN ('settled','succeeded','paid','success','confirmed')) AS paying_workspaces,
    bool_or(workspace_id IS NULL AND status='paid') AS unidentified_payer
-   FROM control_finance_receipts WHERE received_at >= $1 AND received_at < $2 GROUP BY currency`,[start,end]),
+   FROM receipts WHERE received_at >= $1 AND received_at < $2 GROUP BY currency`,[start,end]),
  query(`SELECT v.currency,sum(CASE WHEN v.billing_period IN ('year','yearly','annual') THEN v.price_minor/12.0 WHEN v.billing_period IN ('month','monthly') THEN v.price_minor END) AS mrr_minor FROM subscriptions s JOIN subscription_plan_versions v ON v.id=s.plan_version_id WHERE s.status='active' AND s.provider NOT IN ('sandbox','demo') AND s.provider_subscription_id IS NOT NULL GROUP BY v.currency`),
  query("SELECT status,plan_code,count(*) AS count,count(*) FILTER(WHERE current_period_ends_at BETWEEN $1::timestamptz AND $1::timestamptz+interval '7 days') AS expiring FROM control_finance_subscriptions_at($1) GROUP BY status,plan_code",[end]),
  query(`WITH baseline AS(SELECT DISTINCT ON(subscription_id) subscription_id,currency,mrr_minor,status FROM control_subscription_snapshots WHERE recorded_at<=$1::timestamptz ORDER BY subscription_id,recorded_at DESC), ending AS(SELECT DISTINCT ON(subscription_id) subscription_id,mrr_minor,status FROM control_subscription_snapshots WHERE recorded_at<$2::timestamptz ORDER BY subscription_id,recorded_at DESC) SELECT b.currency,count(*) FILTER(WHERE b.status='active') AS initial_active,count(*) FILTER(WHERE b.status='active' AND e.status<>'active') AS lost_subscribers,sum(b.mrr_minor) FILTER(WHERE b.status='active') AS initial_mrr_minor,sum(greatest(b.mrr_minor-coalesce(e.mrr_minor,0),0)) FILTER(WHERE b.status='active') AS lost_mrr_minor FROM baseline b JOIN ending e ON e.subscription_id=b.subscription_id GROUP BY b.currency`,[start,end]),

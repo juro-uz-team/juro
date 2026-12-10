@@ -84,12 +84,12 @@ export async function verifyAdminCode(id: string, code: string, ip: string) {
 }
 export async function controlPrincipal(token: string | null) {
  if (!token || !/^[A-Za-z0-9_-]{43}$/.test(token)) return null;
- const result = await database().pool.query("SELECT id,email,expires_at FROM control_admin_sessions WHERE token_hash=$1 AND email=$2 AND revoked_at IS NULL AND expires_at>now()",[await sha256(token),adminEmail()]);
+ const result = await database().pool.query("SELECT id,email,created_at,expires_at FROM control_admin_sessions WHERE token_hash=$1 AND email=$2 AND revoked_at IS NULL AND expires_at>now()",[await sha256(token),adminEmail()]);
  const row = result.rows[0];
  if (!row) return null;
  const context = createIdentityProtectionContext(process.env.IDENTITY_PROTECTION_MODE,process.env.IDENTITY_KEYRING);
  const userId = await userIdByEmail(database() as unknown as SqlDatabase,context,row.email);
- return {sessionId:row.id as string, email:row.email as string, userId, expiresAt:new Date(row.expires_at).toISOString(), roles:["super_admin"] as const};
+ return {sessionId:row.id as string, email:row.email as string, userId, verifiedAt:new Date(row.created_at).toISOString(), expiresAt:new Date(row.expires_at).toISOString(), roles:["super_admin"] as const};
 }
 export async function revokeControlSession(token: string) {
  await database().pool.query("UPDATE control_admin_sessions SET revoked_at=now() WHERE token_hash=$1",[await sha256(token)]);

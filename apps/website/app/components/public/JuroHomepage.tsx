@@ -31,9 +31,9 @@ export function JuroHomepage({ language }: { language: PublicLanguage }) {
   const chatHref = platformToolHref(language, "ai-chat");
   const sources = language === "ru" ? labourCode.ru : labourCode.uz;
   const prices = {
-    ru: { title: "Тарифы JURO", period: "сум в месяц", status: "Покупка тарифов пока недоступна.", action: "Открыть тарифы в JURO" },
-    uz: { title: "JURO tariflari", period: "so‘m oyiga", status: "Tariflarni sotib olish hozircha mavjud emas.", action: "JURO tariflarini ochish" },
-    en: { title: "JURO plans", period: "UZS per month", status: "Plan purchases are currently unavailable.", action: "Open billing in JURO" },
+    ru: { title: "Тарифы JURO", period: "сум в месяц", action: "Открыть тариф в JURO" },
+    uz: { title: "JURO tariflari", period: "so‘m oyiga", action: "Tarifni JURO’da ochish" },
+    en: { title: "JURO plans", period: "UZS per month", action: "View plan in JURO" },
   }[language];
 
   return (
@@ -211,14 +211,13 @@ export function JuroHomepage({ language }: { language: PublicLanguage }) {
         <HomepageWorkspace language={language} />
         <section className={`${styles.wrap} ${styles.planSection}`} id="pricing" aria-labelledby="pricing-title">
           <h2 id="pricing-title">{prices.title}</h2>
-          <p>{prices.status}</p>
           <ul className={styles.planGrid}>{subscriptionPlans.map(plan => <li key={plan.code}>
             <h3>{plan.name[language]}</h3>
             <p>{plan.audience[language]}</p>
             <strong>{new Intl.NumberFormat(language).format(plan.priceMinor / 100)}</strong>
             <span>{prices.period}</span>
+            <a className={styles.textLink} aria-label={`${prices.action} · ${plan.name[language]}`} href={platformPersonalHref(language, `billing?plan=${plan.code}#plan-${plan.code}`)}>{prices.action}<ArrowUpRight aria-hidden="true" size={17} /></a>
           </li>)}</ul>
-          <a className={styles.textLink} href={platformPersonalHref(language, "billing")}>{prices.action}<ArrowUpRight aria-hidden="true" size={17} /></a>
         </section>
         <section className={`${styles.wrap} ${styles.faq}`} id="faq" aria-labelledby="faq-title" data-home-reveal>
           <div id="trust">

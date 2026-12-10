@@ -28,13 +28,6 @@ type AccountModuleRouteInput = {
   profile: LawyerEntryProfile | null;
 };
 
-const pendingLawyerModules = new Set<PlatformModule>([
-  "dashboard",
-  "profile",
-  "settings",
-  "security",
-]);
-
 const sharedStagingOrigin = "https://staging.app.juro.uz";
 
 export const LAWYER_HOST_REQUEST_HEADER = "x-juro-lawyer-host";
@@ -115,7 +108,6 @@ function accountDashboard(profile: LawyerEntryProfile): string {
 export function accountModuleRedirect({
   requestedLocale,
   requestedAccountType,
-  module,
   lawyerHost,
   requestHost,
   profile,
@@ -132,17 +124,6 @@ export function accountModuleRedirect({
     return profile.accountType === "lawyer"
       ? lawyerLandingDestination(profile, lawyerHost, requestHost)
       : accountDashboard(profile);
-  }
-  if (profile.accountType !== "lawyer") return null;
-
-  const operational = operationalLawyer(profile);
-  if (!operational && !pendingLawyerModules.has(module)) {
-    return lawyerPublicDestination(
-      profile.locale,
-      "application",
-      lawyerHost,
-      requestHost,
-    );
   }
   return null;
 }

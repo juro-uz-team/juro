@@ -6,6 +6,8 @@ import { workspaceEntitlements } from "../../../../../../lib/billing/entitlement
 import { lawyerAccessGrantSchema, localizedHandoffError } from "../../../../../../lib/platform/lawyer-request";
 import { workspaceForContentEditor, requireSelectedWorkspace } from "../../../../../../lib/platform/workspace";
 import { recordLawyerAccessGrantCompletionEvidence } from "../../../../../../worker/dependency-health-evidence";
+import { clickSalesAvailable } from "../../../../../../lib/billing/click-shop";
+import { createSubscriptionCheckout, BillingDomainError } from "../../../../../../lib/billing/checkout-service";
 
 function response(body: unknown, status = 200) {
   return Response.json(body, { status, headers: { "cache-control": "private, no-store", pragma: "no-cache" } });
@@ -28,7 +30,7 @@ export const GET = withApiErrors(async function GET(request: Request, context: C
   const documents = await db.prepare(`SELECT id,title FROM documents
     WHERE case_id=? AND workspace_id=? AND owner_user_id=? AND archived_at IS NULL ORDER BY title,id`)
     .bind(intake.caseId,workspace.id,user.id).all<{ id: string; title: string }>();
-  return response({ lawyer: intake.lawyer, documents: documents.results, checkoutAvailable: false });
+  return response({ lawyer: intake.lawyer, documents: documents.results, checkoutAvailable: clickSalesAvailable() });
 });
 
 export const POST = withApiErrors(async function POST(request: Request, context: Context) {
@@ -37,7 +39,7 @@ export const POST = withApiErrors(async function POST(request: Request, context:
   const user = await requireApiUser();
   const workspace = await workspaceForContentEditor(user, request.headers.get("x-juro-workspace-id"));
   const { requestId } = await context.params;
-  const parsed = await parseJsonRequest(request, lawyerAccessGrantSchema, 1_024);
+  const parsed = await parseJsonRequest(request, lawyerAccessGrantSchema, 8_192);
   const locale = parsed.ok ? parsed.data.locale : "ru";
   if (!parsed.ok) return response({ code: "INVALID_INPUT", error: localizedHandoffError(locale, "INVALID_INPUT") }, 400);
 
@@ -57,7 +59,22 @@ export const POST = withApiErrors(async function POST(request: Request, context:
   if (!handoff) return response({ code: "CONFLICT_REQUIRED", error: localizedHandoffError(locale, "CONFLICT_REQUIRED") }, 409);
 
   if (handoff.paidTransfer === "required") {
-    return response({ code: "HANDOFF_PAYMENT_UNAVAILABLE", error: localizedHandoffError(locale, "HANDOFF_PAYMENT_UNAVAILABLE") }, 503);
+    if (!clickSalesAvailable()) return response({ code: "HANDOFF_PAYMENT_UNAVAILABLE", error: localizedHandoffError(locale, "HANDOFF_PAYMENT_UNAVAILABLE") }, 503);
+    const {checkoutRequestId, documentIds} = parsed.data;
+    if (!checkoutRequestId || !documentIds || new Set(documentIds).size !== documentIds.length) return response({code:"INVALID_INPUT"},400);
+    const visible = await db.prepare("SELECT id FROM documents WHERE case_id=? AND workspace_id=? AND owner_user_id=? AND archived_at IS NULL")
+      .bind(handoff.caseId,workspace.id,user.id).all<{id:string}>();
+    const owned = new Set(visible.results.map(row => row.id));
+    if (!documentIds.every(id => owned.has(id))) return response({code:"INVALID_INPUT"},400);
+    try {
+      const quote = await createSubscriptionCheckout(db,{workspaceId:workspace.id,userId:user.id},{
+        requestId:checkoutRequestId,planVersionId:handoff.id,provider:"click",handoff:{lawyerUserId:handoff.lawyerUserId,documentIds},
+      });
+      return response({orderId:quote.order.id},201);
+    } catch (error) {
+      if (error instanceof BillingDomainError) return response({code:error.code},error.status);
+      throw error;
+    }
   }
 
   const existing = await db.prepare(

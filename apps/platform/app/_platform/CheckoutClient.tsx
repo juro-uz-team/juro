@@ -11,11 +11,12 @@ import { useCallback, useEffect, useState } from "react";
 import { platformBasePath, type AccountType, type PlatformLocale } from "../../lib/platform/routing";
 
 type CheckoutView = {
-  order: { id: string; status: string; totalAmountMinor: number; currency: string; expiresAt: string | null };
+  order: { id: string; status: string; totalAmountMinor: number; currency: string; expiresAt: string | null; provider: string | null };
   items: Array<{ id: string; titleRu: string; titleUz: string; titleEn?: string | null; baseAmountMinor: number; taxAmountMinor: number; totalAmountMinor: number }>;
   pricingSnapshot: { id: string; juroBaseAmountMinor: number; juroVatAmountMinor: number; clientTotalMinor: number } | null;
   invoice: { invoiceNumber: string; status: string; dueAt: string | null } | null;
   paymentAttempt: { internalStatus: string; checkoutUrl: string | null } | null;
+  delivery?: { workspaceName: string; through: string | null };
 };
 
 const checkoutCopy = {
@@ -26,14 +27,13 @@ const checkoutCopy = {
 
 function money(value: number, locale: PlatformLocale) {
   const numberLocale = { ru: "ru-RU", uz: "uz-UZ", en: "en-GB" }[locale];
-  return `${new Intl.NumberFormat(numberLocale, { maximumFractionDigits: 0 }).format(value / 100)} ${checkoutCopy[locale].currency}`;
+  return `${new Intl.NumberFormat(numberLocale, { maximumFractionDigits: 2 }).format(value / 100)} ${checkoutCopy[locale].currency}`;
 }
 
 export function CheckoutClient({ locale, accountType, orderId, workspaceId }: { locale: PlatformLocale; accountType: AccountType; orderId: string; workspaceId?: string }) {
   const copy = checkoutCopy[locale];
   const router = useRouter();
   const [view, setView] = useState<CheckoutView | null>(null);
-  const [renewalMode, setRenewalMode] = useState<"ONE_TIME" | "AUTO_RENEW">("ONE_TIME");
   const [accepted, setAccepted] = useState(false);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
@@ -64,10 +64,16 @@ export function CheckoutClient({ locale, accountType, orderId, workspaceId }: { 
       const response = await fetch(`/api/checkout/${encodeURIComponent(orderId)}/confirm`, {
         method: "POST",
         headers: { "content-type": "application/json", "x-juro-csrf": "1" },
-        body: JSON.stringify({ requestId: crypto.randomUUID(), locale, accountType, renewalMode, paymentMethod: "SANDBOX_CARD", ...(workspaceId ? { workspaceId } : {}) }),
+        body: JSON.stringify({ requestId: crypto.randomUUID(), locale, accountType, renewalMode: "ONE_TIME", paymentMethod: view.order.provider === "click" ? "CLICK" : "SANDBOX_CARD", ...(workspaceId ? { workspaceId } : {}) }),
       });
-      const body = await response.json() as { error?: string; code?: string };
+      const body = await response.json() as { error?: string; code?: string; redirectUrl?: string };
       if (!response.ok) throw new Error(body.error || body.code || copy.confirmFailed);
+      if (body.redirectUrl) {
+        const url = new URL(body.redirectUrl);
+        if (url.origin !== "https://my.click.uz" || url.pathname !== "/services/pay") throw new Error(copy.confirmFailed);
+        window.location.assign(url.href);
+        return;
+      }
       router.push(`${platformBasePath(locale, accountType, workspaceId)}/orders/${encodeURIComponent(orderId)}/payment`);
     } catch (value) {
       setError(value instanceof Error ? value.message : String(value));
@@ -78,19 +84,22 @@ export function CheckoutClient({ locale, accountType, orderId, workspaceId }: { 
   if (loading) return <div className="billing-loading" role="status"><LoaderCircle className="spin"/><span>{copy.loading}</span></div>;
   const basePath = platformBasePath(locale, accountType, workspaceId);
   if (!view) return <section className="checkout-workspace"><Link className="checkout-back" href={`${basePath}/billing`}><ArrowLeft/>{copy.back}</Link><p className="billing-error" role="alert"><CircleAlert/>{error}</p></section>;
-  if (view.order.status === "AWAITING_PAYMENT" || view.order.status === "ACTIVE") {
+  if ((view.order.status === "AWAITING_PAYMENT" && view.paymentAttempt?.internalStatus !== "failed") || view.order.status === "ACTIVE") {
     router.replace(`${basePath}/orders/${encodeURIComponent(orderId)}/payment`);
     return <div className="billing-loading" role="status"><LoaderCircle className="spin"/><span>{copy.opening}</span></div>;
   }
   const item = view.items[0];
   const snapshot = view.pricingSnapshot;
+  const date = new Intl.DateTimeFormat(locale, {timeZone:"Asia/Tashkent",dateStyle:"long"});
+  const paidThrough = {ru:"Расчётный срок до",uz:"Taxminiy muddat",en:"Estimated paid-through date"}[locale];
   return <section className="checkout-workspace workspace-page">
     <Link className="checkout-back" href={`${basePath}/billing`}><ArrowLeft aria-hidden="true"/>{copy.back}</Link>
     <WorkspaceTitle icon={<LockKeyhole />} title={copy.title} description={copy.description} />
+    {view.delivery && <p>{view.delivery.workspaceName}{view.delivery.through && <> · {paidThrough} <time dateTime={view.delivery.through}>{date.format(new Date(view.delivery.through))}</time></>}</p>}
     {error && <p className="billing-error" role="alert"><CircleAlert/>{error}</p>}
     <div className="checkout-grid">
       <article className="checkout-summary"><div className="checkout-title"><FileCheck2/><div><small>{copy.order}</small><h2>{item ? (locale === "ru" ? item.titleRu : locale === "uz" ? item.titleUz : item.titleEn || copy.subscription) : copy.subscription}</h2></div></div><dl><div><dt>{copy.cost}</dt><dd>{money(snapshot?.juroBaseAmountMinor ?? 0, locale)}</dd></div><div><dt>{copy.tax}</dt><dd>{money(snapshot?.juroVatAmountMinor ?? 0, locale)}</dd></div><div className="checkout-total"><dt>{copy.total}</dt><dd>{money(snapshot?.clientTotalMinor ?? view.order.totalAmountMinor, locale)}</dd></div></dl><p className="checkout-invoice">{copy.invoice}: <strong>{view.invoice?.invoiceNumber ?? "—"}</strong></p></article>
-      <article className="checkout-confirm"><h2>{copy.renewal}</h2><fieldset><legend className="sr-only">{copy.renewalLegend}</legend><label><input type="radio" name="renewal" checked={renewalMode === "ONE_TIME"} onChange={() => setRenewalMode("ONE_TIME")}/><span><strong>{copy.oneTime}</strong><small>{copy.oneTimeDescription}</small></span></label><label><input type="radio" name="renewal" checked={renewalMode === "AUTO_RENEW"} onChange={() => setRenewalMode("AUTO_RENEW")}/><span><strong>{copy.autoRenew}</strong><small>{copy.autoRenewDescription}</small></span></label></fieldset><label className="checkout-consent"><input type="checkbox" checked={accepted} onChange={event => setAccepted(event.target.checked)}/><span>{copy.consent}</span></label><button type="button" disabled={!accepted || submitting} onClick={() => void confirm()}>{submitting ? <LoaderCircle className="spin"/> : <Check/>}{copy.action}</button><p className="checkout-note">{copy.note}</p></article>
+      <article className="checkout-confirm"><h2>{copy.oneTime}</h2><p>{copy.oneTimeDescription}</p><label className="checkout-consent"><input type="checkbox" checked={accepted} onChange={event => setAccepted(event.target.checked)}/><span>{money(view.order.totalAmountMinor, locale)}</span></label><button type="button" disabled={!accepted || submitting} onClick={() => void confirm()}>{submitting ? <LoaderCircle className="spin"/> : <Check/>}{copy.action}</button>{view.order.provider !== "click" && <p className="checkout-note">{copy.note}</p>}</article>
     </div>
   </section>;
 }

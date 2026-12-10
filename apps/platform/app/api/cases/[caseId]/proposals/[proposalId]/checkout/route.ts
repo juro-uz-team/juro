@@ -8,6 +8,7 @@ import { assertSafeWrite, requireApiUser, withApiErrors } from "../../../../../.
 import { requireDatabase, runtimeEnv } from "../../../../../../../lib/document-builder/storage/runtime";
 import { workspaceForUser, workspaceForUserById } from "../../../../../../../lib/platform/workspace";
 import { z } from "zod";
+import { clickMarketplaceAvailable } from "../../../../../../../lib/billing/click-shop";
 
 const body = z.object({
   requestId: z.uuid(),
@@ -40,7 +41,10 @@ export const POST = withApiErrors(async function POST(request: Request, context:
     }, { status: 404 });
   }
 
-  if (!paymentFoundationStatus(runtimeEnv()).enabled) {
+  const marketplaceAvailable = clickMarketplaceAvailable();
+  const counterparty = Number(process.env.CLICK_SPLIT_JURO_COUNTERPARTY_ID);
+  if (!(marketplaceAvailable && Number.isInteger(counterparty) && counterparty > 0 && counterparty <= 2147483647)
+    && !paymentFoundationStatus(runtimeEnv()).enabled) {
     return Response.json({
       code: "CHECKOUT_UNAVAILABLE",
       error: billingErrorMessage("CHECKOUT_UNAVAILABLE", locale),
@@ -61,7 +65,7 @@ export const POST = withApiErrors(async function POST(request: Request, context:
     const result = await createMarketplaceServiceCheckout(
       requireDatabase(),
       { userId: user.id, workspaceId: workspace.id },
-      { proposalId, requestId: parsed.data.requestId },
+      { proposalId, requestId: parsed.data.requestId, juroCounterpartyId: marketplaceAvailable && counterparty > 0 ? counterparty : undefined },
     );
     return Response.json(result, { status: 201 });
   } catch (error) {

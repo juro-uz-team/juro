@@ -27,6 +27,7 @@ import { safeDisplayName } from "../../lib/platform/display-name";
 import {
   isLawyerHostRequest,
   lawyerLandingDestination,
+  operationalLawyer,
 } from "../../lib/platform/lawyer-entry-routing";
 
 import { profileReadiness } from "../../lib/platform/profile-readiness";
@@ -127,7 +128,9 @@ export async function WorkspaceShellLayout({
       activeWorkspaceId={activeWorkspace.id}
       workspaces={availableWorkspaces}
       profileSetup={profileReadiness({ accountType, lawyerProfileStatus: profile?.lawyerProfileStatus ?? null, lawyerMarketplaceStatus: profile?.lawyerMarketplaceStatus ?? null, hasBusinessWorkspace: availableWorkspaces.some(workspace => workspace.type === "business") })}
-      practiceAvailable={process.env.PRACTICE_ENABLED !== "false" && Boolean(await requireDatabase().prepare("SELECT workspace_id FROM practice_workspaces WHERE workspace_id=?").bind(activeWorkspace.id).first())}
+      practiceAvailable={process.env.PRACTICE_ENABLED !== "false"
+        && Boolean(profile && operationalLawyer(profile) && activeWorkspace.role === "owner"
+          && (activeWorkspace.type === "individual" || await requireDatabase().prepare("SELECT workspace_id FROM practice_workspaces WHERE workspace_id=? AND enabled").bind(activeWorkspace.id).first()))}
       paymentDemoAvailable={paymentDemoStatus(runtimeEnv()).enabled}
     >
       {children}

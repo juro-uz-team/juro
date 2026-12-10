@@ -73,6 +73,7 @@ export async function hasActiveLawyerDocumentGrant(
     workspaceId: string;
     ownerUserId: string;
     lawyerUserId: string;
+    documentId?: string;
     now?: string;
   },
 ): Promise<boolean> {
@@ -82,8 +83,10 @@ export async function hasActiveLawyerDocumentGrant(
      JOIN lawyer_profiles p ON p.id=r.lawyer_profile_id AND p.user_id=?
        AND p.status='public_approved' AND p.marketplace_status='public_approved'
      WHERE g.case_id=? AND g.lawyer_user_id=? AND g.revoked_at IS NULL
-       AND (g.expires_at IS NULL OR g.expires_at>?) LIMIT 1`,
-  ).bind(input.caseId, input.workspaceId, input.ownerUserId, input.lawyerUserId, input.caseId, input.lawyerUserId, input.now ?? new Date().toISOString()).first<{ id: string }>();
+       AND (g.expires_at IS NULL OR g.expires_at>?)
+       AND NOT EXISTS(SELECT 1 FROM consents scope WHERE scope.id=('click-handoff:' || g.id)
+         AND NOT EXISTS(SELECT 1 FROM json_each(json_extract(scope.scope_json,'$.documentIds')) selected WHERE selected.value=?)) LIMIT 1`,
+  ).bind(input.caseId, input.workspaceId, input.ownerUserId, input.lawyerUserId, input.caseId, input.lawyerUserId, input.now ?? new Date().toISOString(),input.documentId ?? null).first<{ id: string }>();
   return Boolean(row);
 }
 

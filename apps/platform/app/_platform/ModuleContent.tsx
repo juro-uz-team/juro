@@ -142,6 +142,7 @@ export function ModuleContent({
   userName,
   workspaceId,
   publicUrlImportEnabled,
+  verifiedLawyer = false,
 }: {
   locale: PlatformLocale;
   accountType: AccountType;
@@ -149,12 +150,13 @@ export function ModuleContent({
   userName: string;
   workspaceId?: string;
   publicUrlImportEnabled: boolean;
+  verifiedLawyer?: boolean;
 }) {
-  if (accountType === "lawyer" && module === "dashboard")
+  if (verifiedLawyer && module === "dashboard")
     return <LawyerDashboardClient locale={locale} userName={userName} />;
-  if (accountType === "lawyer" && module === "consultations")
+  if (verifiedLawyer && module === "consultations")
     return <LawyerHubClient locale={locale} />;
-  if (accountType === "lawyer" && module === "calendar")
+  if (verifiedLawyer && module === "calendar")
     return <LawyerScheduleClient locale={locale} />;
   if (module === "action-plan")
     return <ActionPlanClient locale={locale} accountType={accountType} />;

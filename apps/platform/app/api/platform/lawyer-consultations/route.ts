@@ -92,30 +92,26 @@ export const GET = withApiErrors(async function GET(request: Request) {
     )
     .bind(user.id)
     .first<{ accountType: string }>();
-  const isLawyer = account?.accountType === "lawyer";
-  if (isLawyer) {
-    const operational = await requireDatabase().prepare(
+  const isLawyer = account?.accountType === "lawyer" && Boolean(await requireDatabase().prepare(
       `SELECT id FROM lawyer_profiles WHERE user_id=?
         AND status='public_approved' AND marketplace_status='public_approved' LIMIT 1`,
-    ).bind(user.id).first();
-    if (!operational) return response({ code: "OPERATIONAL_LAWYER_REQUIRED" }, 403);
-  }
+    ).bind(user.id).first());
   const rows = await requireDatabase()
     .prepare(
       `SELECT c.id,c.lawyer_request_id AS requestId,c.case_id AS caseId,c.starts_at AS startsAt,
       c.ends_at AS endsAt,c.timezone,c.format,c.status,
-      CASE WHEN ?=1 THEN c.internal_note ELSE NULL END AS internalNote,
+      CASE WHEN ?=1 AND p.user_id=? THEN c.internal_note ELSE NULL END AS internalNote,
       c.result_note AS resultNote,p.display_name AS lawyerName,u.full_name AS clientName,
       cs.title AS caseTitle,c.updated_at AS updatedAt
      FROM lawyer_consultations c
      JOIN lawyer_profiles p ON p.id=c.lawyer_profile_id
      JOIN user_profiles u ON u.id=c.client_user_id
      JOIN cases cs ON cs.id=c.case_id
-     WHERE ${isLawyer ? "p.user_id=?" : "c.client_user_id=?"}
+     WHERE (c.client_user_id=? OR (?=1 AND p.user_id=?))
        AND (? IS NULL OR c.lawyer_request_id=?)
      ORDER BY c.starts_at ASC LIMIT 100`,
     )
-    .bind(isLawyer ? 1 : 0, user.id, requestId, requestId)
+    .bind(isLawyer ? 1 : 0, user.id, user.id, isLawyer ? 1 : 0, user.id, requestId, requestId)
     .all();
   return response({ consultations: rows.results });
 });

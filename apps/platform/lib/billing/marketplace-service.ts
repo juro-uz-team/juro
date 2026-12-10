@@ -21,10 +21,14 @@ async function approvedProposal(db: SqlDatabase, actor: Actor, proposalId: strin
   return proposal;
 }
 
-export async function createMarketplaceServiceCheckout(db: SqlDatabase, actor: Actor, input: { proposalId: string; requestId: string }, now = new Date()): Promise<CheckoutOrderView> {
+export async function createMarketplaceServiceCheckout(db: SqlDatabase, actor: Actor, input: { proposalId: string; requestId: string; juroCounterpartyId?: number }, now = new Date()): Promise<CheckoutOrderView> {
   const key = `checkout:legal-service:${actor.userId}:${input.requestId}`;
   const old = await db.prepare("SELECT id FROM marketplace_orders WHERE workspace_id=? AND idempotency_key=? LIMIT 1").bind(actor.workspaceId, key).first<{ id: string }>();
-  if (old) return (await readCheckoutOrder(db, actor, old.id))!;
+  if (old) {
+    const view = (await readCheckoutOrder(db,actor,old.id))!;
+    if (view.items[0]?.referenceId !== input.proposalId) throw new BillingDomainError("IDEMPOTENCY_CONFLICT",409,"Checkout request already used.");
+    return view;
+  }
   const at = now.toISOString(); const proposal = await approvedProposal(db, actor, input.proposalId);
   const [policy, lawyerTax, juroTax] = await Promise.all([
     db.prepare(`SELECT v.id,v.marketplace_commission_rate_basis_points AS marketplaceCommissionRateBasisPoints,v.provider_commission_rate_basis_points AS providerCommissionRateBasisPoints,v.provider_fee_bearer AS providerFeeBearer FROM pricing_policy_versions v JOIN pricing_policies p ON p.id=v.policy_id WHERE p.code='marketplace_service_standard' AND p.status='approved' AND v.approval_status='approved' AND v.effective_from<=? AND (v.effective_to IS NULL OR v.effective_to>?) ORDER BY v.version DESC LIMIT 1`).bind(at, at).first<Policy>(),
@@ -35,9 +39,15 @@ export async function createMarketplaceServiceCheckout(db: SqlDatabase, actor: A
   if (policy.providerCommissionRateBasisPoints !== 0) throw new BillingDomainError("MARKETPLACE_PROVIDER_FEE_UNSUPPORTED", 503, "Комиссия провайдера требует расчётного провайдера.");
   const juroBase = applyBasisPoints(proposal.lawyerBaseAmountMinor, policy.marketplaceCommissionRateBasisPoints);
   const pricing = calculatePricing({ currency: "UZS", lawyerBaseAmountMinor: proposal.lawyerBaseAmountMinor, lawyerVatRateBasisPoints: lawyerTax.vatRateBasisPoints, juroBaseAmountMinor: juroBase, juroVatRateBasisPoints: juroTax.vatRateBasisPoints, subscriptionCreditMinor: 0, discountAmountMinor: 0, providerCommissionRateBasisPoints: 0, providerFeeBearer: policy.providerFeeBearer, taxPolicyVersionId: juroTax.id, pricingPolicyVersionId: policy.id, calculatedAt: at });
+  const payee = input.juroCounterpartyId ? await db.prepare(`SELECT counterparty_id AS id FROM click_marketplace_payees
+    WHERE lawyer_profile_id=? AND enabled=true LIMIT 1`).bind(proposal.lawyerProfileId).first<{id:number}>() : null;
+  if (input.juroCounterpartyId && (!payee || payee.id === input.juroCounterpartyId || pricing.lawyerGrossAmountMinor <= 0 || pricing.juroGrossAmountMinor <= 0)) {
+    throw new BillingDomainError("CHECKOUT_UNAVAILABLE",503,"Split settlement is unavailable for this proposal.");
+  }
   const orderId = crypto.randomUUID(); const snapshotId = crypto.randomUUID(); const expiresAt = new Date(now.getTime() + 30 * 60_000).toISOString();
   try { await db.batch([
-    db.prepare("INSERT INTO marketplace_orders (id,external_id,workspace_id,customer_user_id,order_type,status,currency,total_amount_minor,idempotency_key,version,expires_at,created_at,updated_at) VALUES (?,?,?,?,?,'PRICED','UZS',?,?,?,?,?,?)").bind(orderId, ext("juro_ord"), actor.workspaceId, actor.userId, "LEGAL_SERVICE", pricing.clientTotalMinor, key, 1, expiresAt, at, at),
+    db.prepare("INSERT INTO marketplace_orders (id,external_id,workspace_id,customer_user_id,order_type,status,currency,total_amount_minor,idempotency_key,version,expires_at,created_at,updated_at,provider) VALUES (?,?,?,?,?,'PRICED','UZS',?,?,?,?,?,?,?)").bind(orderId, ext("juro_ord"), actor.workspaceId, actor.userId, "LEGAL_SERVICE", pricing.clientTotalMinor, key, 1, expiresAt, at, at, payee ? "click" : null),
+    ...(payee ? [db.prepare("INSERT INTO click_split_orders(order_id,lawyer_counterparty_id,juro_counterparty_id) VALUES (?,?,?)").bind(orderId,payee.id,input.juroCounterpartyId)] : []),
     db.prepare("INSERT INTO order_items (id,order_id,item_type,reference_type,reference_id,title_ru,title_uz,title_en,quantity,unit_amount_minor,base_amount_minor,tax_amount_minor,total_amount_minor,currency,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)").bind(crypto.randomUUID(), orderId, "LEGAL_SERVICE", "legal_service_proposal", proposal.id, proposal.titleRu, proposal.titleUz, proposal.titleEn, 1, proposal.lawyerBaseAmountMinor, proposal.lawyerBaseAmountMinor, pricing.lawyerVatAmountMinor + pricing.juroVatAmountMinor, pricing.clientTotalMinor, "UZS", at),
     db.prepare("INSERT INTO pricing_snapshots (id,order_id,version,lawyer_base_amount_minor,lawyer_vat_amount_minor,lawyer_gross_amount_minor,juro_base_amount_minor,juro_vat_amount_minor,juro_gross_amount_minor,subscription_credit_minor,discount_amount_minor,provider_commission_rate_basis_points,provider_commission_base_minor,provider_commission_amount_minor,provider_commission_allocation_json,client_total_minor,expected_provider_settlement_minor,lawyer_expected_payout_minor,juro_expected_revenue_minor,currency,tax_policy_version_id,pricing_policy_version_id,calculation_hash,created_at) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)").bind(snapshotId,orderId,1,pricing.lawyerBaseAmountMinor,pricing.lawyerVatAmountMinor,pricing.lawyerGrossAmountMinor,pricing.juroBaseAmountMinor,pricing.juroVatAmountMinor,pricing.juroGrossAmountMinor,0,0,0,pricing.clientTotalMinor,0,"{}",pricing.clientTotalMinor,pricing.expectedProviderSettlementMinor,pricing.lawyerExpectedPayoutMinor,pricing.juroExpectedRevenueMinor,"UZS",juroTax.id,policy.id,await sha256(JSON.stringify(pricing)),at),
     db.prepare("INSERT INTO tax_components (id,pricing_snapshot_id,provider_type,provider_id,tax_profile_id,taxable_base_minor,rate_basis_points,tax_amount_minor,currency,created_at) VALUES (?,?,?,?,?,?,?,?,?,?)").bind(crypto.randomUUID(),snapshotId,"LAWYER",proposal.lawyerProfileId,lawyerTax.id,pricing.lawyerBaseAmountMinor,lawyerTax.vatRateBasisPoints,pricing.lawyerVatAmountMinor,"UZS",at),

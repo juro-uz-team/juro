@@ -16,6 +16,7 @@ import { executeAccountDeletionPurge } from "../auth/account-deletion-purge";
 import { z } from "zod";
 import { database } from "../storage/connection";
 import { adminEmail, controlPrincipal, controlAudit } from "../auth/control-admin-auth";
+import { decideClickRefund } from "../billing/click-refunds";
 import { createIdentityProtectionContext, prepareUserIdentityWrite, userIdentityWriteBindings, userIdentityById, resolveUserIdentity } from "../auth/identity-protection";
 import { getSelfHostedRuntime } from "../runtime/self-hosted";
 import { listAiRuntimeSettingsHistory } from "../ai/runtime-settings";
@@ -52,6 +53,24 @@ export async function handleControlCenter(request: Request): Promise<Response|nu
  try {
  if (request.method === "GET") {
  if (section === "session") return reply({email:principal.email,expiresAt:principal.expiresAt});
+ if (section === "finance/refunds") return reply({
+   canDecide:Boolean(principal.userId && Date.now()-Date.parse(principal.verifiedAt)<15*60*1000),
+   requests:await q(`SELECT p.id,p.amount_minor,p.currency,p.status AS payment_status,r.status,r.ticket_id,
+      o.order_type,o.id AS order_id,c.click_payment_document_id,r.decision_reason,
+      (SELECT title_ru FROM order_items WHERE order_id=o.id ORDER BY created_at LIMIT 1) AS product,
+      t.subject,(SELECT body FROM support_messages m WHERE m.ticket_id=t.id AND m.author_type='requester'
+        ORDER BY m.created_at LIMIT 1) AS request_reason
+      FROM click_refund_requests r JOIN support_tickets t ON t.id=r.ticket_id JOIN payments p ON p.id=r.payment_id
+      JOIN payment_attempts a ON a.payment_id=p.id AND a.provider='click' JOIN marketplace_orders o ON o.id=a.order_id
+      JOIN click_shop_payments c ON c.payment_attempt_id=a.id
+      ORDER BY CASE r.status WHEN 'requested' THEN 0 WHEN 'review' THEN 1 ELSE 2 END,t.created_at DESC LIMIT 100`),
+   exceptions:await q(`SELECT o.id,a.provider_status,c.click_payment_document_id,a.updated_at
+      FROM payment_attempts a JOIN marketplace_orders o ON o.id=a.order_id
+      JOIN click_shop_payments c ON c.payment_attempt_id=a.id
+      WHERE a.provider='click' AND (a.provider_status IN ('reversal_review','fulfilment_review')
+        OR (a.internal_status='prepared' AND o.expires_at::timestamptz<now()))
+      ORDER BY a.updated_at LIMIT 100`),
+ });
  if (section === "overview") {
   const [audience,professionals,attention,trend,ai,usage,history] = await Promise.all([
    registrationTotals(period,principal.userId),
@@ -232,6 +251,13 @@ export async function handleControlCenter(request: Request): Promise<Response|nu
  if(request.method === "POST") {
   const raw=await request.text(); if(Buffer.byteLength(raw)>524288) return reply({code:"TOO_LARGE"},413);
   const data:unknown=JSON.parse(raw);
+  if(section==="finance/refunds") {
+   if(!principal.userId || Date.now()-Date.parse(principal.verifiedAt)>=15*60*1000) return reply({code:"RECENT_ADMIN_VERIFICATION_REQUIRED"},403);
+   const decision=z.object({paymentId:z.uuid(),approve:z.boolean(),reason:z.string().trim().min(4).max(2000)}).strict().parse(data);
+   const outcome=await decideClickRefund({...decision,reviewer:principal.userId});
+   await controlAudit(principal.email,decision.approve?"click_refund_approved":"click_refund_declined","payment",decision.paymentId,{outcome});
+   return reply({status:outcome});
+  }
   if(section.startsWith("users/")) {
    const id=idSchema.parse(section.slice(6));
    if (/^modeled-\d+$/.test(id)) return reply({code:"READ_ONLY_PROFILE"},409);

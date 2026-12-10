@@ -10,6 +10,7 @@ import { safeDisplayName } from "../../lib/platform/display-name";
 import {
   accountModuleRedirect,
   isLawyerHostRequest,
+  operationalLawyer,
 } from "../../lib/platform/lawyer-entry-routing";
 import { workspaceProfile } from "../../lib/platform/profile";
 
@@ -17,6 +18,7 @@ type AccountModuleRouteInput = {
   locale: string;
   accountType: string;
   module: PlatformModule;
+  planHint?: string;
 };
 
 type BusinessModuleRouteInput = {
@@ -30,18 +32,23 @@ type BusinessModuleRouteInput = {
  * authentication and rendering path. Static routes exist only so their CSS
  * can be emitted with the module that needs it, rather than every workspace.
  */
-export async function renderAccountModuleRoute({ locale, accountType, module }: AccountModuleRouteInput) {
+export async function renderAccountModuleRoute({ locale, accountType, module, planHint }: AccountModuleRouteInput) {
   if (!isLocale(locale) || !isAuthenticatedPlatformLocaleReady(locale) || !isAccountType(accountType) || !isPlatformModule(module)) notFound();
   const requestHeaders = await headers();
   const lawyerHost = isLawyerHostRequest(requestHeaders);
-  const user = await requireChatGPTUser(`/${locale}/${accountType}/${module}`);
+  const query = planHint ? `?plan=${encodeURIComponent(planHint)}#plan-${encodeURIComponent(planHint)}` : "";
+  const user = await requireChatGPTUser(`/${locale}/${accountType}/${module}${query}`);
+  const profile = await workspaceProfile(user.email);
+  if (module === "billing" && profile?.accountType === "lawyer" && accountType === "individual") {
+    redirect(`/${locale}/lawyer/billing${query}`);
+  }
   const destination = accountModuleRedirect({
     requestedLocale: locale,
     requestedAccountType: accountType,
     module,
     lawyerHost,
     requestHost: requestHeaders.get("host"),
-    profile: await workspaceProfile(user.email),
+    profile,
   });
   if (destination) redirect(destination);
   const publicUrlImportEnabled = publicDocumentUrlImportEnabled(runtimeEnv().PUBLIC_DOCUMENT_URL_IMPORT_ENABLED);
@@ -50,6 +57,7 @@ export async function renderAccountModuleRoute({ locale, accountType, module }: 
       locale={locale}
       accountType={accountType}
       module={module}
+      verifiedLawyer={Boolean(profile && operationalLawyer(profile))}
       userName={safeDisplayName(user.fullName ?? user.displayName)}
       publicUrlImportEnabled={publicUrlImportEnabled}
     />

@@ -1,6 +1,9 @@
 import type { SqlDatabase } from "../storage/database";
 import { sha256 } from "../auth/crypto";
 import { calculatePricing } from "./pricing";
+import { BASIS_POINTS_SCALE } from "./money";
+import { subscriptionExtras, subscriptionPlans } from "../../config/pricing";
+import { subscriptionPeriod } from "./entitlements";
 
 export class BillingDomainError extends Error {
   constructor(
@@ -45,14 +48,23 @@ export type CheckoutOrderView = Readonly<{
   pricingSnapshot: Record<string, unknown> | null;
   invoice: Record<string, unknown> | null;
   paymentAttempt: Record<string, unknown> | null;
+  delivery?: {workspaceName:string; through:string|null};
 }>;
+
+type Adjustment = "upgrade" | "answers" | "drafts" | "pages";
+const adjustmentTitles = {
+  answers: ["Дополнительные ответы", "Qo‘shimcha javoblar", "Extra answers"],
+  drafts: ["Дополнительные черновики", "Qo‘shimcha qoralamalar", "Extra drafts"],
+  pages: ["Дополнительные страницы", "Qo‘shimcha sahifalar", "Extra analysis pages"],
+} as const;
 
 function externalId(prefix: string): string {
   return `${prefix}_${crypto.randomUUID().replaceAll("-", "")}`;
 }
 
 function isUniqueError(error: unknown): boolean {
-  return /UNIQUE constraint failed/i.test(error instanceof Error ? error.message : String(error));
+  return (typeof error === "object" && error !== null && "code" in error && error.code === "23505")
+    || /UNIQUE constraint failed/i.test(error instanceof Error ? error.message : String(error));
 }
 
 export async function readCheckoutOrder(
@@ -95,26 +107,62 @@ export async function readCheckoutOrder(
   ]);
   const order = orderResult.results[0] as Record<string, unknown> | undefined;
   if (!order) return null;
+  let delivery: CheckoutOrderView["delivery"];
+  if (order.provider === "click") {
+    const row = await db.prepare(`SELECT w.name AS workspaceName,h.ends_at AS adjustmentEnd,m.ends_at AS latestEnd,m.anniversary
+      FROM workspaces w LEFT JOIN click_subscription_adjustments a ON a.order_id=?
+      LEFT JOIN paid_subscription_months h ON h.payment_id=a.month_payment_id
+      LEFT JOIN LATERAL (SELECT ends_at,anniversary FROM paid_subscription_months
+        WHERE workspace_id=w.id AND refunded_at IS NULL ORDER BY ends_at DESC LIMIT 1) m ON true
+      WHERE w.id=?`).bind(order.id,actor.workspaceId)
+      .first<{workspaceName:string;adjustmentEnd:Date|null;latestEnd:Date|null;anniversary:Date|null}>();
+    if (row) {
+      const quotedAt = new Date(String(order.createdAt));
+      const startsAt = row.latestEnd && new Date(row.latestEnd) > quotedAt ? new Date(row.latestEnd) : quotedAt;
+      delivery = {workspaceName:row.workspaceName,through:row.adjustmentEnd ? new Date(row.adjustmentEnd).toISOString()
+        : (itemsResult.results[0] as {itemType:string} | undefined)?.itemType === "SUBSCRIPTION_PERIOD"
+          ? subscriptionPeriod(startsAt,startsAt === quotedAt ? quotedAt.toISOString() : new Date(row.anniversary!).toISOString()).periodEnd
+          : null};
+    }
+  }
   return Object.freeze({
     order,
     items: Object.freeze(itemsResult.results as Record<string, unknown>[]),
     pricingSnapshot: (snapshotResult.results[0] as Record<string, unknown> | undefined) ?? null,
     invoice: (invoiceResult.results[0] as Record<string, unknown> | undefined) ?? null,
     paymentAttempt: (attemptResult.results[0] as Record<string, unknown> | undefined) ?? null,
+    ...(delivery ? {delivery} : {}),
   });
 }
 
 export async function createSubscriptionCheckout(
   db: SqlDatabase,
   actor: WorkspaceActor,
-  input: Readonly<{ requestId: string; planVersionId: string }>,
+  input: Readonly<{ requestId: string; planVersionId: string; provider?: "click"; adjustment?: Adjustment;
+    handoff?: {lawyerUserId:string;documentIds:string[]} }>,
   now = new Date(),
 ): Promise<CheckoutOrderView> {
   const idempotencyKey = `checkout:subscription:${actor.userId}:${input.requestId}`;
-  const existing = await db.prepare(
-    "SELECT id FROM marketplace_orders WHERE workspace_id=? AND idempotency_key=? LIMIT 1",
-  ).bind(actor.workspaceId, idempotencyKey).first<{ id: string }>();
-  if (existing) return (await readCheckoutOrder(db, actor, existing.id))!;
+  const orderItemType = input.handoff ? "LAWYER_HANDOFF" : input.adjustment ?? "SUBSCRIPTION_PERIOD";
+  if (input.handoff && (input.provider !== "click" || input.adjustment)) throw new BillingDomainError("PLAN_UNAVAILABLE",404,"Checkout unavailable.");
+  const replayCheckout = async () => {
+    const existing = await db.prepare(
+      "SELECT id FROM marketplace_orders WHERE idempotency_key=? LIMIT 1",
+    ).bind(idempotencyKey).first<{ id: string }>();
+    if (!existing) return null;
+    const replay = (await readCheckoutOrder(db, actor, existing.id))!;
+    const handoffMatches = !input.handoff || await db.prepare(`SELECT 1 AS matches FROM click_handoff_orders
+      WHERE order_id=? AND lawyer_user_id=? AND document_ids @> ?::jsonb AND document_ids <@ ?::jsonb`).bind(
+      existing.id, input.handoff.lawyerUserId, JSON.stringify(input.handoff.documentIds), JSON.stringify(input.handoff.documentIds),
+    ).first<number>("matches");
+    if (!replay || (replay.order.provider === "click") !== (input.provider === "click") || replay.items[0]?.referenceId !== input.planVersionId
+      || replay.items[0]?.itemType !== orderItemType || !handoffMatches) {
+      throw new BillingDomainError("IDEMPOTENCY_CONFLICT", 409, "Checkout request already used.");
+    }
+    return replay;
+  };
+  const previousCheckout = await replayCheckout();
+  if (previousCheckout) return previousCheckout;
 
   const minuteCutoff = new Date(now.getTime() - 60_000).toISOString();
   const recent = await db.prepare(
@@ -126,7 +174,9 @@ export async function createSubscriptionCheckout(
 
   const at = now.toISOString();
   const [plan, policy, taxProfile] = await Promise.all([
-    db.prepare(`SELECT v.id,v.plan_id AS planId,p.code AS planCode,v.name_ru AS nameRu,v.name_uz AS nameUz,v.name_en AS nameEn,
+    input.handoff ? Promise.resolve({id:input.planVersionId,planCode:"handoff",planId:"",billingPeriod:"one_time",currency:"UZS",
+      nameRu:"Передача дела юристу",nameUz:"Ishni yuristga topshirish",nameEn:"Case handoff",priceMinor:subscriptionExtras.handoff.priceMinor})
+      : db.prepare(`SELECT v.id,v.plan_id AS planId,p.code AS planCode,v.name_ru AS nameRu,v.name_uz AS nameUz,v.name_en AS nameEn,
       v.billing_period AS billingPeriod,v.price_minor AS priceMinor,v.currency
       FROM subscription_plan_versions v JOIN subscription_plans p ON p.id=v.plan_id
       WHERE v.id=? AND p.status='active' AND v.approval_status='approved'
@@ -144,28 +194,74 @@ export async function createSubscriptionCheckout(
       ORDER BY version DESC LIMIT 1`).bind(at, at).first<TaxProfileRow>(),
   ]);
   if (!plan || plan.currency !== "UZS") throw new BillingDomainError("PLAN_UNAVAILABLE", 404, "Тариф не утверждён / Tarif tasdiqlanmagan.");
+  if (plan.planCode === "lawyer") throw new BillingDomainError("PLAN_UNAVAILABLE", 404, "This plan has been retired.");
   if (!policy) throw new BillingDomainError("PRICING_POLICY_UNAVAILABLE", 503, "Расчёт оплаты не утверждён / To‘lov hisobi tasdiqlanmagan.");
   if (!taxProfile || taxProfile.taxModel === "MANUAL_TAX_POLICY") {
     throw new BillingDomainError("TAX_POLICY_UNAVAILABLE", 503, "Налоговая политика не утверждена / Soliq siyosati tasdiqlanmagan.");
   }
-  if (policy.providerCommissionRateBasisPoints !== 0) {
+  if (input.provider !== "click" && policy.providerCommissionRateBasisPoints !== 0) {
     throw new BillingDomainError("STANDARD_PAYMENT_POLICY_INVALID", 503, "Стандартная оплата ожидает отдельную нулевую provider-комиссию.");
   }
 
+  const vatRate = taxProfile.vatRateBasisPoints;
+  if (input.provider === "click" && !input.handoff && !subscriptionPlans.some(candidate =>
+    candidate.code === plan.planCode && candidate.priceMinor > 0 && candidate.priceMinor === plan.priceMinor,
+  )) throw new BillingDomainError("PLAN_UNAVAILABLE", 404, "This plan is unavailable for online purchases.");
+  let gross = plan.priceMinor;
+  let expiresAt = new Date(now.getTime() + 30 * 60_000).toISOString();
+  let adjustment: {month: string; units: number; limits: string | null} | undefined;
+  const kind = input.adjustment;
+  if (kind) {
+    if (input.provider !== "click") throw new BillingDomainError("PLAN_UNAVAILABLE",404,"Checkout unavailable.");
+    const month = await db.prepare(`SELECT m.payment_id AS paymentId,p.code,v.price_minor AS price,
+      to_char(m.starts_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS startsAt,
+      to_char(m.ends_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS endsAt
+      FROM paid_subscription_months m JOIN subscription_plan_versions v ON v.id=m.plan_version_id
+      JOIN subscription_plans p ON p.id=v.plan_id
+      WHERE m.workspace_id=? AND m.refunded_at IS NULL AND m.starts_at<=?::timestamptz AND m.ends_at>?::timestamptz LIMIT 1`)
+      .bind(actor.workspaceId,at,at).first<{paymentId:string;code:string;price:number;startsAt:string;endsAt:string}>();
+    if (!month || (kind === "upgrade" ? month.code !== "starter" || plan.planCode !== "advanced"
+      : (plan.planCode === "company") !== (month.code === "company"))) {
+      throw new BillingDomainError("PLAN_UNAVAILABLE",409,"No eligible paid month.");
+    }
+    expiresAt = [expiresAt,month.endsAt].sort()[0]!;
+    if (kind === "upgrade") {
+      const remaining = BigInt(Date.parse(month.endsAt) - now.getTime());
+      const length = BigInt(Date.parse(month.endsAt) - Date.parse(month.startsAt));
+      const prorate = (difference: number) => Number(BigInt(difference) * remaining / length);
+      gross = prorate(plan.priceMinor - month.price);
+      const starter = subscriptionPlans.find(candidate => candidate.code === "starter")!.limits;
+      const advanced = subscriptionPlans.find(candidate => candidate.code === "advanced")!.limits;
+      adjustment = {month: month.paymentId,units: 0,limits: JSON.stringify({...advanced,
+        answers: starter.answers + prorate(advanced.answers - starter.answers),
+        drafts: starter.drafts + prorate(advanced.drafts - starter.drafts),
+        pages: starter.pages + prorate(advanced.pages - starter.pages),
+      })};
+    } else {
+      gross = subscriptionExtras[kind].priceMinor;
+      adjustment = {month:month.paymentId,units:subscriptionExtras[kind].units,limits:null};
+    }
+    if (gross <= 0) throw new BillingDomainError("PLAN_UNAVAILABLE",409,"Quote a new paid month.");
+  }
+  const net = input.provider === "click" ? Math.round(gross * BASIS_POINTS_SCALE / (BASIS_POINTS_SCALE + vatRate)) : gross;
   const pricing = calculatePricing({
     currency: "UZS",
     lawyerBaseAmountMinor: 0,
     lawyerVatRateBasisPoints: 0,
-    juroBaseAmountMinor: plan.priceMinor,
-    juroVatRateBasisPoints: taxProfile.vatRateBasisPoints,
+    juroBaseAmountMinor: net,
+    ...(input.provider === "click" ? { juroGrossAmountMinor: gross } : {}),
+    juroVatRateBasisPoints: vatRate,
     subscriptionCreditMinor: 0,
     discountAmountMinor: 0,
-    providerCommissionRateBasisPoints: 0,
+    providerCommissionRateBasisPoints: input.provider === "click" ? policy.providerCommissionRateBasisPoints : 0,
     providerFeeBearer: "PLATFORM_ABSORBS",
     taxPolicyVersionId: taxProfile.id,
     pricingPolicyVersionId: policy.id,
     calculatedAt: at,
   });
+  if (input.provider === "click" && pricing.clientTotalMinor !== gross) {
+    throw new BillingDomainError("TAX_POLICY_UNAVAILABLE", 503, "The approved tax calculation does not match the published price.");
+  }
   const calculationHash = await sha256(JSON.stringify(pricing));
   const orderId = crypto.randomUUID();
   const snapshotId = crypto.randomUUID();
@@ -174,25 +270,30 @@ export async function createSubscriptionCheckout(
   const orderExternalId = externalId("juro_ord");
   const invoiceExternalId = externalId("juro_inv");
   const invoiceNumber = `JURO-${now.getUTCFullYear()}-${invoiceExternalId.slice(-12).toUpperCase()}`;
-  const expiresAt = new Date(now.getTime() + 30 * 60_000).toISOString();
 
   try {
     await db.batch([
       db.prepare(`INSERT INTO marketplace_orders(
         id,external_id,workspace_id,customer_user_id,order_type,status,currency,total_amount_minor,
-        idempotency_key,version,expires_at,created_at,updated_at
-      ) VALUES (?,?,?,?,?,'PRICED','UZS',?,?,?,?,?,?)`).bind(
-        orderId, orderExternalId, actor.workspaceId, actor.userId, "SUBSCRIPTION",
-        pricing.clientTotalMinor, idempotencyKey, 1, expiresAt, at, at,
+        idempotency_key,version,expires_at,created_at,updated_at,provider
+      ) VALUES (?,?,?,?,?,'PRICED','UZS',?,?,?,?,?,?,?)`).bind(
+        orderId, orderExternalId, actor.workspaceId, actor.userId, input.handoff ? "LAWYER_HANDOFF" : "SUBSCRIPTION",
+        pricing.clientTotalMinor, idempotencyKey, 1, expiresAt, at, at, input.provider ?? null,
       ),
       db.prepare(`INSERT INTO order_items(
         id,order_id,item_type,reference_type,reference_id,title_ru,title_uz,title_en,quantity,
         unit_amount_minor,base_amount_minor,tax_amount_minor,total_amount_minor,currency,created_at
       ) VALUES (?,?,?,?,?,?,?,?,?,?,?,?,?,?,?)`).bind(
-        itemId, orderId, "SUBSCRIPTION_PERIOD", "subscription_plan_version", plan.id,
-        plan.nameRu, plan.nameUz, plan.nameEn, 1, plan.priceMinor, plan.priceMinor,
+        itemId, orderId, orderItemType, input.handoff ? "lawyer_request" : "subscription_plan_version", plan.id,
+        kind && kind !== "upgrade" ? adjustmentTitles[kind][0] : plan.nameRu,
+        kind && kind !== "upgrade" ? adjustmentTitles[kind][1] : plan.nameUz,
+        kind && kind !== "upgrade" ? adjustmentTitles[kind][2] : plan.nameEn, 1, net, net,
         pricing.juroVatAmountMinor, pricing.juroGrossAmountMinor, "UZS", at,
       ),
+      ...(adjustment ? [db.prepare(`INSERT INTO click_subscription_adjustments(order_id,month_payment_id,kind,units,limits_json)
+        VALUES (?,?,?,?,?)`).bind(orderId,adjustment.month,kind,adjustment.units,adjustment.limits)] : []),
+      ...(input.handoff ? [db.prepare(`INSERT INTO click_handoff_orders(order_id,request_id,lawyer_user_id,document_ids)
+        VALUES (?,?,?,?::jsonb)`).bind(orderId,plan.id,input.handoff.lawyerUserId,JSON.stringify(input.handoff.documentIds))] : []),
       db.prepare(`INSERT INTO pricing_snapshots(
         id,order_id,version,lawyer_base_amount_minor,lawyer_vat_amount_minor,lawyer_gross_amount_minor,
         juro_base_amount_minor,juro_vat_amount_minor,juro_gross_amount_minor,subscription_credit_minor,
@@ -214,7 +315,7 @@ export async function createSubscriptionCheckout(
         total_amount_minor,currency,due_at,version,created_at,updated_at
       ) VALUES (?,?,?,?,?,'draft',?,?,?,'UZS',?,1,?,?)`).bind(
         invoiceId, invoiceExternalId, orderId, actor.workspaceId, invoiceNumber,
-        plan.priceMinor, pricing.juroVatAmountMinor, pricing.clientTotalMinor, expiresAt, at, at,
+        net, pricing.juroVatAmountMinor, pricing.clientTotalMinor, expiresAt, at, at,
       ),
       db.prepare(`INSERT INTO workspace_audit_events(
         id,workspace_id,actor_user_id,entity_type,entity_id,action,metadata_json,created_at
@@ -225,11 +326,9 @@ export async function createSubscriptionCheckout(
     ]);
   } catch (error) {
     if (!isUniqueError(error)) throw error;
-    const replay = await db.prepare(
-      "SELECT id FROM marketplace_orders WHERE workspace_id=? AND idempotency_key=? LIMIT 1",
-    ).bind(actor.workspaceId, idempotencyKey).first<{ id: string }>();
+    const replay = await replayCheckout();
     if (!replay) throw error;
-    return (await readCheckoutOrder(db, actor, replay.id))!;
+    return replay;
   }
   return (await readCheckoutOrder(db, actor, orderId))!;
 }

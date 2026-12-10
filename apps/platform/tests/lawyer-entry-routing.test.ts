@@ -93,8 +93,8 @@ test("account module guard rejects URL role spoofing on the lawyer host", () => 
   assert.equal(destination, "/ru/auth/login?accountType=lawyer&reauth=1&returnTo=%2Fru%2Fdashboard");
 });
 
-test("pending lawyers can open their dashboard but cannot access client tools", () => {
-  for (const requestedModule of ["consultations", "calendar", "ai-chat"] as const) {
+test("pending lawyers can open ordinary personal tools on the lawyer host", () => {
+  for (const requestedModule of ["consultations", "calendar", "ai-chat", "billing"] as const) {
     assert.equal(accountModuleRedirect({
       requestedLocale: "ru",
       requestedAccountType: "lawyer",
@@ -102,7 +102,7 @@ test("pending lawyers can open their dashboard but cannot access client tools", 
       lawyerHost: true,
       requestHost: "lawyer.juro.uz",
       profile: pendingLawyer,
-    }), "/ru/application");
+    }), null);
   }
   for (const requestedModule of ["dashboard", "profile", "settings", "security"] as const) {
     assert.equal(accountModuleRedirect({

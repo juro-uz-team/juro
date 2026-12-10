@@ -29,7 +29,8 @@ function response(body: unknown, status = 200) {
 async function ownProfile(userId: string) {
   return requireDatabase().prepare(
     `SELECT p.id FROM lawyer_profiles p JOIN user_profiles u ON u.id=p.user_id
-     WHERE p.user_id=? AND u.account_type='lawyer' LIMIT 1`,
+     WHERE p.user_id=? AND u.account_type='lawyer'
+       AND p.status='public_approved' AND p.marketplace_status='public_approved' LIMIT 1`,
   ).bind(userId).first<{ id: string }>();
 }
 

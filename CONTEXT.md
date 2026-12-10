@@ -239,6 +239,19 @@ _Avoid_: search results, answer context, Provision Set
 A temporary operational condition that prevents JURO from completing authenticated corpus retrieval. It is distinct from absent Official Coverage and must not be presented as evidence that no applicable law exists.
 _Avoid_: no coverage, no relevant law, insufficient evidence
 
+### Workspace subscriptions
+
+**Workspace Subscription**:
+A plan that gives one selected JURO workspace its feature rights, usage allowances and capacity for an agreed term. Company members share one Workspace Subscription.
+
+**Paid Month**:
+A month of Workspace Subscription access measured from the activation anniversary in Asia/Tashkent. Early renewal extends the term and preserves the current month's usage. For a shorter month the anniversary falls on its last day and retains the original day for subsequent months.
+
+### Professional access
+
+**Professional Verification**:
+JURO's current approval of a lawyer to provide professional services on the platform. It enables practitioner capabilities within the lawyer's authorized matters. Lawyers can use personal workspace plans throughout the application and review process.
+
 ### Workspace discovery
 
 **Legislation Monitoring**:

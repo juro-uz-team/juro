@@ -211,25 +211,24 @@ export function PlatformShell({
   const text = (value: { ru: string; uz: string; en: string }) =>
     platformLocaleValue(locale, value);
   const pendingLawyer = lawyer && profileSetup !== null;
-  const primaryItems = pendingLawyer
-    ? [lawyerPrimaryNav[0], lawyerPracticeNav[1], lawyerPracticeNav[2]]
-    : lawyer ? lawyerPrimaryNav : primaryNav;
+  const professionalNavigation = lawyer && !pendingLawyer;
+  const primaryItems = professionalNavigation ? lawyerPrimaryNav : primaryNav;
   const mobileItems = primaryItems.filter(([slug]) => !lawyer || slug !== "consultations?view=schedule");
-  const groupedTools = lawyer
+  const groupedTools = professionalNavigation
     ? ([
         {
           key: "clients",
           ru: "Клиенты и работа",
           uz: "Mijozlar va ish",
           en: "Clients and work",
-          items: pendingLawyer ? [] : lawyerClientNav,
+          items: lawyerClientNav,
         },
         {
           key: "practice",
           ru: "Практика",
           uz: "Amaliyot",
           en: "Practice",
-          items: pendingLawyer ? lawyerPracticeNav.filter(([slug]) => slug !== "calendar") : lawyerPracticeNav,
+          items: lawyerPracticeNav,
         },
       ] as const)
     : ([

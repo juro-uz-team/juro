@@ -20,6 +20,7 @@ export type PricingCalculationInput = Readonly<{
   lawyerBaseAmountMinor: number;
   lawyerVatRateBasisPoints: number;
   juroBaseAmountMinor: number;
+  juroGrossAmountMinor?: number;
   juroVatRateBasisPoints: number;
   subscriptionCreditMinor: number;
   discountAmountMinor: number;
@@ -74,7 +75,8 @@ export function calculatePricing(input: PricingCalculationInput): PricingCalcula
   const commissionRate = basisPoints(input.providerCommissionRateBasisPoints, "provider_commission_rate");
 
   const lawyerVat = applyBasisPoints(lawyerBase, lawyerVatRate);
-  const juroVat = applyBasisPoints(juroBase, juroVatRate);
+  const juroVat = input.juroGrossAmountMinor === undefined ? applyBasisPoints(juroBase, juroVatRate)
+    : nonNegativeMinor(input.juroGrossAmountMinor - juroBase, "juro_vat_amount");
   const lawyerGross = sumSafe([lawyerBase, lawyerVat], "LAWYER_GROSS");
   const juroGross = sumSafe([juroBase, juroVat], "JURO_GROSS");
   const grossTotal = sumSafe([lawyerGross, juroGross], "GROSS_TOTAL");

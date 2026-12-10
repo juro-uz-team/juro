@@ -1,5 +1,5 @@
 import type { SqlDatabase } from "../storage/database";
-import { subscriptionPlans, type PlanLimits, type PricingPlanCode } from "../../config/pricing";
+import { historicalLawyerPlan, subscriptionPlans, type PlanLimits, type PricingPlanCode } from "../../config/pricing";
 
 const legacyAnswers = { individual: 120, business: 300, legal_team: 600 } as const;
 type LegacyPlan = keyof typeof legacyAnswers;
@@ -95,7 +95,7 @@ export function entitlementsForSubscription(
   const active = !!subscription && activeStatuses.has(subscription.status) && endTime > now.getTime()
     && (!subscription.startedAt || Date.parse(subscription.startedAt) <= now.getTime());
   const plan = active && subscription
-    ? subscriptionPlans.find(candidate => candidate.code === subscription.planCode)
+    ? subscription.planCode === "lawyer" ? historicalLawyerPlan : subscriptionPlans.find(candidate => candidate.code === subscription.planCode)
     : undefined;
   const legacy = active && subscription && Object.hasOwn(legacyAnswers, subscription.planCode)
     ? subscription.planCode as LegacyPlan : null;
@@ -125,12 +125,37 @@ export async function workspaceEntitlements(
   now = new Date(),
 ): Promise<WorkspaceEntitlements> {
   const row = await db.prepare(
-    `SELECT w.type AS workspaceType,s.plan_code AS planCode,s.status,
+    `SELECT w.type AS workspaceType,s.provider,s.plan_code AS planCode,s.status,
       s.started_at AS startedAt,s.current_period_ends_at AS currentPeriodEndsAt,
       v.version AS planVersion,v.entitlements_json AS termsJson
      FROM workspaces w LEFT JOIN subscriptions s ON s.workspace_id=w.id
      LEFT JOIN subscription_plan_versions v ON v.id=s.plan_version_id WHERE w.id=?`,
-  ).bind(workspaceId).first<SubscriptionEvidence & { workspaceType: string }>();
+  ).bind(workspaceId).first<SubscriptionEvidence & { workspaceType: string; provider: string }>();
+  if (row?.provider === "click") {
+    const month = await db.prepare(`SELECT m.payment_id AS paymentId,p.code AS planCode,v.version AS planVersion,v.entitlements_json AS termsJson,
+      to_char(m.anniversary AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS startedAt,
+      to_char((SELECT max(ends_at) FROM paid_subscription_months WHERE workspace_id=m.workspace_id AND refunded_at IS NULL)
+        AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS currentPeriodEndsAt
+      FROM paid_subscription_months m JOIN subscription_plan_versions v ON v.id=m.plan_version_id
+      JOIN subscription_plans p ON p.id=v.plan_id
+      WHERE m.workspace_id=? AND m.refunded_at IS NULL AND m.starts_at<=?::timestamptz AND m.ends_at>?::timestamptz
+      ORDER BY m.starts_at DESC LIMIT 1`).bind(workspaceId,now.toISOString(),now.toISOString())
+      .first<Pick<SubscriptionEvidence,"planCode"|"planVersion"|"termsJson"|"startedAt"|"currentPeriodEndsAt"> & {paymentId:string}>();
+    if (month) {
+      const { results } = await db.prepare(`SELECT a.kind,a.units,a.limits_json AS limitsJson FROM click_subscription_adjustments a
+        JOIN payments p ON p.id=a.payment_id AND p.status='settled' WHERE a.month_payment_id=?`).bind(month.paymentId)
+        .all<{kind:"answers"|"drafts"|"pages"|"upgrade";units:number;limitsJson:string|null}>();
+      const upgrade = results.find(value => value.kind === "upgrade");
+      const evidence = upgrade?.limitsJson ? {...month,planCode:"advanced",termsJson:JSON.stringify({access:"advanced",limits:JSON.parse(upgrade.limitsJson)})} : month;
+      const terms = entitlementsForSubscription({...row,...evidence},now,row.workspaceType === "business");
+      const limits = {...terms.limits};
+      for (const credit of results) {
+        if (credit.kind !== "upgrade") limits[credit.kind] += credit.units;
+      }
+      return {...terms,limits,aiAnswerCyclesMonthly:limits.answers};
+    }
+    return entitlementsForSubscription({...row,status:"expired",currentPeriodEndsAt:now.toISOString()},now,row.workspaceType === "business");
+  }
   return entitlementsForSubscription(row?.planCode ? row : null, now, row?.workspaceType === "business");
 }
 

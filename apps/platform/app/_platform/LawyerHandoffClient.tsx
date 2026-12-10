@@ -1,5 +1,7 @@
 "use client";
 
+import { usePlatformBasePath } from "./PlatformRouteContext";
+
 import { WorkspacePagination, useWorkspacePagination } from "./WorkspacePagination";
 
 import { Select } from "../_components/Select";
@@ -691,8 +693,12 @@ function offerLabel(status: string | null | undefined, locale: PlatformLocale) {
 
 function HandoffPreview({ id, locale, workspaceId }: { id: string; locale: PlatformLocale; workspaceId?: string }) {
   const [opened, setOpened] = useState(false);
-  const [preview, setPreview] = useState<{ lawyer: string; documents: { id: string; title: string }[] }>();
+  const [preview, setPreview] = useState<{ lawyer: string; checkoutAvailable: boolean; documents: { id: string; title: string }[] }>();
   const [failed, setFailed] = useState(false);
+  const [documents, setDocuments] = useState<string[]>([]);
+  const [consent, setConsent] = useState(false);
+  const [paying, setPaying] = useState(false);
+  const checkoutBase = usePlatformBasePath();
   const t = (ru: string, uz: string, en: string) => lawyerText(locale, ru, uz, en);
   useEffect(() => {
     if (!opened) return;
@@ -705,15 +711,37 @@ function HandoffPreview({ id, locale, workspaceId }: { id: string; locale: Platf
     }).catch(() => { if (!abort.signal.aborted) setFailed(true); });
     return () => abort.abort();
   }, [id, opened, workspaceId]);
+  async function pay() {
+    if (!consent || !preview?.checkoutAvailable || paying) return;
+    setPaying(true);
+    try {
+      const response = await fetch(`/api/platform/lawyer-requests/${encodeURIComponent(id)}/access-grant`, {
+        method:"POST", headers: { "content-type":"application/json","x-juro-csrf":"1", ...(workspaceId ? {"x-juro-workspace-id":workspaceId} : {}) },
+        body: JSON.stringify({ consent:true,locale,checkoutRequestId:crypto.randomUUID(),documentIds:documents }),
+      });
+      const body = await response.json();
+      if (!response.ok || !body.orderId) throw new Error();
+      window.location.assign(`${checkoutBase}/checkout/${encodeURIComponent(body.orderId)}`);
+    } catch {
+      setFailed(true);
+      setPaying(false);
+    }
+  }
   return <details className="lawyer-access-action" onToggle={event => setOpened(event.currentTarget.open)}>
     <summary className="juro-disclosure-summary">{t("Передача дела · 10 000 сум", "Ishni topshirish · 10 000 so‘m", "Case handoff · 10,000 UZS")}</summary>
-    <p>{t("Оплата пока недоступна. Доступ к файлам закрыт.", "To‘lov hozircha mavjud emas. Fayllarga ruxsat berilmagan.", "Payment is currently unavailable. The files are private.")}</p>
-    {failed ? <p role="alert">{t("Не удалось загрузить материалы.", "Materiallarni yuklab bo‘lmadi.", "We could not load the materials.")}</p> :
-      preview ? <><strong>{preview.lawyer}</strong><fieldset>
+    {preview && !preview.checkoutAvailable && <p>{t("Оплата пока недоступна.", "To‘lov hozircha mavjud emas.", "Payment is currently unavailable.")}</p>}
+    {failed && <p role="alert">{t("Не удалось выполнить запрос.", "So‘rovni bajarib bo‘lmadi.", "We could not complete your request.")}</p>}
+    {preview ? <><strong>{preview.lawyer}</strong><fieldset>
         <legend>{t("Документы для будущей передачи", "Topshirish mumkin bo‘lgan hujjatlar", "Documents available to share")}</legend>
-        {preview.documents.map(document => <label key={document.id}><input type="checkbox" /> {document.title}</label>)}
+        {preview.documents.map(document => <label key={document.id}><input type="checkbox" checked={documents.includes(document.id)}
+          onChange={event => setDocuments(current => event.target.checked ? [...current,document.id] : current.filter(id => id !== document.id))} /> {document.title}</label>)}
         {!preview.documents.length && <p>{t("К делу не прикреплены документы.", "Ishga hujjatlar biriktirilmagan.", "This matter has no attached documents.")}</p>}
-      </fieldset></> : <p role="status">{t("Загружаем документы…", "Hujjatlar yuklanmoqda…", "Loading documents…")}</p>}
+      </fieldset>{preview.checkoutAvailable && <div>
+        <label><input type="checkbox" checked={consent} onChange={event => setConsent(event.target.checked)}/>
+          {t("Разрешаю этому юристу доступ к делу и выбранным документам после оплаты.", "To‘lovdan keyin ushbu yuristga ish va tanlangan hujjatlarga kirishga ruxsat beraman.", "I agree to share this matter and the selected documents with this lawyer after payment.")}
+        </label>
+        <button type="button" disabled={!consent || paying} onClick={() => void pay()}>{t("Перейти к оплате", "To‘lovga o‘tish", "Continue to payment")}</button>
+      </div>}</> : !failed && <p role="status">{t("Загружаем документы…", "Hujjatlar yuklanmoqda…", "Loading documents…")}</p>}
   </details>;
 }
 

@@ -6,6 +6,8 @@ import { billingErrorMessage } from "../../../../../lib/billing/localization";
 import { assertSafeWrite, requireApiUser, withApiErrors } from "../../../../../lib/document-builder/auth/api";
 import { requireDatabase, runtimeEnv } from "../../../../../lib/document-builder/storage/runtime";
 import { workspaceForUser, workspaceForUserById } from "../../../../../lib/platform/workspace";
+import { clickCredentials, clickSalesAvailable } from "../../../../../lib/billing/click-shop";
+import { startClickSubscription } from "../../../../../lib/billing/click-subscriptions";
 
 type Context = { params: Promise<{ orderId: string }> };
 function response(body: unknown, status = 200) {
@@ -16,21 +18,32 @@ export const POST = withApiErrors(async function POST(request: Request, context:
   assertSafeWrite(request);
   const user = await requireApiUser();
   const availability = paymentFoundationStatus(runtimeEnv());
-  if (!availability.enabled || !availability.sandboxEnabled) return response({ code: "PAYMENT_METHOD_UNAVAILABLE", reason: availability.reason }, 503);
   const parsed = await parseJsonRequest(request, checkoutConfirmSchema, 2_048);
   if (!parsed.ok) return response({ code: "INVALID_INPUT" }, parsed.error === "payload_too_large" ? 413 : 400);
-  const workspace = parsed.data.workspaceId
-    ? await workspaceForUserById(user.id, parsed.data.workspaceId)
-    : await workspaceForUser(user);
-  if (!workspace) return response({ code: "ORDER_UNAVAILABLE" }, 404);
   const route = checkoutOrderParamsSchema.safeParse(await context.params);
   if (!route.success) return response({ code: "ORDER_UNAVAILABLE" }, 404);
   const { orderId } = route.data;
+  const workspaceId = parsed.data.workspaceId ?? await requireDatabase().prepare(
+    "SELECT workspace_id AS workspaceId FROM marketplace_orders WHERE id=? AND customer_user_id=? LIMIT 1",
+  ).bind(orderId,user.id).first<string>("workspaceId");
+  const workspace = workspaceId ? await workspaceForUserById(user.id,workspaceId) : await workspaceForUser(user);
+  if (!workspace) return response({ code: "ORDER_UNAVAILABLE" }, 404);
   const base = parsed.data.accountType === "business" && parsed.data.workspaceId
     ? `/${parsed.data.locale}/business/${encodeURIComponent(parsed.data.workspaceId)}`
     : `/${parsed.data.locale}/${parsed.data.accountType}`;
   const checkoutUrl = `${base}/orders/${orderId}/payment`;
   try {
+    if (parsed.data.paymentMethod === "CLICK") {
+      const credentials = clickCredentials();
+      const appUrl = runtimeEnv().APP_URL;
+      if (!credentials || !appUrl || !clickSalesAvailable()) return response({ code: "PAYMENT_METHOD_UNAVAILABLE" }, 503);
+      if (parsed.data.renewalMode !== "ONE_TIME") return response({ code: "INVALID_INPUT" }, 400);
+      const returnUrl = new URL(checkoutUrl, appUrl);
+      returnUrl.searchParams.set("workspaceId", workspace.id);
+      const redirectUrl = await startClickSubscription({orderId, userId: user.id, workspaceId: workspace.id, returnUrl: returnUrl.href}, credentials);
+      return response({ redirectUrl });
+    }
+    if (!availability.enabled || !availability.sandboxEnabled) return response({ code: "PAYMENT_METHOD_UNAVAILABLE", reason: availability.reason }, 503);
     const checkout = await confirmSubscriptionCheckout(
       requireDatabase(),
       { userId: user.id, workspaceId: workspace.id },
