@@ -16,7 +16,8 @@ export function clickSalesAvailable() {
 
 export function clickSplitCredentials() {
   const {CLICK_SPLIT_MERCHANT_ID:merchantId,CLICK_SPLIT_SERVICE_ID:serviceId,CLICK_SPLIT_SHOP_SECRET:secret} = process.env;
-  if (!merchantId || !/^\d+$/.test(merchantId) || !serviceId || !/^\d+$/.test(serviceId) || !secret) return null;
+  if (!merchantId || !/^\d+$/.test(merchantId) || !serviceId || !/^\d+$/.test(serviceId) || !secret
+    || serviceId === process.env.CLICK_SERVICE_ID) return null;
   return {merchantId,serviceId,secret};
 }
 

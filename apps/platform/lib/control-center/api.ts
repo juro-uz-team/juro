@@ -18,7 +18,13 @@ import { database } from "../storage/connection";
 import { adminEmail, controlPrincipal, controlAudit } from "../auth/control-admin-auth";
 import { clickRefundReviews, decideClickRefund, recordConfirmedClickRefund } from "../billing/click-refunds";
 import { clickPaymentStatus, clickReversalCredentials } from "../billing/click-merchant";
-import { isPlatformStaffRole, platformStaffRoleAllows } from "../auth/staff-access";
+import { isPlatformStaffRole, platformStaffRoleAllows, type PlatformStaffCapability } from "../auth/staff-access";
+import { clickSettlementSchema, recordClickSettlement } from "../billing/click-settlement";
+import { clickFiscalSchema, processClickFiscalDocument } from "../billing/click-fiscal";
+import { clickRecoverySchema, recoverClickPayment } from "../billing/click-recovery";
+import { clickSubscriptionTermsSchema, publishClickSubscriptionTerms } from "../billing/subscription-catalog";
+import { contactClickContinuityClient } from "../billing/click-continuity";
+import { BillingDomainError } from "../billing/checkout-service";
 import { createIdentityProtectionContext, prepareUserIdentityWrite, userIdentityWriteBindings, userIdentityById, resolveUserIdentity } from "../auth/identity-protection";
 import { getSelfHostedRuntime } from "../runtime/self-hosted";
 import { listAiRuntimeSettingsHistory } from "../ai/runtime-settings";
@@ -26,12 +32,13 @@ import { createCostGuardPolicyVersion, setProviderCircuitState, costGuardPolicyM
 import { knowledgeBaseAdminMutationSchema, saveKnowledgeBaseDraft, publishKnowledgeBaseDraft, setKnowledgeBaseArticleStatus, listKnowledgeBaseAdminArticles, getKnowledgeBaseAdminArticle } from "../platform/knowledge-base-admin";
 const reply = (data: unknown, status=200) => Response.json(data,{status,headers:{"cache-control":"private, no-store"}});
 const q = async (sql:string,values:unknown[]=[]) => (await database().pool.query(sql,values)).rows;
-async function refundReviewAuthority(principal: NonNullable<Awaited<ReturnType<typeof controlPrincipal>>>) {
+async function financeReviewAuthority(principal: NonNullable<Awaited<ReturnType<typeof controlPrincipal>>>,
+ capability: PlatformStaffCapability) {
  if (!principal.userId) return "denied";
  const now = new Date();
  const roles = await q(`SELECT role FROM platform_staff_assignments WHERE user_id=$1 AND revoked_at IS NULL
    AND granted_at<=$2 AND expires_at>$2`,[principal.userId,now.toISOString()]);
- if (!roles.some(({role}) => isPlatformStaffRole(role) && platformStaffRoleAllows(role,"billing.refunds.approve"))) return "denied";
+ if (!roles.some(({role}) => isPlatformStaffRole(role) && platformStaffRoleAllows(role,capability))) return "denied";
  const elapsed = now.getTime() - Date.parse(principal.verifiedAt);
  const freshMs = 15*60*1000;
  if (!Number.isFinite(elapsed) || elapsed < 0 || elapsed >= freshMs) return "reauth";
@@ -84,7 +91,7 @@ export async function handleControlCenter(request: Request): Promise<Response|nu
    return reply({providerStatus});
  }
  if (section === "finance/refunds") return reply({
-   reviewAuthority:await refundReviewAuthority(principal),
+   reviewAuthority:await financeReviewAuthority(principal,"billing.refunds.approve"),
    requests:(await clickRefundReviews()).map(row => ({...row,merchant_review_available:Boolean(clickReversalCredentials(row.service_id))})),
    exceptions:await q(`SELECT o.id,a.provider_status,c.click_payment_document_id,a.updated_at
       FROM payment_attempts a JOIN marketplace_orders o ON o.id=a.order_id
@@ -93,6 +100,34 @@ export async function handleControlCenter(request: Request): Promise<Response|nu
         OR (a.internal_status='prepared' AND o.expires_at::timestamptz<now()))
       ORDER BY a.updated_at LIMIT 100`),
  });
+ if (section === "finance/click") {
+   const [reviewAuthority,settlements,fiscal,recovery,continuity]=await Promise.all([
+     financeReviewAuthority(principal,"billing.click.reconcile"),
+     q(`SELECT service_id,reference,batch_reference,payment_document_id,payment_id,movement,beneficiary,counterparty_id,
+       gross_minor,fee_minor,net_minor,currency,status,review_reason,occurred_at
+       FROM click_settlement_evidence ORDER BY (status='review') DESC,recorded_at DESC LIMIT 100`),
+     q(`SELECT f.payment_id,f.kind,f.seller,f.status,f.provider_document_id,c.service_id,
+       c.click_payment_document_id,f.evidence_reference,f.updated_at,
+       f.kind='sale' AND NOT EXISTS(SELECT 1 FROM click_fiscal_documents other
+         WHERE other.payment_id=f.payment_id AND other.kind='sale' AND other.seller<>f.seller) AS can_link
+       FROM click_fiscal_documents f JOIN payment_attempts a ON a.payment_id=f.payment_id AND a.provider='click'
+       JOIN click_shop_payments c ON c.payment_attempt_id=a.id
+       ORDER BY (f.status='available') ASC,f.updated_at DESC LIMIT 100`),
+     q(`SELECT a.id AS attempt_id,a.payment_id,a.amount_minor,a.internal_status,a.provider_status,
+       c.service_id,c.click_payment_document_id
+       FROM payment_attempts a JOIN click_shop_payments c ON c.payment_attempt_id=a.id
+       LEFT JOIN click_refund_requests refund ON refund.payment_id=a.payment_id
+       WHERE a.provider='click' AND (a.internal_status='prepared' OR a.provider_status='reversal_review'
+         OR refund.status IN ('review','processing') OR EXISTS (
+           SELECT 1 FROM click_settlement_evidence evidence WHERE evidence.service_id=c.service_id
+             AND evidence.payment_document_id=c.click_payment_document_id AND evidence.review_reason='refund_not_confirmed'))
+       ORDER BY a.updated_at DESC LIMIT 100`),
+     q(`SELECT c.payment_id,c.ticket_id,c.status,c.reason,c.source_request_id,o.order_type,p.amount_minor,c.created_at
+       FROM click_lawyer_continuity c JOIN marketplace_orders o ON o.id=c.order_id JOIN payments p ON p.id=c.payment_id
+       ORDER BY (c.status='open') DESC,c.updated_at DESC LIMIT 100`),
+   ]);
+   return reply({reviewAuthority,settlements,fiscal,recovery,continuity,latest:url.searchParams.get("result")});
+ }
  if (section.startsWith("finance/payments/")) {
    const paymentId=z.uuid().parse(section.slice("finance/payments/".length));
    const payments=await q(`SELECT id,workspace_id,subscription_id,provider_payment_id,amount_minor,currency,status,received_at
@@ -279,8 +314,44 @@ export async function handleControlCenter(request: Request): Promise<Response|nu
  if(request.method === "POST") {
   const raw=await request.text(); if(Buffer.byteLength(raw)>524288) return reply({code:"TOO_LARGE"},413);
   const data:unknown=JSON.parse(raw);
+  if(section==="finance/click") {
+   const authority=await financeReviewAuthority(principal,"billing.click.reconcile");
+   if(!principal.userId || authority==="denied") return reply({code:"CLICK_RECONCILIATION_DENIED"},403);
+   if(authority==="reauth") return reply({code:"RECENT_ADMIN_VERIFICATION_REQUIRED"},403);
+   if(typeof data==="object" && data!==null && "evidence" in data) {
+    const {evidence}=z.object({evidence:clickSettlementSchema}).strict().parse(data);
+    const outcome=await recordClickSettlement(evidence,principal.userId);
+    await controlAudit(principal.email,"click_statement_evidence_recorded","click_statement",evidence.reference,{status:outcome.status});
+    return reply(outcome);
+   }
+   if(typeof data==="object" && data!==null && "action" in data && data.action==="recover_payment") {
+    const recovery=clickRecoverySchema.parse(data);
+    const status=await recoverClickPayment(recovery,principal.userId);
+    await controlAudit(principal.email,"click_outcome_recovered","payment_attempt",recovery.attemptId,{status});
+    return reply({status});
+   }
+   if(typeof data==="object" && data!==null && "action" in data && data.action==="publish_subscription_terms") {
+    const terms=clickSubscriptionTermsSchema.parse(data);
+    await publishClickSubscriptionTerms(terms,principal.userId);
+    await controlAudit(principal.email,"click_subscription_terms_published","pricing_policy","subscription_standard",{
+      acquiringRateBps:terms.acquiringRateBps,vatRateBps:terms.vatRateBps,evidenceReference:terms.evidenceReference,
+    });
+    return reply({status:"published"});
+   }
+   if(typeof data==="object" && data!==null && "action" in data && data.action==="contact_continuity") {
+    const choice=z.object({action:z.literal("contact_continuity"),paymentId:z.uuid(),
+     message:z.string().trim().min(10).max(4000)}).strict().parse(data);
+    const ticketId=await contactClickContinuityClient(choice.paymentId,principal.userId,choice.message);
+    await controlAudit(principal.email,"click_continuity_client_contacted","payment",choice.paymentId,{ticketId});
+    return reply({status:"contacted",ticketId});
+   }
+   const document=clickFiscalSchema.parse(data);
+   const status=await processClickFiscalDocument(document,principal.userId);
+   await controlAudit(principal.email,`click_${document.action}`,"payment",document.paymentId,{kind:document.kind,seller:document.seller,status});
+   return reply({status});
+  }
   if(section==="finance/refunds") {
-   const authority=await refundReviewAuthority(principal);
+   const authority=await financeReviewAuthority(principal,"billing.refunds.approve");
    if(!principal.userId || authority==="denied") return reply({code:"REFUND_APPROVAL_DENIED"},403);
    if(authority==="reauth") return reply({code:"RECENT_ADMIN_VERIFICATION_REQUIRED"},403);
    if(typeof data==="object" && data!==null && "providerEvidence" in data) {
@@ -435,6 +506,7 @@ export async function handleControlCenter(request: Request): Promise<Response|nu
  return reply({code:"NOT_FOUND"},404);
  } catch(error) {
   if(error instanceof z.ZodError)return reply({code:"INVALID_INPUT",issues:error.issues.map(i=>({path:i.path,message:i.message}))},400);
+  if(error instanceof BillingDomainError)return reply({code:error.code},error.status);
   console.error("control.operation_failed",error instanceof Error?error.name:"UnknownError");
   return reply({code:"OPERATION_FAILED"},409);
  }

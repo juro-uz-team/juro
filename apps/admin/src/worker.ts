@@ -347,6 +347,94 @@ function paginate(url:URL,n:number,next:boolean){const link=(p:number)=>{const u
 function periods(url:URL){return ui`<form class="filters"><label>Период<select name="period">${[["today",ui("Сегодня")],["7",ui("7 дней")],["30",ui("30 дней")],["90",ui("90 дней")],["year",ui("Год")]].map(([v,l])=>`<option value="${v}"${(url.searchParams.get("period")??"30")===v?" selected":""}>${l}</option>`).join("")}</select></label><label>Начало периода<input type="date" name="since" value="${escape(url.searchParams.get("since"))}"></label><label>Конец периода<input type="date" name="until" value="${escape(url.searchParams.get("until"))}"></label><button>Применить</button><span class="small">Asia/Tashkent</span></form>`;}
 function filter(url:URL,options:string[]=[],sortable=false){return ui`<form class="filters">${sortable?ui`<label>Конец периода<input type="date" name="until" value="${escape(url.searchParams.get("until"))}"></label>`:""}<label>Поиск<input name="q" type="search" placeholder="Имя, email или ключевое слово" value="${escape(url.searchParams.get("q"))}"></label>${options.length?ui`<label>${sortable?ui("Тип аккаунта"):ui("Статус")}<select name="status"><option value="">Все</option>${options.map(o=>`<option value="${o}"${url.searchParams.get("status")===o?" selected":""}>${value(o)}</option>`).join("")}</select></label>`:""}${sortable?ui`<label>Порядок<select name="sort">${[["newest",ui("Сначала новые")],["oldest",ui("Сначала старые")],["name",ui("По имени")]].map(([v,l])=>`<option value="${v}"${(url.searchParams.get("sort")??"newest")===v?" selected":""}>${l}</option>`).join("")}</select></label>`:""}<button>Применить</button>${url.search?ui`<a href="${escape(url.pathname)}">Сбросить</a>`:""}</form>`;}
 
+function clickFinancePage(data:{reviewAuthority:string;latest?:string;settlements:Row[];fiscal:Row[];recovery:Row[];continuity:Row[]},csrfField:string) {
+ const canReview=data.reviewAuthority==="allowed";
+ const paymentForm=canReview?ui`<form method="post">
+  ${csrfField}<input type="hidden" name="action" value="statement">
+  <label>Сервис CLICK<input name="serviceId" inputmode="numeric" required></label>
+  <label>Строка отчёта<input name="reference" required></label>
+  <label>Номер расчётной выписки<input name="batchReference" required></label>
+  <label>Платёжный документ CLICK<input name="documentId" inputmode="numeric" required></label>
+  <label>Движение<select name="movement"><option value="payout">Зачисление</option><option value="refund">Списание по возврату</option></select></label>
+  <label>Получатель<select name="beneficiary"><option value="juro">JURO</option><option value="lawyer">Юрист</option></select></label>
+  <label>Получатель Split Shop<input name="counterpartyId" type="number" min="1"></label>
+  <label>Сумма до комиссии, тийин<input name="gross" type="number" min="1" required></label>
+  <label>Комиссия, тийин<input name="fee" type="number" required value="0"></label>
+  <label>Сумма по выписке, тийин<input name="net" type="number" min="0" required></label>
+  <label>Дата и время по Ташкенту<input type="datetime-local" name="occurredAt" step="1" required></label>
+  <button type="submit">Сверить движение</button>
+ </form>`:"";
+ const documents=data.fiscal.length?data.fiscal.map(row=>{
+  const sellers=row.seller==="combined"?["juro","lawyer"]:[String(row.seller)];
+  const fieldset=sellers.map(seller=>ui`<fieldset>
+     <legend>${seller==="juro"?"JURO":"Юрист"}</legend>
+     <label>Услуга<input name="${seller}:name" maxlength="63" required></label>
+     <label>ИКПУ<input name="${seller}:classification" pattern="[0-9]{17}" required></label>
+     <label>Код упаковки<input name="${seller}:package" pattern="[0-9]{1,20}" required></label>
+     <label>Количество<input name="${seller}:quantity" type="number" min="1" required></label>
+     <label>Ставка НДС, %<input name="${seller}:vat" type="number" min="0" max="100" required></label>
+     <label>ИНН или ПИНФЛ принципала<input name="${seller}:taxId" pattern="[0-9]{9}|[0-9]{14}" ${row.seller==="combined"&&seller==="lawyer"?"required":""}></label>
+    </fieldset>`).join("");
+  return ui`<article class="panel"><p><a href="/finance/payments/${escape(row.payment_id)}">Платёж ${escape(row.payment_id)}</a> · ${escape(row.kind)} · ${escape(row.seller)} · ${escape(row.status)}</p>
+   ${canReview&&row.can_link&&row.status!=="available"?ui`<form method="post">
+    ${csrfField}<input type="hidden" name="paymentId" value="${escape(row.payment_id)}">
+    <input type="hidden" name="kind" value="${escape(row.kind)}"><input type="hidden" name="seller" value="${escape(row.seller)}">
+    <label>Платёжный документ для чека<input name="documentId" readonly value="${escape(row.click_payment_document_id)}"></label>
+    <label>Ссылка на запись в отчёте<input name="evidenceReference" required></label>
+    <button name="action" value="fiscal_lookup" formnovalidate>Проверить чек в CLICK</button>
+    ${row.kind==="sale"&&row.status==="pending"?ui`<details><summary>Данные для отправки чека</summary>
+     ${fieldset}
+     <label>Картой, тийин<input name="card" type="number" min="0" value="0"></label>
+     <label>Кошельком, тийин<input name="wallet" type="number" min="0" value="0"></label>
+     <label>Наличными, тийин<input name="cash" type="number" min="0" value="0"></label>
+     <button name="action" value="fiscal_submit">Отправить данные в CLICK</button>
+    </details>`:""}
+   </form>`:row.status!=="available"&&!row.can_link?ui("<p>Для этого чека CLICK должен подтвердить связь с исходным платежом.</p>"):""}
+  </article>`;
+ }).join(""):ui("<p>Фискальных документов пока нет.</p>");
+ const recovery=data.recovery.length?data.recovery.map(row=>ui`<article class="panel">
+   <p>Попытка ${escape(row.attempt_id)} · CLICK ${escape(row.click_payment_document_id)} · ${escape(row.provider_status)}</p>
+   ${canReview?ui`<form method="post">${csrfField}<input type="hidden" name="action" value="recover_payment">
+    <input type="hidden" name="attemptId" value="${escape(row.attempt_id)}">
+    <label>Номер документа в отчёте CLICK<input name="documentId" inputmode="numeric" required></label>
+    <label>Сумма в отчёте, тийин<input name="amountMinor" type="number" min="1" required></label>
+    <label>Строка отчёта<input name="evidenceReference" required></label>
+    <label>Подтверждённый результат<select name="resolution">${row.payment_id?ui`<option value="refunded">Полный возврат</option>`:ui`
+       <option value="paid">Оплачен</option><option value="cancelled">Отменён</option>`}</select></label>
+    ${!row.payment_id?ui`<label>Дата и время оплаты из отчёта, Ташкент<input type="datetime-local" name="occurredAt" step="1"></label>`:""}
+    <button type="submit">Проверить и сверить результат</button>
+   </form>`:""}
+  </article>`).join(""):ui("<p>Платежей для сверки пока нет.</p>");
+ const continuity=data.continuity.length?data.continuity.map(row=>ui`<article class="panel">
+  <p><a href="/finance/payments/${escape(row.payment_id)}">Платёж</a> · ${escape(row.order_type)} · ${escape(row.reason)} · ${escape(row.status)}</p>
+  ${row.ticket_id?ui`<p><a href="/support/${escape(row.ticket_id)}">Обращение</a></p>`:""}
+  ${canReview&&row.status==="open"?ui`<form method="post">${csrfField}<input type="hidden" name="action" value="contact_continuity">
+    <input type="hidden" name="paymentId" value="${escape(row.payment_id)}">
+    <label>Сообщение клиенту<textarea name="message" minlength="10" maxlength="4000" required></textarea></label>
+    <button type="submit">Создать обращение</button>
+  </form>`:""}
+ </article>`).join(""):ui("<p>Обращений о замене пока нет.</p>");
+ const results:Record<string,string>={matched:"Движение сверено.",review:"Запись требует сверки.",available:"Чек доступен.",published:"Условия подписок опубликованы.",
+  pending:"Чек ожидается.",submitted:"Данные приняты CLICK.",paid:"Оплата подтверждена.",cancelled:"Отмена подтверждена.",refunded:"Полный возврат подтверждён.",
+  contacted:"Создано обращение клиента."};
+ return ui`<p><a href="/finance">Финансы</a> · <a href="/finance/refunds">Запросы на возврат</a></p>`
+   +(data.latest&&results[data.latest]?ui`<p role="status">${escape(results[data.latest])}</p>`:"")
+   +(canReview?"":ui('<p class="notice">Для сверки требуется назначение администратора и подтверждённый вход с 2FA.</p>'))
+   +panel(ui("Расчёты с CLICK"),paymentForm+table(data.settlements,["reference","batch_reference","payment_document_id","movement","beneficiary",
+    "gross_minor","fee_minor","net_minor","occurred_at","status","review_reason"]))
+   +(canReview?panel(ui("Условия подписок CLICK"),ui`<p>Укажите утверждённую комиссию эквайринга и ставку НДС. Цены берутся из каталога JURO.</p>
+    <form method="post">
+      ${csrfField}<input type="hidden" name="action" value="publish_subscription_terms">
+      <label>Комиссия, базисные пункты<input name="acquiringRateBps" type="number" min="0" max="10000" required></label>
+      <label>НДС, базисные пункты<input name="vatRateBps" type="number" min="0" max="10000" required></label>
+      <label>Номер утверждённого документа<input name="evidenceReference" maxlength="120" required></label>
+      <button type="submit">Опубликовать условия</button>
+    </form>`):"")
+   +panel(ui("Восстановление результатов оплаты"),recovery)
+   +panel(ui("Замена юриста по оплаченному делу"),continuity)
+   +panel(ui("Фискальные чеки CLICK"),documents);
+}
+
 async function controlPage(request:Request,env:Env,session:string,section:string):Promise<Response>{
  const url=new URL(request.url),root=section.split("/")[0]!;
  if(section==="users" && request.method==="GET" && (url.searchParams.has("scope") || url.searchParams.get("status")==="modeled")){
@@ -359,7 +447,36 @@ async function controlPage(request:Request,env:Env,session:string,section:string
  if(request.method==="POST"){
   if(!await csrf(request,1048576))return new Response(ui("Запрос отклонён"),{status:403,headers:securityHeaders()});
   const f=await request.formData();let data:unknown,endpoint=section;
-  if(section==="finance/refunds"){
+  if(section==="finance/click"){
+   const field=(key:string)=>String(f.get(key)??"").trim();
+   const action=field("action");
+   if(action==="statement"){
+    const occurred=field("occurredAt");
+    const occurredAt=occurred.length===16?occurred+":00+05:00":occurred+"+05:00";
+    data={evidence:{serviceId:field("serviceId"),reference:field("reference"),batchReference:field("batchReference"),
+     documentId:field("documentId"),movement:field("movement"),beneficiary:field("beneficiary"),
+     counterpartyId:field("counterpartyId")?Number(field("counterpartyId")):null,currency:"UZS",
+     gross:Number(field("gross")),fee:Number(field("fee")),net:Number(field("net")),occurredAt}};
+   }else if(action==="publish_subscription_terms"){
+    const rate=(key:string)=>/^\d{1,5}$/.test(field(key))?Number(field(key)):null;
+    data={action,acquiringRateBps:rate("acquiringRateBps"),vatRateBps:rate("vatRateBps"),evidenceReference:field("evidenceReference")};
+   }else if(action==="recover_payment"){
+    const occurred=field("occurredAt");
+    data={action,attemptId:field("attemptId"),documentId:field("documentId"),amountMinor:Number(field("amountMinor")),
+     resolution:field("resolution"),evidenceReference:field("evidenceReference"),
+     ...(occurred?{occurredAt:occurred+(occurred.length===16?":00+05:00":"+05:00")}:{})};
+   }else if(action==="contact_continuity"){
+    data={action,paymentId:field("paymentId"),message:field("message")};
+   }else if(action==="fiscal_lookup"||action==="fiscal_submit"){
+    const seller=field("seller");
+    const common={action,paymentId:field("paymentId"),seller,kind:field("kind"),documentId:field("documentId"),evidenceReference:field("evidenceReference")};
+    data=action==="fiscal_lookup"?common:{...common,items:(seller==="combined"?["juro","lawyer"]:[seller]).map(key=>({
+     seller:key,name:field(key+":name"),classification:field(key+":classification"),packageCode:field(key+":package"),
+     quantity:Number(field(key+":quantity")),vatPercent:Number(field(key+":vat")),
+     ...(field(key+":taxId")?{principalTaxId:field(key+":taxId")}:{})
+    })),tender:{received_card:Number(field("card")),received_ecash:Number(field("wallet")),received_cash:Number(field("cash"))}};
+   }else return new Response(ui("Неизвестное действие"),{status:400,headers:securityHeaders()});
+  }else if(section==="finance/refunds"){
    const decision=String(f.get("decision"));
    if(!["approve","decline","confirmed"].includes(decision))return new Response(ui("Неизвестное действие"),{status:400,headers:securityHeaders()});
    data={paymentId:String(f.get("paymentId")),reason:String(f.get("reason")??""),
@@ -413,9 +530,10 @@ async function controlPage(request:Request,env:Env,session:string,section:string
     data={settings,systemInstructions:String(f.get("systemInstructions")??""),apply:f.get("apply")!=="false"};
    }else data=endpoint==="ai/circuit"?{provider,state:String(f.get("state"))}:{provider,dailyCostLimitMicrousd:Math.round(Number(f.get("budget"))*1e6),rollingFailureLimit:Number(f.get("failures")),rollingWindowMinutes:Number(f.get("window")),enabled:true,effectiveFrom:new Date().toISOString()};
   }else return new Response(ui("Нет такого действия"),{status:405});
-  const r=await platform<{code?:string;articleId?:string;id?:string;preview?:{plainText:string}}>(env,`/api/internal/admin/control/${endpoint}`,{session,method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(data)});
+  const r=await platform<{code?:string;articleId?:string;id?:string;status?:string;preview?:{plainText:string}}>(env,`/api/internal/admin/control/${endpoint}`,{session,method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify(data)});
   if(r.response.ok && r.body?.preview)notice="PREVIEW:"+r.body.preview.plainText;
   else if(r.response.ok && root==="site-content" && r.body?.id)return redirect(`/site-content/${r.body.id}?saved=1`);
+  else if(r.response.ok && section==="finance/click")return redirect("/finance/click?result="+encodeURIComponent(r.body?.status??"saved"));
   else if(r.response.ok)return redirect(root==="content"&&r.body?.articleId?`/content/${encodeURIComponent(r.body.articleId)}`:url.pathname+"?saved=1");
   if(!r.response.ok)notice=r.body?.code==="ADMIN_JURO_PROFILE_REQUIRED"?ui("Для этого действия требуется существующий профиль JURO с разрешённым e-mail администратора."):ui("Изменение не сохранено. Проверьте поля и состояние объекта.");
  }
@@ -429,7 +547,9 @@ async function controlPage(request:Request,env:Env,session:string,section:string
  if(r.response.status===403)return redirect("/login",clearCookies());
  if(!r.response.ok||!r.body)return page(env.APP_ENV,titles[root]??ui("Карточка"),ui('<p class="notice">Не удалось загрузить данные. Проверьте подключение сервера и миграции.</p>'));
  const d=r.body;let body="";const tbl=(rows:Row[],cols:string[],link?:{key:string;path:string;suffix?:string})=>table(rows??[],cols,link);
- if(section==="finance/refunds"){
+ if(section==="finance/click"){
+  body=clickFinancePage(d,h);
+ }else if(section==="finance/refunds"){
   const canDecide=d.reviewAuthority==="allowed";
   body=ui`<p><a href="/finance">Финансы</a></p>`+panel(ui("Запросы на возврат"),
    (d.reviewAuthority==="reauth"?ui('<p class="notice">Подтвердите вход с 2FA в JURO и войдите в панель заново.</p>')
@@ -488,7 +608,7 @@ async function controlPage(request:Request,env:Env,session:string,section:string
   const u=d.user;body=`<p class="muted">${escape(u.id)} · ${value(u.lifecycle_status)} · ${u.blocked?ui("Заблокирован"):ui("Доступ разрешён")}</p>`+panel(ui("Профиль"),ui`<form method="post">${h}<input name="action" type="hidden" value="edit">${accountFields(u)}<p class="small">Смена контакта сбрасывает его подтверждение. Административные права здесь не назначаются.</p><button>Сохранить профиль</button></form>`);
   body+=`<div class="grid">${panel(ui("Доступ"),ui`<form method="post">${h}<input name="action" type="hidden" value="${u.blocked?"unblock":"block"}"><label>Причина<textarea name="reason" required maxlength="4000"></textarea></label><button class="${u.blocked?"":"danger"}">${u.blocked?ui("Разблокировать"):ui("Заблокировать и прекратить сеансы")}</button></form>`)}${panel(ui("Служебная заметка"),ui`<form method="post">${h}<input name="action" type="hidden" value="note"><label>Только для администратора<textarea name="reason" required maxlength="4000"></textarea></label><button>Добавить</button></form>${tbl(d.notes,["body","created_at"])}`)}</div>`+panel(ui("Профессиональные профили"),tbl(d.profiles,["display_name","status","marketplace_status"]))+panel(ui("Подписки"),tbl(d.subscriptions,["plan_code","status","current_period_ends_at"]))+panel(ui("Платежи"),observationCaption(d.observations,"finance")+tbl(d.payments,["amount_minor","currency","status","created_at"]))+panel(ui("Обращения"),tbl(d.tickets,["subject","status","created_at"],{key:"subject",path:"/support/"}));
   body+=panel(ui("Удаление аккаунта"),ui`<details><summary>Открыть параметры удаления</summary><p>JURO удалит или обезличит персональные данные и частные файлы через существующий механизм удаления. Финансовые записи и минимальный журнал сохраняются. При зависимостях, требующих передачи рабочего пространства, удаление будет остановлено с указанием причины.</p><form method="post">${h}<input type="hidden" name="action" value="delete"><label>Причина<textarea name="reason" required maxlength="4000"></textarea></label><label>Подтвердите удаление: введите ID пользователя<input name="confirmation" required pattern="${escape(u.id)}" autocomplete="off"></label><button class="danger">Удалить и обезличить данные</button></form></details>`);
- }else if(root==="finance")body=ui`<p><a href="/finance/refunds">Запросы на возврат</a></p>`+periods(url)+(d.integration.state!=="connected"?`<p class="notice">${escape(ui(d.integration.message))}</p>`:"")+panel(ui("Платежи"),observationCaption(d.observations,"finance")+tbl(d.payments,["id","workspace_id","subscription_id","seat_count","amount_minor","currency","status","provider_payment_id","created_at"]))+panel(ui("Подписки"),ui`<p class="small">Активные подписки · ${value(d.subscribers.filter((s:Row)=>s.status==="active").reduce((total:number,s:Row)=>total+Number(s.count),0))}</p>`+tbl(d.subscriptions,["id","plan_code","status","provider","assigned_on","billing_period","current_period_ends_at","cancel_at_period_end"])+paginate(url,d.page,d.hasNext))+panel(ui("Платежи по валюте и статусу"),tbl(d.totals,["currency","status","amount_minor","count"]))+panel(ui("Финансовые показатели"),(d.includesModeledAudience?ui('<p class="small">ARPU и доля платящих используют аудиторию обзора, включая историческую оценку.</p>'):"")+tbl(d.metrics,["currency","gross_received_minor","refunded_minor","net_after_recorded_refunds_minor","mrr_minor","arr_minor","arpu_minor","arppu_minor","paying_workspaces","paying_users","payment_conversion","subscriber_churn","revenue_churn","recognized_revenue_minor","provider_fees_minor"]))+panel(ui("Состояния и переходы подписок"),tbl(d.subscribers,["status","plan_code","count","expiring"])+ui`<p class="small">История состояний: ${escape(d.historyStartedAt??ui("нет данных"))}</p>`+tbl(d.transitions,["subscription_id","status","plan_code","recorded_at"]))+panel(ui("Проведённые финансовые записи"),tbl(d.ledger,["currency","code","debit_net_minor","entries"]))+panel(ui("Расходы AI"),ui`<p>Оценка, микро USD: ${value(d.ai.estimated_cost_microusd)}</p><p class="small">Расходы остальных направлений не учтены.</p>`)+panel(ui("Регулярная выручка"),tbl(d.mrr,["currency","mrr_minor"])+ui`<details><summary>Методика расчёта</summary>${Object.values(d.definitions).map(v=>`<p class="small">${escape(ui(String(v)))}</p>`).join("")}</details>`);
+ }else if(root==="finance")body=ui`<p><a href="/finance/refunds">Запросы на возврат</a> · <a href="/finance/click">Сверка CLICK</a></p>`+periods(url)+(d.integration.state!=="connected"?`<p class="notice">${escape(ui(d.integration.message))}</p>`:"")+panel(ui("Платежи"),observationCaption(d.observations,"finance")+tbl(d.payments,["id","workspace_id","subscription_id","seat_count","amount_minor","currency","status","provider_payment_id","created_at"]))+panel(ui("Подписки"),ui`<p class="small">Активные подписки · ${value(d.subscribers.filter((s:Row)=>s.status==="active").reduce((total:number,s:Row)=>total+Number(s.count),0))}</p>`+tbl(d.subscriptions,["id","plan_code","status","provider","assigned_on","billing_period","current_period_ends_at","cancel_at_period_end"])+paginate(url,d.page,d.hasNext))+panel(ui("Платежи по валюте и статусу"),tbl(d.totals,["currency","status","amount_minor","count"]))+panel(ui("Финансовые показатели"),(d.includesModeledAudience?ui('<p class="small">ARPU и доля платящих используют аудиторию обзора, включая историческую оценку.</p>'):"")+tbl(d.metrics,["currency","gross_received_minor","refunded_minor","net_after_recorded_refunds_minor","mrr_minor","arr_minor","arpu_minor","arppu_minor","paying_workspaces","paying_users","payment_conversion","subscriber_churn","revenue_churn","recognized_revenue_minor","provider_fees_minor"]))+panel(ui("Состояния и переходы подписок"),tbl(d.subscribers,["status","plan_code","count","expiring"])+ui`<p class="small">История состояний: ${escape(d.historyStartedAt??ui("нет данных"))}</p>`+tbl(d.transitions,["subscription_id","status","plan_code","recorded_at"]))+panel(ui("Проведённые финансовые записи"),tbl(d.ledger,["currency","code","debit_net_minor","entries"]))+panel(ui("Расходы AI"),ui`<p>Оценка, микро USD: ${value(d.ai.estimated_cost_microusd)}</p><p class="small">Расходы остальных направлений не учтены.</p>`)+panel(ui("Регулярная выручка"),tbl(d.mrr,["currency","mrr_minor"])+ui`<details><summary>Методика расчёта</summary>${Object.values(d.definitions).map(v=>`<p class="small">${escape(ui(String(v)))}</p>`).join("")}</details>`);
  else if(root==="analytics")body=periods(url)+panel(ui("Завершённые регистрации"),ui('<p class="small">Завершённые регистрации по дням и типам аккаунтов.</p>')+observationCaption(d.observations,"analytics")+tbl(d.registrations,["day","account_type","record_source","count"]))+panel(ui("Использование AI-функций"),tbl(d.features,["feature","status","runs","users"]))+panel(ui("Посещаемость и воронки"),ui`<p class="notice">Посещаемость собирается после согласия посетителя. История до подключения недоступна.</p><p class="muted">Событийные воронки и окно расчёта приведены ниже.</p>`);
  else if(root==="ai"){
   body=periods(url)+panel(ui("Использование"),ui('<p class="small">Стоимость — оценка из журнала запросов, микро USD (1 USD = 1 000 000); это не счёт провайдера.</p>')+tbl(d.summary,["provider","model","status","requests","users","input_tokens","output_tokens","estimated_cost_microusd","average_latency_ms"]))+panel(ui("Технический журнал"),tbl(d.runs,["id","provider","model","status","latency_ms","error_code","created_at"])+paginate(url,d.page,d.runs.length===25));

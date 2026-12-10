@@ -40,8 +40,14 @@ export const GET = withApiErrors(async function GET(request: Request) {
       db.prepare(
         `SELECT p.id,p.amount_minor AS amountMinor,p.currency,p.status,p.created_at AS createdAt,
           r.status AS refundStatus,r.ticket_id AS refundTicketId,
+          (SELECT jsonb_agg(jsonb_build_object('kind',f.kind,'seller',f.seller) ORDER BY f.kind,f.seller)
+           FROM click_fiscal_documents f JOIN payment_attempts a ON a.payment_id=p.id AND a.provider='click'
+           JOIN marketplace_orders o ON o.id=a.order_id AND o.customer_user_id=?
+           WHERE f.payment_id=p.id AND f.status='available') AS fiscalReceipts,
           EXISTS(SELECT 1 FROM payment_attempts a JOIN marketplace_orders o ON o.id=a.order_id
-            WHERE a.payment_id=p.id AND a.provider='click' AND o.customer_user_id=?) AS clickPurchase
+            WHERE a.payment_id=p.id AND a.provider='click' AND o.customer_user_id=?) AS clickPurchase,
+          EXISTS(SELECT 1 FROM payment_attempts a JOIN marketplace_orders o ON o.id=a.order_id
+            WHERE a.payment_id=p.id AND a.provider='click' AND o.customer_user_id=? AND o.order_type<>'LEGAL_SERVICE') AS saleReceiptLookup
          FROM payments p LEFT JOIN click_refund_requests r ON r.payment_id=p.id AND EXISTS (
            SELECT 1 FROM support_tickets t WHERE t.id=r.ticket_id AND t.workspace_id=p.workspace_id AND t.requester_user_id=?
          )
@@ -50,7 +56,7 @@ export const GET = withApiErrors(async function GET(request: Request) {
            WHERE a.payment_id=p.id AND a.provider='click' AND o.customer_user_id=?
              AND o.order_type IN ('LEGAL_SERVICE','LAWYER_HANDOFF')
          )) ORDER BY p.created_at DESC LIMIT 30`,
-      ).bind(user.id, user.id, workspace.id, workspace.role === "owner", user.id),
+      ).bind(user.id, user.id, user.id, user.id, workspace.id, workspace.role === "owner", user.id),
     ]),
     workspaceEntitlements(db, workspace.id),
   ]);
@@ -89,7 +95,10 @@ export const GET = withApiErrors(async function GET(request: Request) {
     demo: paymentDemoStatus(runtimeEnv()),
     config: pricingConfig,
     subscription: subscription.results[0] ?? null,
-    payments: payments.results,
+    payments: payments.results.map(row => {
+      const payment = row as Record<string,unknown>;
+      return {...payment,fiscalReceipts:typeof payment.fiscalReceipts === "string" ? JSON.parse(payment.fiscalReceipts) : payment.fiscalReceipts};
+    }),
     paymentOptions: Object.fromEntries(paymentOptions?.results.map(({ code, id }) => [code,id]) ?? []),
     openOrders: openOrders.results,
     entitlements,

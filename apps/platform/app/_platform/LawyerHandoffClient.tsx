@@ -37,6 +37,7 @@ type HandoffRequest = {
   status: string;
   createdAt: string;
   lawyerName?: string | null;
+  continuityTicketId?: string | null;
   conflictStatus?: string | null;
   activeGrantId?: string | null;
   offerId?: string | null;
@@ -90,6 +91,7 @@ export function LawyerHandoffClient({
     [locale],
   );
   const selectedLawyerId = useSearchParams().get("lawyer") || "";
+  const platformBase = usePlatformBasePath();
   const [cases, setCases] = useState<CaseOption[]>([]);
   const [requests, setRequests] = useState<HandoffRequest[]>([]);
   const requestPages = useWorkspacePagination(requests.length, 1);
@@ -564,10 +566,15 @@ export function LawyerHandoffClient({
                 <span>{formatLabel(item.preferredFormat, locale)}</span>
                 {item.proposedStartsAt && <time dateTime={item.proposedStartsAt}>{formatRequestDate(item.proposedStartsAt, locale)}</time>}
               </div>
-              {item.status === "awaiting_user_consent" && item.paidTransfer === "required" && (
-                <HandoffPreview id={item.id} locale={locale} workspaceId={workspaceId} />
+              {item.continuityTicketId && (
+                <a href={`${platformBase}/help?ticket=${encodeURIComponent(item.continuityTicketId)}#support-history-title`}>
+                  {text("Помощь с заменой юриста", "Yuristni almashtirish bo‘yicha yordam", "Support with your lawyer replacement")}
+                </a>
               )}
-              {item.status === "awaiting_user_consent" && item.paidTransfer !== "required" && (
+              {item.status === "awaiting_user_consent" && (item.paidTransfer === "required" || item.paidTransfer === "replacement") && (
+                <HandoffPreview id={item.id} locale={locale} workspaceId={workspaceId} replaced={item.paidTransfer === "replacement"} onGranted={load} />
+              )}
+              {item.status === "awaiting_user_consent" && item.paidTransfer !== "required" && item.paidTransfer !== "replacement" && (
                 <div className="lawyer-access-action">
                   <label className="consult-consent">
                     <input
@@ -691,12 +698,16 @@ function offerLabel(status: string | null | undefined, locale: PlatformLocale) {
   return value ? lawyerText(locale, value[0], value[1], value[2]) : status || "";
 }
 
-function HandoffPreview({ id, locale, workspaceId }: { id: string; locale: PlatformLocale; workspaceId?: string }) {
+function HandoffPreview({ id, locale, workspaceId, replaced, onGranted }: {
+  id: string; locale: PlatformLocale; workspaceId?: string; replaced: boolean; onGranted: () => Promise<void>;
+}) {
   const [opened, setOpened] = useState(false);
-  const [preview, setPreview] = useState<{ lawyer: string; checkoutAvailable: boolean; documents: { id: string; title: string }[] }>();
+  const [preview, setPreview] = useState<{ lawyer: string; checkoutAvailable: boolean; documents: { id: string; title: string }[];
+    replacements: {paymentId:string;ticketId:string;formerLawyer:string}[] }>();
   const [failed, setFailed] = useState(false);
   const [documents, setDocuments] = useState<string[]>([]);
   const [consent, setConsent] = useState(false);
+  const [replacement, setReplacement] = useState("");
   const [paying, setPaying] = useState(false);
   const checkoutBase = usePlatformBasePath();
   const t = (ru: string, uz: string, en: string) => lawyerText(locale, ru, uz, en);
@@ -712,15 +723,18 @@ function HandoffPreview({ id, locale, workspaceId }: { id: string; locale: Platf
     return () => abort.abort();
   }, [id, opened, workspaceId]);
   async function pay() {
-    if (!consent || !preview?.checkoutAvailable || paying) return;
+    if (!consent || !(replacement || preview?.checkoutAvailable) || paying) return;
     setPaying(true);
     try {
       const response = await fetch(`/api/platform/lawyer-requests/${encodeURIComponent(id)}/access-grant`, {
         method:"POST", headers: { "content-type":"application/json","x-juro-csrf":"1", ...(workspaceId ? {"x-juro-workspace-id":workspaceId} : {}) },
-        body: JSON.stringify({ consent:true,locale,checkoutRequestId:crypto.randomUUID(),documentIds:documents }),
+        body: JSON.stringify({ consent:true,locale,checkoutRequestId:crypto.randomUUID(),documentIds:documents,
+          ...(replacement ? {replacementPaymentId:replacement} : {}) }),
       });
       const body = await response.json();
-      if (!response.ok || !body.orderId) throw new Error();
+      if (!response.ok) throw new Error();
+      if (replacement && body.status === "access_granted") { await onGranted(); return; }
+      if (!body.orderId) throw new Error();
       window.location.assign(`${checkoutBase}/checkout/${encodeURIComponent(body.orderId)}`);
     } catch {
       setFailed(true);
@@ -728,19 +742,29 @@ function HandoffPreview({ id, locale, workspaceId }: { id: string; locale: Platf
     }
   }
   return <details className="lawyer-access-action" onToggle={event => setOpened(event.currentTarget.open)}>
-    <summary className="juro-disclosure-summary">{t("Передача дела · 10 000 сум", "Ishni topshirish · 10 000 so‘m", "Case handoff · 10,000 UZS")}</summary>
-    {preview && !preview.checkoutAvailable && <p>{t("Оплата пока недоступна.", "To‘lov hozircha mavjud emas.", "Payment is currently unavailable.")}</p>}
+    <summary className="juro-disclosure-summary">{replaced ? t("Передать дело другому юристу", "Ishni boshqa yuristga topshirish", "Transfer to another lawyer")
+      : t("Передача дела · 10 000 сум", "Ishni topshirish · 10 000 so‘m", "Case handoff · 10,000 UZS")}</summary>
+    {preview && !preview.checkoutAvailable && !preview.replacements.length && <p>{t("Оплата пока недоступна.", "To‘lov hozircha mavjud emas.", "Payment is currently unavailable.")}</p>}
     {failed && <p role="alert">{t("Не удалось выполнить запрос.", "So‘rovni bajarib bo‘lmadi.", "We could not complete your request.")}</p>}
-    {preview ? <><strong>{preview.lawyer}</strong><fieldset>
+    {preview ? <><strong>{preview.lawyer}</strong>
+      {preview.replacements.length > 0 && <label>{t("Замена юриста без доплаты","Qo‘shimcha to‘lovsiz yuristni almashtirish","Choose a replacement at no extra charge")}
+        <Select value={replacement} onChange={event => {setReplacement(event.target.value);setConsent(false);}}>
+          <option value="">{preview.checkoutAvailable?t("Новая передача с оплатой","Yangi to‘lov","New paid handoff"):t("Выберите передачу","Topshirishni tanlang","Choose a handoff")}</option>
+          {preview.replacements.map(option => <option key={option.paymentId} value={option.paymentId}>{option.formerLawyer}</option>)}
+        </Select>
+      </label>}
+      <fieldset>
         <legend>{t("Документы для будущей передачи", "Topshirish mumkin bo‘lgan hujjatlar", "Documents available to share")}</legend>
         {preview.documents.map(document => <label key={document.id}><input type="checkbox" checked={documents.includes(document.id)}
           onChange={event => setDocuments(current => event.target.checked ? [...current,document.id] : current.filter(id => id !== document.id))} /> {document.title}</label>)}
         {!preview.documents.length && <p>{t("К делу не прикреплены документы.", "Ishga hujjatlar biriktirilmagan.", "This matter has no attached documents.")}</p>}
-      </fieldset>{preview.checkoutAvailable && <div>
+      </fieldset>{(preview.checkoutAvailable || replacement) && <div>
         <label><input type="checkbox" checked={consent} onChange={event => setConsent(event.target.checked)}/>
-          {t("Разрешаю этому юристу доступ к делу и выбранным документам после оплаты.", "To‘lovdan keyin ushbu yuristga ish va tanlangan hujjatlarga kirishga ruxsat beraman.", "I agree to share this matter and the selected documents with this lawyer after payment.")}
+          {replacement ? t("Разрешаю новому юристу доступ к делу и выбранным документам.", "Yangi yuristga ish va tanlangan hujjatlarga kirishga ruxsat beraman.", "I agree to share this matter and the selected documents with the replacement lawyer.")
+            : t("Разрешаю этому юристу доступ к делу и выбранным документам после оплаты.", "To‘lovdan keyin ushbu yuristga ish va tanlangan hujjatlarga kirishga ruxsat beraman.", "I agree to share this matter and the selected documents with this lawyer after payment.")}
         </label>
-        <button type="button" disabled={!consent || paying} onClick={() => void pay()}>{t("Перейти к оплате", "To‘lovga o‘tish", "Continue to payment")}</button>
+        <button type="button" disabled={!consent || paying} onClick={() => void pay()}>{replacement ? t("Подтвердить замену","Almashtirishni tasdiqlash","Confirm replacement")
+          : t("Перейти к оплате", "To‘lovga o‘tish", "Continue to payment")}</button>
       </div>}</> : !failed && <p role="status">{t("Загружаем документы…", "Hujjatlar yuklanmoqda…", "Loading documents…")}</p>}
   </details>;
 }

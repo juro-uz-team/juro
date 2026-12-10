@@ -140,7 +140,7 @@ export const POST = withApiErrors(async (request: Request, context: Ctx) => {
         user.id,
         now,
       ),
-    db.prepare("UPDATE lawyer_requests SET status='service_proposal_proposed',updated_at=? WHERE id=?")
+    db.prepare("UPDATE lawyer_requests SET status='service_proposal_proposed',updated_at=? WHERE id=? AND status<>'access_revoked'")
       .bind(now, handoff.requestId),
     db.prepare(`INSERT INTO workspace_audit_events
         (id,workspace_id,actor_user_id,entity_type,entity_id,action,metadata_json,created_at)

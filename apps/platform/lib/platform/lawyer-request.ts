@@ -31,6 +31,7 @@ export const lawyerAccessGrantSchema = z.object({
   consent: z.literal(true),
   locale: localizedLocale,
   checkoutRequestId: z.uuid().optional(),
+  replacementPaymentId: z.uuid().optional(),
   documentIds: z.array(z.string().max(128)).max(50).optional(),
 }).strict();
 

@@ -1,5 +1,6 @@
 import { requireApiUser, withApiErrors } from "../../../../../lib/document-builder/auth/api";
 import { requireDatabase } from "../../../../../lib/document-builder/storage/runtime";
+import { withdrawableHandoff } from "../../../../../lib/billing/click-continuity";
 
 function response(body: unknown, status = 200) {
   return Response.json(body, { status, headers: { "cache-control": "private, no-store", pragma: "no-cache" } });
@@ -15,6 +16,7 @@ export const GET = withApiErrors(async function GET() {
       json_extract(r.requested_scope_json,'$.preferredFormat') AS preferredFormat,
       json_extract(r.requested_scope_json,'$.proposedStartsAt') AS proposedStartsAt,
       c.status AS conflictStatus,g.id AS accessGrantId,g.created_at AS accessGrantedAt,
+      (${withdrawableHandoff}) AS canWithdrawPaidHandoff,
       CASE WHEN g.id IS NOT NULL THEN cs.id END AS caseId,
       CASE WHEN g.id IS NOT NULL THEN cs.title END AS caseTitle,
       CASE WHEN g.id IS NOT NULL THEN cs.description END AS caseDescription,

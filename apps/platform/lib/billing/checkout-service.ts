@@ -262,8 +262,8 @@ export async function createSubscriptionCheckout(
   if (input.provider === "click" && pricing.clientTotalMinor !== gross) {
     throw new BillingDomainError("TAX_POLICY_UNAVAILABLE", 503, "The approved tax calculation does not match the published price.");
   }
-  const calculationHash = await sha256(JSON.stringify(pricing));
   const orderId = crypto.randomUUID();
+  const calculationHash = await sha256(JSON.stringify({orderId,pricing}));
   const snapshotId = crypto.randomUUID();
   const itemId = crypto.randomUUID();
   const invoiceId = crypto.randomUUID();

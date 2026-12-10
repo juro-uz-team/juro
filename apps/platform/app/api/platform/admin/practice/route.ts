@@ -7,6 +7,7 @@ import { sanitizeHtml } from "../../../../../lib/practice/content";
 import { hash } from "../../../../../lib/practice/domain";
 import { subscriptionPlans } from "../../../../../config/pricing";
 import { subscriptionPeriod } from "../../../../../lib/billing/entitlements";
+import { publishSubscriptionPlan } from "../../../../../lib/billing/subscription-catalog";
 
 const schema = z.discriminatedUnion("action", [
   z.object({ action: z.literal("access"), workspaceId: z.string().max(100), enabled: z.boolean(), pilotUntil: z.iso.datetime({ offset: true }).nullable(), features: z.object({ practice: z.boolean() }).strict(), seatLimit: z.number().int().positive().nullable(), reason: z.string().trim().min(10).max(500) }).strict(),
@@ -61,16 +62,7 @@ export const POST = withPlatformStaffErrors(async (request: Request) => {
       const start = renewal ? existing.started_at : now.toISOString();
       const { periodEnd } = subscriptionPeriod(renewal ? end : now, start);
       const at = now.toISOString();
-      const planId = (await client.query(`INSERT INTO subscription_plans(id,code,status,created_at,updated_at)
-        VALUES($1,$2,'active',$3,$3) ON CONFLICT(code) DO NOTHING RETURNING id`, [id,plan.code,at])).rows[0]?.id
-        ?? (await client.query("SELECT id FROM subscription_plans WHERE code=$1", [plan.code])).rows[0].id;
-      const versionId = (await client.query(`INSERT INTO subscription_plan_versions
-        (id,plan_id,version,name_ru,name_uz,name_en,billing_period,price_minor,currency,entitlements_json,
-         effective_from,approval_status,approved_by_user_id,approved_at,created_by_user_id,created_at)
-        VALUES($1,$2,$3,$4,$5,$6,'monthly',$7,'UZS',$8,$9,'approved',$10,$9,$10,$9)
-        ON CONFLICT(plan_id,version) DO NOTHING RETURNING id`, [crypto.randomUUID(), planId, plan.version,
-        plan.name.ru, plan.name.uz, plan.name.en, plan.priceMinor, JSON.stringify({ limits: plan.limits, access: plan.code }), at, staff.userId])).rows[0]?.id
-        ?? (await client.query("SELECT id FROM subscription_plan_versions WHERE plan_id=$1 AND version=$2", [planId,plan.version])).rows[0].id;
+      const versionId = await publishSubscriptionPlan(client,plan,staff.userId,at);
       await client.query(`INSERT INTO subscriptions
         (id,workspace_id,provider,plan_code,plan_version_id,status,billing_period,started_at,current_period_ends_at,created_at,updated_at)
         VALUES($1,$2,'staff',$3,$4,'active','monthly',$5,$6,$7,$7)

@@ -22,7 +22,8 @@ type BillingData = {
   professional: { status: string } | null;
   subscription: { planCode: string; planNameRu: string | null; planNameUz: string | null; planNameEn: string | null } | null;
   templateCounts: Record<string, { total: number }>;
-  payments: { id: string; amountMinor: number; status: string; createdAt: string; clickPurchase: boolean; refundStatus: string | null; refundTicketId: string | null }[];
+  payments: { id: string; amountMinor: number; status: string; createdAt: string; clickPurchase: boolean; refundStatus: string | null; refundTicketId: string | null;
+    saleReceiptLookup?: boolean; fiscalReceipts?: {kind:"sale"|"refund";seller:"juro"|"lawyer"|"combined"}[] | null }[];
   paymentOptions: Record<string, string>;
   openOrders: {id:string;amountMinor:number}[];
 };
@@ -286,9 +287,14 @@ export function BillingClient({ locale }: { locale: PlatformLocale; accountType:
       {refundMessage && <p role="status">{refundMessage}</p>}
       <ul>{data.payments.map(payment => <li key={payment.id}>{date.format(new Date(payment.createdAt))} · {money(payment.amountMinor)} · {
         ({ paid: text("Оплачен", "To‘langan", "Paid"), settled: text("Завершён", "Yakunlangan", "Settled"), refunded: text("Возвращён", "Qaytarilgan", "Refunded") } as Record<string, string>)[payment.status] ?? payment.status
-      } {payment.clickPurchase && payment.status === "settled" && <a href={`/api/platform/billing/receipt/${encodeURIComponent(payment.id)}`} target="_blank" rel="noreferrer">
+      } {payment.saleReceiptLookup && payment.status === "settled" && !payment.fiscalReceipts?.length && <a href={`/api/platform/billing/receipt/${encodeURIComponent(payment.id)}`} target="_blank" rel="noreferrer">
         {text("Фискальный чек", "Fiskal chek", "Fiscal receipt")}
       </a>}
+        {payment.fiscalReceipts?.map(({kind,seller}) => <a key={`${kind}-${seller}`}
+          href={`/api/platform/billing/receipt/${encodeURIComponent(payment.id)}?kind=${kind}&seller=${seller}`} target="_blank" rel="noreferrer">
+          {kind === "refund" ? text("Чек возврата", "Qaytarim cheki", "Refund receipt") : text("Фискальный чек", "Fiskal chek", "Fiscal receipt")}
+          {seller === "juro" ? " · JURO" : seller === "lawyer" ? text(" · Юрист"," · Yurist"," · Lawyer") : ""}
+        </a>)}
         {payment.refundStatus && payment.refundTicketId ? <> · <Link href={`${base}/help?ticket=${encodeURIComponent(payment.refundTicketId)}#help-support`}>
           {refundLabels[payment.refundStatus]}
         </Link></>

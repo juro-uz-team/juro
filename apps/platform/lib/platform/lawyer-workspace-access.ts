@@ -15,6 +15,15 @@ export type LawyerWorkspaceParticipant = {
 
 export type LawyerMessageAttachmentRecipientRole = "client" | "lawyer";
 
+export function providedLawyerDocument(grant: string, documentId: string) {
+  return `EXISTS(SELECT 1 FROM lawyer_document_requests provided
+    JOIN documents shared ON shared.id=provided.provided_document_id AND shared.case_id=provided.case_id
+      AND shared.workspace_id=provided.workspace_id AND shared.owner_user_id=provided.client_user_id AND shared.archived_at IS NULL
+    WHERE provided.lawyer_request_id=${grant}.lawyer_request_id AND provided.lawyer_user_id=${grant}.lawyer_user_id
+      AND provided.client_user_id=${grant}.granted_by_user_id AND provided.case_id=${grant}.case_id
+      AND provided.status='provided' AND provided.provided_document_id=${documentId})`;
+}
+
 type ParticipantRow = Omit<LawyerWorkspaceParticipant, "role"> & {
   profileStatus: string;
   marketplaceStatus: string;
@@ -85,8 +94,10 @@ export async function hasActiveLawyerDocumentGrant(
      WHERE g.case_id=? AND g.lawyer_user_id=? AND g.revoked_at IS NULL
        AND (g.expires_at IS NULL OR g.expires_at>?)
        AND NOT EXISTS(SELECT 1 FROM consents scope WHERE scope.id=('click-handoff:' || g.id)
-         AND NOT EXISTS(SELECT 1 FROM json_each(json_extract(scope.scope_json,'$.documentIds')) selected WHERE selected.value=?)) LIMIT 1`,
-  ).bind(input.caseId, input.workspaceId, input.ownerUserId, input.lawyerUserId, input.caseId, input.lawyerUserId, input.now ?? new Date().toISOString(),input.documentId ?? null).first<{ id: string }>();
+         AND NOT EXISTS(SELECT 1 FROM json_each(json_extract(scope.scope_json,'$.documentIds')) selected WHERE selected.value=?)
+         AND NOT ${providedLawyerDocument("g","?")}) LIMIT 1`,
+  ).bind(input.caseId, input.workspaceId, input.ownerUserId, input.lawyerUserId, input.caseId, input.lawyerUserId,
+    input.now ?? new Date().toISOString(),input.documentId ?? null,input.documentId ?? null).first<{ id: string }>();
   return Boolean(row);
 }
 

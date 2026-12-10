@@ -1,5 +1,6 @@
 import { requireApiUser, withApiErrors } from "../../../../lib/document-builder/auth/api";
 import { requireDatabase } from "../../../../lib/document-builder/storage/runtime";
+import { providedLawyerDocument } from "../../../../lib/platform/lawyer-workspace-access";
 
 function response(body: unknown, status = 200) {
   return Response.json(body, { status, headers: { "cache-control": "private, no-store", pragma: "no-cache" } });
@@ -85,7 +86,8 @@ export const GET = withApiErrors(async function GET() {
          AND r.case_id=d.case_id AND r.workspace_id=d.workspace_id AND r.requester_user_id=d.owner_user_id
        WHERE g.lawyer_user_id=? AND g.revoked_at IS NULL AND (g.expires_at IS NULL OR g.expires_at>?)
          AND NOT EXISTS(SELECT 1 FROM consents scope WHERE scope.id=('click-handoff:' || g.id)
-           AND NOT EXISTS(SELECT 1 FROM json_each(json_extract(scope.scope_json,'$.documentIds')) selected WHERE selected.value=d.id))
+           AND NOT EXISTS(SELECT 1 FROM json_each(json_extract(scope.scope_json,'$.documentIds')) selected WHERE selected.value=d.id)
+           AND NOT ${providedLawyerDocument("g","d.id")})
        ORDER BY d.updated_at DESC LIMIT 100`,
     ).bind(profile.id, user.id, now).all(),
     db.prepare(

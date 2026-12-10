@@ -8,6 +8,7 @@ import { workspaceForContentEditor, requireSelectedWorkspace } from "../../../..
 import { recordLawyerAccessGrantCompletionEvidence } from "../../../../../../worker/dependency-health-evidence";
 import { clickSalesAvailable } from "../../../../../../lib/billing/click-shop";
 import { createSubscriptionCheckout, BillingDomainError } from "../../../../../../lib/billing/checkout-service";
+import { acceptClickReassignment } from "../../../../../../lib/billing/click-continuity";
 
 function response(body: unknown, status = 200) {
   return Response.json(body, { status, headers: { "cache-control": "private, no-store", pragma: "no-cache" } });
@@ -15,22 +16,34 @@ function response(body: unknown, status = 200) {
 
 type Context = { params: Promise<{ requestId: string }> };
 
+function handoffReplacements(db: ReturnType<typeof requireDatabase>, userId: string, workspaceId: string, caseId: string, profileId: string) {
+  return db.prepare(`SELECT continuity.payment_id AS paymentId,continuity.ticket_id AS ticketId,profile.display_name AS formerLawyer
+    FROM click_lawyer_continuity continuity JOIN payments payment ON payment.id=continuity.payment_id AND payment.status='settled'
+    JOIN marketplace_orders o ON o.id=continuity.order_id JOIN lawyer_requests r ON r.id=continuity.source_request_id
+    JOIN lawyer_profiles profile ON profile.id=r.lawyer_profile_id
+    WHERE continuity.status='contacted' AND o.customer_user_id=? AND o.workspace_id=? AND r.case_id=? AND r.lawyer_profile_id<>?
+    ORDER BY continuity.created_at DESC LIMIT 10`).bind(userId,workspaceId,caseId,profileId).all();
+}
+
 export const GET = withApiErrors(async function GET(request: Request, context: Context) {
   const user = await requireApiUser();
   const workspace = await requireSelectedWorkspace(user, request.headers.get("x-juro-workspace-id"));
   const { requestId } = await context.params;
   const db = requireDatabase();
-  const intake = await db.prepare(`SELECT r.case_id AS caseId,p.display_name AS lawyer
-    FROM lawyer_requests r JOIN lawyer_profiles p ON p.id=r.lawyer_profile_id
+  const intake = await db.prepare(`SELECT r.case_id AS caseId,p.display_name AS lawyer,r.lawyer_profile_id AS profileId,
+    json_extract(r.requested_scope_json,'$.paidTransfer') AS paidTransfer
+    FROM lawyer_requests r JOIN lawyer_profiles p ON p.id=r.lawyer_profile_id AND p.status='public_approved' AND p.marketplace_status='public_approved'
     JOIN conflict_checks c ON c.lawyer_request_id=r.id AND c.lawyer_profile_id=p.id AND c.status='clear'
     WHERE r.id=? AND r.workspace_id=? AND r.requester_user_id=? AND r.status='awaiting_user_consent'
       AND case_visible_to(r.case_id,?)`).bind(requestId,workspace.id,user.id,user.id)
-    .first<{ caseId: string; lawyer: string }>();
+    .first<{ caseId: string; lawyer: string; profileId: string; paidTransfer: string|null }>();
   if (!intake) return response({ code: "REQUEST_UNAVAILABLE" }, 404);
   const documents = await db.prepare(`SELECT id,title FROM documents
     WHERE case_id=? AND workspace_id=? AND owner_user_id=? AND archived_at IS NULL ORDER BY title,id`)
     .bind(intake.caseId,workspace.id,user.id).all<{ id: string; title: string }>();
-  return response({ lawyer: intake.lawyer, documents: documents.results, checkoutAvailable: clickSalesAvailable() });
+  const replacements = await handoffReplacements(db,user.id,workspace.id,intake.caseId,intake.profileId);
+  return response({ lawyer: intake.lawyer, documents: documents.results,
+    checkoutAvailable: !replacements.results.length && intake.paidTransfer === "required" && clickSalesAvailable(), replacements:replacements.results });
 });
 
 export const POST = withApiErrors(async function POST(request: Request, context: Context) {
@@ -46,17 +59,31 @@ export const POST = withApiErrors(async function POST(request: Request, context:
   const db = requireDatabase();
   const entitlements = await workspaceEntitlements(db, workspace.id);
   if (!entitlements.lawyerHandoff) return response({ code: "PLAN_LIMIT", error: localizedHandoffError(locale, "PLAN_LIMIT") }, 403);
+  if (parsed.data.replacementPaymentId) {
+    if (!parsed.data.documentIds) return response({code:"INVALID_INPUT"},400);
+    try {
+      const grantId = await acceptClickReassignment({userId:user.id,workspaceId:workspace.id,requestId,
+        paymentId:parsed.data.replacementPaymentId,documentIds:parsed.data.documentIds});
+      return response({ok:true,grantId,status:"access_granted"},201);
+    } catch (error) {
+      if (error instanceof BillingDomainError) return response({code:error.code},error.status);
+      throw error;
+    }
+  }
 
   const handoff = await db.prepare(
-    `SELECT r.id,r.case_id AS caseId,p.user_id AS lawyerUserId,
+    `SELECT r.id,r.case_id AS caseId,r.lawyer_profile_id AS profileId,p.user_id AS lawyerUserId,
       json_extract(r.requested_scope_json,'$.paidTransfer') AS paidTransfer
      FROM lawyer_requests r
      JOIN lawyer_profiles p ON p.id=r.lawyer_profile_id AND p.status='public_approved' AND p.marketplace_status='public_approved'
      JOIN conflict_checks c ON c.lawyer_request_id=r.id AND c.lawyer_profile_id=p.id AND c.status='clear'
      WHERE r.id=? AND r.workspace_id=? AND r.requester_user_id=? AND r.status='awaiting_user_consent'
        AND case_visible_to(r.case_id,?) LIMIT 1`,
-  ).bind(requestId, workspace.id, user.id, user.id).first<{ id: string; caseId: string; lawyerUserId: string; paidTransfer: string | null }>();
+  ).bind(requestId, workspace.id, user.id, user.id).first<{ id: string; caseId: string; profileId: string; lawyerUserId: string; paidTransfer: string | null }>();
   if (!handoff) return response({ code: "CONFLICT_REQUIRED", error: localizedHandoffError(locale, "CONFLICT_REQUIRED") }, 409);
+  if ((await handoffReplacements(db,user.id,workspace.id,handoff.caseId,handoff.profileId)).results.length) {
+    return response({code:"REPLACEMENT_CONSENT_REQUIRED"},409);
+  }
 
   if (handoff.paidTransfer === "required") {
     if (!clickSalesAvailable()) return response({ code: "HANDOFF_PAYMENT_UNAVAILABLE", error: localizedHandoffError(locale, "HANDOFF_PAYMENT_UNAVAILABLE") }, 503);

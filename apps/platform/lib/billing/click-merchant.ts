@@ -19,20 +19,25 @@ export function clickReversalCredentials(serviceId?: string) {
 type MerchantCredentials = NonNullable<ReturnType<typeof clickMerchantCredentials>>;
 type MerchantResult = { error_code?: number; payment_id?: string; payment_status?: number; paymentId?: string; qrCodeURL?: string };
 
-async function clickPaymentRequest(credentials: MerchantCredentials, path: "reversal" | "ofd_data" | "status", paymentDocumentId: string, method: "DELETE" | "GET") {
-  if (!/^\d{1,19}$/.test(paymentDocumentId)) return null;
+async function merchantRequest(credentials: MerchantCredentials, path: string, method: "DELETE" | "GET" | "POST", body?: string) {
   const timestamp = String(Math.floor(Date.now() / 1000));
   const digest = createHash("sha1").update(timestamp + credentials.secret).digest("hex");
-  const response = await fetch(`https://api.click.uz/v2/merchant/payment/${path}/${credentials.serviceId}/${paymentDocumentId}`, {
-    method,
+  const response = await fetch(`https://api.click.uz/v2/merchant/payment/${path}`, {
+    method,body,
     headers: { accept: "application/json", "content-type": "application/json", Auth: `${credentials.userId}:${digest}:${timestamp}` },
     redirect: "error",
     signal: AbortSignal.timeout(10_000),
   });
   if (!response.ok) return null;
-  const payload = await response.text();
-  // Preserve payment identities even if the provider encodes them as JSON numbers.
-  return JSON.parse(payload.replace(/("(?:payment_id|paymentId)"\s*:\s*)(\d+)(?=\s*[,}])/g, '$1"$2"')) as MerchantResult;
+  const parse = JSON.parse as (text:string, reviver:(key:string,value:unknown,context?:{source?:string})=>unknown) => MerchantResult;
+  return parse(await response.text(),(key,value,context) => {
+    return (key === "payment_id" || key === "paymentId") && typeof value === "number" ? context?.source : value;
+  });
+}
+
+async function clickPaymentRequest(credentials: MerchantCredentials, path: "reversal" | "ofd_data" | "status", paymentDocumentId: string, method: "DELETE" | "GET") {
+  if (!/^\d{1,19}$/.test(paymentDocumentId)) return null;
+  return merchantRequest(credentials,`${path}/${credentials.serviceId}/${paymentDocumentId}`,method);
 }
 
 export async function reverseClickPayment(credentials: MerchantCredentials, paymentDocumentId: string): Promise<boolean> {
@@ -48,9 +53,42 @@ export async function clickPaymentStatus(serviceId: string, paymentDocumentId: s
   return result.payment_status;
 }
 
+export async function clickStatusByMerchantReference(serviceId: string, reference: string, businessDate: string) {
+  const credentials = clickMerchantCredentials(serviceId);
+  if (credentials?.serviceId !== serviceId || !/^[a-z0-9_-]{1,80}$/i.test(reference)
+    || !/^\d{4}-\d{2}-\d{2}$/.test(businessDate)) return null;
+  const result = await merchantRequest(credentials,`status_by_mti/${serviceId}/${reference}/${businessDate}`,"GET");
+  if (result?.error_code !== 0 || !result.payment_id || !/^\d{1,19}$/.test(result.payment_id)
+    || !Number.isInteger(result.payment_status)) return null;
+  return {documentId:result.payment_id,status:result.payment_status!};
+}
+
+export function clickReceiptUrl(value: string) {
+  try {
+    const url = new URL(value);
+    return url.origin === "https://ofd.soliq.uz" && !url.username && !url.password ? url.href : null;
+  } catch { return null; }
+}
+
 export async function clickFiscalReceipt(credentials: MerchantCredentials, paymentDocumentId: string) {
   const result = await clickPaymentRequest(credentials,"ofd_data",paymentDocumentId,"GET");
   if (result?.paymentId !== paymentDocumentId || !result.qrCodeURL) return null;
-  const url = new URL(result.qrCodeURL);
-  return url.origin === "https://ofd.soliq.uz" ? url.href : null;
+  return clickReceiptUrl(result.qrCodeURL);
+}
+
+export async function clickFiscalDocumentUnissued(credentials: MerchantCredentials, paymentDocumentId: string) {
+  const raw = credentials.serviceId === clickCredentials()?.serviceId
+    ? process.env.CLICK_FISCAL_UNISSUED_CODE : process.env.CLICK_SPLIT_FISCAL_UNISSUED_CODE;
+  if (!raw || !/^-?[1-9]\d{0,8}$/.test(raw)) return false;
+  const result = await clickPaymentRequest(credentials,"ofd_data",paymentDocumentId,"GET");
+  return result?.error_code === Number(raw) && !result.qrCodeURL;
+}
+
+export async function submitClickFiscalItems(credentials: MerchantCredentials, documentId: string, items: object[], tender: {
+  received_card: number; received_ecash: number; received_cash: number;
+}) {
+  if (!/^[1-9]\d{0,18}$/.test(documentId) || !/^[1-9]\d{0,18}$/.test(credentials.serviceId)) return false;
+  const raw = (JSON as unknown as {rawJSON(value:string):unknown}).rawJSON;
+  const body = JSON.stringify({service_id:raw(credentials.serviceId),payment_id:raw(documentId),items,...tender});
+  return (await merchantRequest(credentials,"ofd_data/submit_items","POST",body))?.error_code === 0;
 }

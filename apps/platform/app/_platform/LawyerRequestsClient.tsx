@@ -35,6 +35,7 @@ type AssignedRequest = {
   createdAt: string;
   conflictStatus?: string | null;
   accessGrantId?: string | null;
+  canWithdrawPaidHandoff?: boolean;
   paidTransfer?: string | null;
   accessGrantedAt?: string | null;
   caseId?: string | null;
@@ -150,6 +151,25 @@ export function LawyerRequestsClient({ locale }: { locale: PlatformLocale }) {
         text("Работа отмечена завершённой.", "Ish yakunlandi deb belgilandi.", "The work has been marked as complete."),
       );
       await load();
+    } catch (value) {
+      setError(value instanceof Error ? value.message : String(value));
+    } finally {
+      setActionId("");
+    }
+  }
+
+  async function withdraw(item: AssignedRequest) {
+    if (!window.confirm(text("Отозвать доступ к делу? Поддержка JURO свяжется с клиентом.", "Ishga kirish huquqidan voz kechasizmi? JURO mijoz bilan bog‘lanadi.", "Withdraw from this matter? JURO Support will contact the client."))) return;
+    setActionId(item.id);
+    setError("");
+    setMessage("");
+    try {
+      const response = await fetch(`/api/platform/lawyer-requests/${encodeURIComponent(item.id)}/withdraw`, {
+        method: "POST", headers: { "x-juro-csrf": "1" },
+      });
+      if (!response.ok) throw new Error(localizedHandoffError(locale, "REQUEST_UNAVAILABLE"));
+      await load();
+      setMessage(text("Доступ отозван. Запрос передан в поддержку.", "Kirish bekor qilindi. So‘rov yordam xizmatiga yuborildi.", "Access withdrawn. JURO Support will follow up."));
     } catch (value) {
       setError(value instanceof Error ? value.message : String(value));
     } finally {
@@ -398,6 +418,11 @@ export function LawyerRequestsClient({ locale }: { locale: PlatformLocale }) {
                     {text("Отметить работу завершённой", "Ishni yakunlangan deb belgilash", "Mark work as complete")}
                   </button>
                 )}
+              {item.canWithdrawPaidHandoff && (
+                <button type="button" disabled={actionId === item.id} onClick={() => void withdraw(item)}>
+                  {text("Отказаться от дела", "Ishdan voz kechish", "Withdraw from this matter")}
+                </button>
+              )}
               {(item.accessGrantId || (item.paidTransfer === "required" && item.status === "awaiting_user_consent")) && (
                 <LawyerRequestMessages requestId={item.id} locale={locale} />
               )}

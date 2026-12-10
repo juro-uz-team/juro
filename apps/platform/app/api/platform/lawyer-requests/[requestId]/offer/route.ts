@@ -90,12 +90,20 @@ export const PATCH = withApiErrors(async function PATCH(request: Request, contex
 
   const now = isoNow();
   const requestStatus = parsed.data.decision === "accepted" ? "offer_accepted" : "offer_declined";
-  await db.batch([
-    db.prepare("UPDATE lawyer_offers SET status=?,responded_by_user_id=?,responded_at=?,updated_at=? WHERE id=? AND status='proposed'").bind(parsed.data.decision, user.id, now, now, offer.id),
-    db.prepare("UPDATE lawyer_requests SET status=?,updated_at=? WHERE id=? AND status='offer_proposed'").bind(requestStatus, now, offer.requestId),
+  const [claimed] = await db.batch([
+    db.prepare(`UPDATE lawyer_requests SET status=?,updated_at=? WHERE id=? AND status='offer_proposed'
+      AND EXISTS(SELECT 1 FROM lawyer_access_grants g
+        JOIN lawyer_profiles p ON p.user_id=g.lawyer_user_id AND p.id=lawyer_requests.lawyer_profile_id
+        WHERE g.lawyer_request_id=lawyer_requests.id AND g.revoked_at IS NULL AND (g.expires_at IS NULL OR g.expires_at>?)
+          AND p.status='public_approved' AND p.marketplace_status='public_approved')
+      AND EXISTS(SELECT 1 FROM lawyer_offers o WHERE o.id=? AND o.status='proposed')`)
+      .bind(requestStatus,now,offer.requestId,now,offer.id),
+    db.prepare("UPDATE lawyer_offers SET status=?,responded_by_user_id=?,responded_at=?,updated_at=? WHERE id=? AND status='proposed' AND changes()=1")
+      .bind(parsed.data.decision,user.id,now,now,offer.id),
     db.prepare(
-      "INSERT INTO workspace_audit_events (id,workspace_id,actor_user_id,entity_type,entity_id,action,metadata_json,created_at) VALUES (?,?,?,'lawyer_offer',?,?,?,?)",
+      "INSERT INTO workspace_audit_events (id,workspace_id,actor_user_id,entity_type,entity_id,action,metadata_json,created_at) SELECT ?,?,?,'lawyer_offer',?,?,?,? WHERE changes()=1",
     ).bind(crypto.randomUUID(), workspace.id, user.id, offer.id, parsed.data.decision === "accepted" ? "lawyer_offer_accepted" : "lawyer_offer_declined", JSON.stringify({ requestId: offer.requestId }), now),
   ]);
+  if (!claimed.meta.changes) return response({ code:"OFFER_UNAVAILABLE",error:lawyerOfferError(locale,"OFFER_UNAVAILABLE") },409);
   return response({ ok: true, status: parsed.data.decision });
 });

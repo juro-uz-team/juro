@@ -19,8 +19,20 @@ export const GET = withApiErrors(async function GET(request: Request) {
   const results = await db.prepare(
     `SELECT r.id,r.case_id AS caseId,r.lawyer_profile_id AS lawyerProfileId,r.status,r.anonymized_summary AS anonymizedSummary,
       r.created_at AS createdAt,r.updated_at AS updatedAt,p.display_name AS lawyerName,
+      (SELECT continuity.ticket_id FROM click_lawyer_continuity continuity
+        JOIN marketplace_orders related ON related.id=continuity.order_id AND related.customer_user_id=r.requester_user_id
+          AND related.workspace_id=r.workspace_id
+        WHERE continuity.source_request_id=r.id AND continuity.ticket_id IS NOT NULL
+        ORDER BY continuity.created_at DESC LIMIT 1) AS continuityTicketId,
       json_extract(r.requested_scope_json,'$.serviceCode') AS serviceCode,
-      json_extract(r.requested_scope_json,'$.paidTransfer') AS paidTransfer,
+      CASE WHEN EXISTS(SELECT 1 FROM click_lawyer_continuity continuity
+        JOIN payments payment ON payment.id=continuity.payment_id AND payment.status='settled'
+        JOIN marketplace_orders related ON related.id=continuity.order_id AND related.customer_user_id=r.requester_user_id
+          AND related.workspace_id=r.workspace_id
+        JOIN lawyer_requests previous ON previous.id=continuity.source_request_id AND previous.case_id=r.case_id
+          AND previous.lawyer_profile_id<>r.lawyer_profile_id
+        WHERE continuity.status='contacted' AND r.status='awaiting_user_consent') THEN 'replacement'
+        ELSE json_extract(r.requested_scope_json,'$.paidTransfer') END AS paidTransfer,
       json_extract(r.requested_scope_json,'$.preferredFormat') AS preferredFormat,
       json_extract(r.requested_scope_json,'$.proposedStartsAt') AS proposedStartsAt,
       c.status AS conflictStatus,g.id AS activeGrantId,g.created_at AS grantedAt,
@@ -88,7 +100,7 @@ export const POST = withApiErrors(async function POST(request: Request) {
     ).bind(requestId, workspace.id, parsed.data.caseId, user.id, lawyer?.id ?? null, status, parsed.data.anonymizedSummary, JSON.stringify({
       scope: "case",
       consentVersion: "2026-07-31",
-      ...(clickSalesAvailable() ? { paidTransfer: "required" } : {}),
+      ...(process.env.CLICK_HANDOFF_REQUIRED === "true" || clickSalesAvailable() ? { paidTransfer: "required" } : {}),
       serviceCode: parsed.data.serviceCode ?? null,
       preferredFormat: parsed.data.preferredFormat ?? null,
       proposedStartsAt: parsed.data.proposedStartsAt ?? null,

@@ -4,6 +4,7 @@ import { transaction } from "../practice/access";
 import { clickReversalCredentials, reverseClickPayment } from "./click-merchant";
 import { BillingDomainError } from "./checkout-service";
 import { database } from "../storage/connection";
+import { queueClickFiscalDocuments } from "./click-fiscal";
 
 export async function clickRefundReviews(query: (sql:string) => Promise<{rows:QueryResultRow[]}> = sql => database().pool.query(sql)) {
   return (await query(`WITH recent AS (
@@ -61,8 +62,9 @@ export async function requestClickRefund(input: {
     const at = new Date().toISOString();
     if (input.ticketId) {
       const allowed = await client.query(`SELECT id FROM support_tickets
-        WHERE id=$1 AND workspace_id=$2 AND requester_user_id=$3 AND status NOT IN ('resolved','closed') FOR UPDATE`,
-      [ticketId,input.workspaceId,input.userId]);
+        WHERE id=$1 AND workspace_id=$2 AND requester_user_id=$3 AND status NOT IN ('resolved','closed')
+          AND NOT EXISTS(SELECT 1 FROM click_lawyer_continuity c WHERE c.ticket_id=$1 AND c.payment_id<>$4) FOR UPDATE`,
+      [ticketId,input.workspaceId,input.userId,input.paymentId]);
       if (!allowed.rowCount) throw new BillingDomainError("TICKET_UNAVAILABLE",404,"Support ticket not found.");
       const linked = await client.query("SELECT 1 FROM click_refund_requests WHERE ticket_id=$1",[ticketId]);
       if (linked.rowCount) throw new BillingDomainError("TICKET_UNAVAILABLE",409,"This support ticket is already linked to a refund.");
@@ -123,6 +125,9 @@ export async function recordConfirmedClickRefund(input: {paymentId:string;review
     const payment = (await client.query(`UPDATE payments SET status='refunded',updated_at=$2 WHERE id=$1 AND status='settled' RETURNING amount_minor`, [input.paymentId,at])).rows[0];
     if (!payment) throw new BillingDomainError("ORDER_NOT_CONFIRMABLE",409,"Payment already reconciled.");
     await client.query("UPDATE click_refund_requests SET status='refunded',refunded_at=$2 WHERE payment_id=$1", [input.paymentId,at]);
+    const {rows:[{split}]} = await client.query(`SELECT EXISTS(SELECT 1 FROM payment_attempts a
+      JOIN click_split_orders o ON o.order_id=a.order_id WHERE a.payment_id=$1) AS split`,[input.paymentId]);
+    await queueClickFiscalDocuments(client,input.paymentId,"refund",split);
     await client.query("UPDATE paid_subscription_months SET refunded_at=$2 WHERE payment_id=$1", [input.paymentId,at]);
     const original = (await client.query("SELECT id,order_id,workspace_id FROM ledger_transactions WHERE payment_id=$1 AND transaction_type='payment_capture' AND status='posted'", [input.paymentId])).rows[0];
     const ledgerId = `click:refund:${input.paymentId}`;
@@ -141,6 +146,11 @@ export async function recordConfirmedClickRefund(input: {paymentId:string;review
       FROM click_handoff_orders h WHERE h.order_id=$1 AND h.grant_id=g.id AND g.revoked_at IS NULL`,[original.order_id,at]);
     await client.query(`UPDATE lawyer_requests r SET status='access_revoked',updated_at=$2
       FROM click_handoff_orders h WHERE h.order_id=$1 AND h.request_id=r.id AND r.status='access_granted'`,[original.order_id,at]);
+    await client.query(`UPDATE lawyer_access_grants g SET revoked_at=$2,revoke_reason='payment_refunded'
+      FROM click_lawyer_continuity c WHERE c.payment_id=$1 AND c.replacement_grant_id=g.id AND g.revoked_at IS NULL`,[input.paymentId,at]);
+    await client.query(`UPDATE lawyer_requests r SET status='access_revoked',updated_at=$2
+      FROM click_lawyer_continuity c WHERE c.payment_id=$1 AND c.replacement_request_id=r.id AND r.status='access_granted'`,[input.paymentId,at]);
+    await client.query("UPDATE click_lawyer_continuity SET status='refunded',updated_at=clock_timestamp() WHERE payment_id=$1",[input.paymentId]);
     if (input.providerEvidence) await client.query(`INSERT INTO workspace_audit_events
       (id,workspace_id,actor_user_id,entity_type,entity_id,action,metadata_json,created_at)
       VALUES($1,$2,$3,'payment',$4,'click_refund_provider_confirmed',$5,$6)`,

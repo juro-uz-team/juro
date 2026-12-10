@@ -4,6 +4,8 @@ import { transaction } from "../practice/access";
 import { BillingDomainError } from "./checkout-service";
 import { clickCheckoutUrl, type ClickCallback } from "./click-shop";
 import { subscriptionPeriod } from "./entitlements";
+import { postClickLedger, type ClickLedgerLine } from "./click-ledger";
+import { queueClickFiscalDocuments } from "./click-fiscal";
 
 type Sale = {
   id: string;
@@ -20,12 +22,14 @@ type Sale = {
   juro_vat_amount_minor: number;
   juro_gross_amount_minor: number;
   lawyer_gross_amount_minor: number;
+  lawyer_expected_payout_minor: number;
   reference_id: string;
   item_type: string;
 };
 
 const saleQuery = `SELECT o.id,o.workspace_id,o.customer_user_id,o.expires_at,o.status,o.provider,o.total_amount_minor,
     s.id AS snapshot_id,s.juro_base_amount_minor,s.juro_vat_amount_minor,s.juro_gross_amount_minor,s.lawyer_gross_amount_minor,
+    s.lawyer_expected_payout_minor,
     v.id AS plan_version_id,p.code AS plan_code,i.item_type,i.reference_id
   FROM marketplace_orders o
   JOIN order_items i ON i.order_id=o.id AND i.item_type IN ('SUBSCRIPTION_PERIOD','upgrade','answers','drafts','pages','LAWYER_HANDOFF','LEGAL_SERVICE')
@@ -67,6 +71,13 @@ async function handoffTarget(client: PoolClient, sale: Sale) {
       JOIN workspace_members m ON m.workspace_id=r.workspace_id AND m.user_id=r.requester_user_id AND m.status='active'
       WHERE h.order_id=$1 AND r.status='awaiting_user_consent' AND p.status='public_approved' AND p.marketplace_status='public_approved'
         AND case_visible_to(r.case_id,$3) AND NOT EXISTS(SELECT 1 FROM lawyer_access_grants g WHERE g.lawyer_request_id=r.id)
+        AND NOT EXISTS(SELECT 1 FROM click_lawyer_continuity continuity
+          JOIN payments previous_payment ON previous_payment.id=continuity.payment_id AND previous_payment.status='settled'
+          JOIN marketplace_orders previous_order ON previous_order.id=continuity.order_id
+            AND previous_order.customer_user_id=r.requester_user_id AND previous_order.workspace_id=r.workspace_id
+          JOIN lawyer_requests previous_request ON previous_request.id=continuity.source_request_id
+            AND previous_request.case_id=r.case_id AND previous_request.lawyer_profile_id<>r.lawyer_profile_id
+          WHERE continuity.status='contacted')
         AND NOT EXISTS (SELECT 1 FROM jsonb_array_elements_text(h.document_ids) selected(id)
           WHERE NOT EXISTS (SELECT 1 FROM documents d WHERE d.id=selected.id AND d.case_id=r.case_id
             AND d.workspace_id=r.workspace_id AND d.owner_user_id=r.requester_user_id AND d.archived_at IS NULL))
@@ -164,7 +175,8 @@ export function clickReply(error: number, event?: ClickCallback, id?: number) {
     ...(id && (event.prepareId === null ? { merchant_prepare_id: id } : { merchant_confirm_id: id })) };
 }
 
-export async function applyClickSubscriptionCallback(service: string, event: ClickCallback, body: string, now = new Date(), run = transaction, split = false) {
+export async function applyClickSubscriptionCallback(service: string, event: ClickCallback, body: string, now = new Date(), run = transaction, split = false,
+  source: "callback" | "merchant_status" = "callback", receivedAt = now) {
   return run(async client => {
     const order = (await client.query<{ workspace_id: string }>(`SELECT o.workspace_id FROM payment_attempts a
       JOIN marketplace_orders o ON o.id=a.order_id WHERE a.provider='click' AND a.id=$1`, [event.reference])).rows[0];
@@ -188,14 +200,18 @@ export async function applyClickSubscriptionCallback(service: string, event: Cli
     if (recorded && (!match || (event.prepareId !== null && recorded.prepare_id !== event.prepareId))) return clickReply(-6, event);
     if (attempt.payment_id) {
       if (event.providerError < 0 && match && event.prepareId !== null) {
-        await client.query("UPDATE payment_attempts SET provider_status='reversal_review',updated_at=$2 WHERE id=$1", [attempt.id, now.toISOString()]);
+        await client.query("UPDATE payment_attempts SET provider_status='reversal_review',updated_at=$2 WHERE id=$1 AND provider_status<>'refunded'",
+          [attempt.id, now.toISOString()]);
         return clickReply(-9, event);
       }
       return clickReply(-4, event);
     }
     if (attempt.internal_status === "failed") return clickReply(-9, event);
     if (event.prepareId === null) {
-      if (match) return split && !splitOffer ? clickReply(-9,event) : prepareReply(recorded.prepare_id);
+      if (match) {
+        if ((split && !splitOffer) || (sale.item_type === "LAWYER_HANDOFF" && !await handoffTarget(client,sale))) return clickReply(-9,event);
+        return prepareReply(recorded.prepare_id);
+      }
       if (event.providerError !== 0 || attempt.internal_status !== "client_action_required" || sale.status !== "AWAITING_PAYMENT"
         || Date.parse(sale.expires_at) <= now.getTime() || !await ownerCanPurchase(client, sale) || !await eligiblePlanPurchase(client, sale, now)) return clickReply(-9, event);
       const prepared = (await client.query<{ prepare_id: number }>(`INSERT INTO click_shop_payments(payment_attempt_id,service_id,click_transaction_id,click_payment_document_id)
@@ -230,6 +246,7 @@ export async function applyClickSubscriptionCallback(service: string, event: Cli
     await client.query(`INSERT INTO payments(id,workspace_id,subscription_id,provider_payment_id,amount_minor,currency,status,created_at,updated_at)
       VALUES($1,$2,$3,$4,$5,'UZS','settled',$6,$6)`,
     [paymentId, sale.workspace_id, month?.subscriptionId ?? null, service + ":" + event.paymentDocumentId, event.amountMinor, at]);
+    await queueClickFiscalDocuments(client,paymentId,"sale",split);
     if (month) await client.query(`INSERT INTO paid_subscription_months(payment_id,workspace_id,plan_version_id,anniversary,starts_at,ends_at)
       VALUES($1,$2,$3,$4,$5,$6)`, [paymentId, sale.workspace_id, sale.plan_version_id, month.anniversary, month.startsAt, month.periodEnd]);
     if (adjustment) await client.query("UPDATE click_subscription_adjustments SET payment_id=$2 WHERE order_id=$1 AND payment_id IS NULL",[sale.id,paymentId]);
@@ -251,12 +268,13 @@ export async function applyClickSubscriptionCallback(service: string, event: Cli
       await client.query("UPDATE legal_service_proposals SET status='FUNDED',updated_at=$2 WHERE id=$1 AND status='ACCEPTED'",[splitOffer.id,at]);
       await client.query(`INSERT INTO settlement_allocations(id,external_id,order_id,proposal_id,workspace_id,lawyer_profile_id,lawyer_user_id,allocation_type,status,
         gross_amount_minor,provider_fee_share_minor,net_amount_minor,currency,idempotency_key,created_at,updated_at)
-        VALUES($1,$1,$2,$3,$4,$5,$6,'LEGAL_SERVICE','PENDING_SETTLEMENT',$7,0,$7,'UZS',$1,$8,$8)`,
-      [allocationId,sale.id,splitOffer.id,sale.workspace_id,splitOffer.lawyer_profile_id,splitOffer.lawyer_user_id,sale.lawyer_gross_amount_minor,at]);
+        VALUES($1,$1,$2,$3,$4,$5,$6,'LEGAL_SERVICE','PENDING_SETTLEMENT',$7::bigint,$7::bigint-$8::bigint,$8::bigint,'UZS',$1,$9,$9)`,
+      [allocationId,sale.id,splitOffer.id,sale.workspace_id,splitOffer.lawyer_profile_id,splitOffer.lawyer_user_id,
+        sale.lawyer_gross_amount_minor,sale.lawyer_expected_payout_minor,at]);
       await client.query(`INSERT INTO lawyer_payables(id,external_id,settlement_allocation_id,order_id,workspace_id,lawyer_profile_id,lawyer_user_id,
         status,amount_minor,currency,idempotency_key,created_at,updated_at)
         VALUES($1,$1,$2,$3,$4,$5,$6,'PENDING_SETTLEMENT',$7,'UZS',$1,$8,$8)`,
-      [randomUUID(),allocationId,sale.id,sale.workspace_id,splitOffer.lawyer_profile_id,splitOffer.lawyer_user_id,sale.lawyer_gross_amount_minor,at]);
+      [randomUUID(),allocationId,sale.id,sale.workspace_id,splitOffer.lawyer_profile_id,splitOffer.lawyer_user_id,sale.lawyer_expected_payout_minor,at]);
     }
     const fulfilled = Boolean(month || adjustment || handoff || splitOffer);
     const captured = fulfilled ? "funded" : "fulfilment_review";
@@ -264,8 +282,9 @@ export async function applyClickSubscriptionCallback(service: string, event: Cli
     await client.query(`UPDATE marketplace_orders SET status=$2,provider_status=$3,settled_at=$4,updated_at=$4,version=version+1 WHERE id=$1`,
     [sale.id, fulfilled ? "ACTIVE" : "AWAITING_PAYMENT", captured, at]);
     await client.query(`INSERT INTO payment_provider_events(id,provider,provider_event_id,event_type,payload_sha256,signature_verified,internal_status,order_id,payment_attempt_id,received_at,processed_at)
-      VALUES($1,'click',$2,'payment.funded',$3,1,'processed',$4,$5,$6,$6)`,
-    [randomUUID(), service + ":" + event.transactionId, createHash("sha256").update(body).digest("hex"), sale.id, attempt.id, at]);
+      VALUES($1,'click',$2,$3,$4,$5,'processed',$6,$7,$8,$8)`,
+    [randomUUID(), service + ":" + event.transactionId, source === "callback" ? "payment.funded" : "payment.recovered",
+      createHash("sha256").update(body).digest("hex"), source === "callback" ? 1 : 0, sale.id, attempt.id, receivedAt.toISOString()]);
     await postClickCapture(client, sale, paymentId, fulfilled, at, splitOffer?.lawyer_profile_id);
     if (!fulfilled) await notifyClickCustomer(client, sale, "click_payment_under_review", at);
     return clickReply(0, event, recorded.prepare_id);
@@ -289,27 +308,17 @@ async function notifyClickCustomer(client: PoolClient, sale: Sale, kind: "click_
 }
 
 async function postClickCapture(client: PoolClient, sale: Sale, paymentId: string, fulfilled: boolean, at: string, lawyerProfileId?: string) {
-  const ledgerId = `click:capture:${paymentId}`;
-  const [base, vat] = [sale.juro_base_amount_minor, sale.juro_vat_amount_minor];
-  await client.query(`INSERT INTO ledger_transactions(id,external_id,workspace_id,order_id,payment_id,transaction_type,status,idempotency_key,occurred_at,created_at,updated_at)
-    VALUES($1,$1,$2,$3,$4,'payment_capture','draft',$1,$5,$5,$5)`, [ledgerId, sale.workspace_id, sale.id, paymentId, at]);
-  const lines: Array<[string,string,number]> = [["CLICK_SETTLEMENT_RECEIVABLE", "DEBIT", sale.total_amount_minor]];
-  if (fulfilled) lines.push([["LAWYER_HANDOFF","LEGAL_SERVICE"].includes(sale.item_type) ? "JURO_REVENUE" : "SUBSCRIPTION_REVENUE", "CREDIT", base],
-    ["VAT_PAYABLE", "CREDIT", vat],["LAWYER_PAYABLE","CREDIT",sale.lawyer_gross_amount_minor]);
-  else lines.push(["REFUND_LIABILITY", "CREDIT", sale.total_amount_minor]);
-  for (const [i, [code, side, amount]] of lines.entries()) {
-    if (!amount) continue;
-    const liability = code === "LAWYER_PAYABLE";
-    const beneficiary = liability ? lawyerProfileId : "JURO";
-    const owner = liability ? "lawyer" : "platform";
-    const ledgerAccountId = `ledger:${owner}:${beneficiary}:${code}:UZS`;
-    await client.query(`INSERT INTO ledger_accounts(id,owner_type,owner_id,code,currency,status,created_at)
-      VALUES($1,$2,$3,$4,'UZS','active',$5) ON CONFLICT(owner_type,owner_id,code,currency) DO NOTHING`, [ledgerAccountId,owner,beneficiary,code,at]);
-    const account = (await client.query<{id:string}>(`SELECT id FROM ledger_accounts
-      WHERE owner_type=$1 AND owner_id=$2 AND code=$3 AND currency='UZS'`, [owner,beneficiary,code])).rows[0]!;
-    await client.query(`INSERT INTO ledger_entries(id,transaction_id,account_id,sequence,side,amount_minor,memo,created_at)
-      VALUES($1,$2,$3,$4,$5,$6,'CLICK payment capture',$7)`, [`${ledgerId}:${i}`, ledgerId, account.id, i + 1, side, amount, at]);
-  }
-  await client.query(`UPDATE ledger_transactions SET status='posted',debit_total_minor=$2,credit_total_minor=$2,
-    posted_at=$3,updated_at=$3,version=version+1 WHERE id=$1`, [ledgerId, sale.total_amount_minor, at]);
+  const lines: ClickLedgerLine[] = [{code:"CLICK_SETTLEMENT_RECEIVABLE",side:"DEBIT",amount:sale.total_amount_minor}];
+  if (fulfilled) {
+    lines.push(
+      {code:["LAWYER_HANDOFF","LEGAL_SERVICE"].includes(sale.item_type) ? "JURO_REVENUE" : "SUBSCRIPTION_REVENUE",
+        side:"CREDIT",amount:sale.juro_base_amount_minor},
+      {code:"VAT_PAYABLE",side:"CREDIT",amount:sale.juro_vat_amount_minor},
+      {code:"LAWYER_PAYABLE",side:"CREDIT",amount:sale.lawyer_gross_amount_minor,lawyerProfileId},
+    );
+  } else lines.push({code:"REFUND_LIABILITY",side:"CREDIT",amount:sale.total_amount_minor});
+  await postClickLedger(client,{
+    id:`click:capture:${paymentId}`,workspaceId:sale.workspace_id,orderId:sale.id,paymentId,
+    type:"payment_capture",occurredAt:at,memo:"CLICK payment capture",lines,
+  });
 }

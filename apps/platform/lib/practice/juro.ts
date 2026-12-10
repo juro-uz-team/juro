@@ -3,12 +3,14 @@ import { requireCase } from "./access";
 import { hash, PracticeError, type Actor } from "./domain";
 import { escapeHtml } from "./content";
 import { getPrivateObject } from "../document-builder/storage/files";
+import { providedLawyerDocument } from "../platform/lawyer-workspace-access";
 
 export const practiceMaterialScope = (download = false) => `(d.owner_user_id=$3 OR m.workspace_id=d.workspace_id OR NOT EXISTS (
   SELECT 1 FROM lawyer_access_grants g JOIN consents consent ON consent.id=('click-handoff:'||g.id)
   WHERE g.case_id=m.case_id AND g.lawyer_user_id=m.responsible_user_id
     AND g.revoked_at IS NULL AND (g.expires_at IS NULL OR g.expires_at::timestamptz>now())
-    AND ($3<>g.lawyer_user_id OR NOT COALESCE(consent.scope_json::jsonb->'documentIds' ? d.id, false))
+    AND ($3<>g.lawyer_user_id OR (NOT COALESCE(consent.scope_json::jsonb->'documentIds' ? d.id, false)
+      AND NOT ${providedLawyerDocument("g","d.id")}))
     AND NOT EXISTS(SELECT 1 FROM document_collaborators dc WHERE dc.document_id=d.id AND dc.user_id=$3
       AND dc.can_view=1 ${download ? "AND dc.can_download=1" : ""} AND dc.invitation_status='accepted'
       AND dc.status IN ('active','opened','confirmed') AND dc.revoked_at IS NULL)

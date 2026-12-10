@@ -81,28 +81,36 @@ export const POST = withApiErrors(async (request: Request, context: Ctx) => {
   });
   const hash = await sha256(agreement);
   try {
-    await db.batch([
+    const [activeRequest] = await db.batch([
+      db.prepare(`UPDATE lawyer_requests SET updated_at=updated_at
+        WHERE id=(SELECT lawyer_request_id FROM legal_service_proposals WHERE id=? AND status='PROPOSED')
+          AND workspace_id=? AND requester_user_id=? AND status<>'access_revoked'
+          AND EXISTS(SELECT 1 FROM lawyer_access_grants g
+            JOIN lawyer_profiles p ON p.user_id=g.lawyer_user_id AND p.id=lawyer_requests.lawyer_profile_id
+            WHERE g.lawyer_request_id=lawyer_requests.id AND g.revoked_at IS NULL AND (g.expires_at IS NULL OR g.expires_at>?)
+              AND p.status='public_approved' AND p.marketplace_status='public_approved')`).bind(proposalId,workspace.id,user.id,now),
       db.prepare(`INSERT INTO proposal_acceptances(
         id,proposal_id,client_user_id,workspace_id,agreement_version,agreement_sha256,
         consent_scope_json,accepted_at,created_at
-      ) VALUES (?,?,?,?,?,?,?,?,?)`).bind(
+      ) SELECT ?,?,?,?,?,?,?,?,? WHERE changes()=1`).bind(
         crypto.randomUUID(), proposalId, user.id, workspace.id, parsed.data.agreementVersion,
         hash, JSON.stringify({ caseId, proposalId, explicit: true }), now, now,
       ),
-      db.prepare("UPDATE legal_service_proposals SET status='ACCEPTED',accepted_at=?,updated_at=? WHERE id=? AND status='PROPOSED'")
+      db.prepare("UPDATE legal_service_proposals SET status='ACCEPTED',accepted_at=?,updated_at=? WHERE id=? AND status='PROPOSED' AND changes()=1")
         .bind(now, now, proposalId),
       db.prepare(`INSERT INTO consents(id,user_id,workspace_id,type,version,scope_json,granted_at)
-        VALUES (?,?,?,'legal_service_agreement',?,?,?)`).bind(
+        SELECT ?,?,?,'legal_service_agreement',?,?,? WHERE changes()=1`).bind(
         crypto.randomUUID(), user.id, workspace.id, parsed.data.agreementVersion,
         JSON.stringify({ caseId, proposalId }), now,
       ),
       db.prepare(`INSERT INTO workspace_audit_events(
         id,workspace_id,actor_user_id,entity_type,entity_id,action,metadata_json,created_at
-      ) VALUES (?,?,?,'legal_service_proposal',?,'accepted',?,?)`).bind(
+      ) SELECT ?,?,?,'legal_service_proposal',?,'accepted',?,? WHERE changes()=1`).bind(
         crypto.randomUUID(), workspace.id, user.id, proposalId,
         JSON.stringify({ caseId, requestId: parsed.data.requestId }), now,
       ),
     ]);
+    if (!activeRequest.meta.changes) return unavailable();
   } catch (error) {
     if (!unique(error)) throw error;
     const replay = await existingAcceptance(db, scope);
