@@ -58,7 +58,10 @@ export async function syncCorpusPublicationFeed(pool: Pool, path: string) {
         }
         sequence = entry.sequence;
       }
-      const last = journal.prepare("SELECT MAX(completed) AS latest FROM runs").get()?.latest;
+      const reports = journal.prepare("SELECT 1 FROM pragma_table_info('runs') WHERE name='report'").get();
+      const last = journal.prepare(`SELECT MAX(completed) AS latest FROM runs ${reports ? `
+        WHERE json_extract(report,'$.verification') IS NULL OR
+          (json_extract(report,'$.verification')=1 AND json_extract(report,'$.state')='observed')` : ""}`).get()?.latest;
       const catchup = typeof activation === "number" ? journal.prepare(`SELECT count(id) AS total,
         coalesce(max(rowid),0) AS lastSequence FROM updates WHERE observed<=?`).get(activation) : undefined;
       if (!summarySent && typeof activation === "number" && catchup && typeof catchup.lastSequence === "number"

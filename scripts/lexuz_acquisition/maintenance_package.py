@@ -15,6 +15,7 @@ from .store import Store, atomic_json, digest, encoded
 from .runner import InputWriter, prepare_chunks
 
 ROOT = Path(__file__).resolve().parents[1]
+PROJECTION_BATCH_SIZE = 10_000
 sys.path.insert(0, str(ROOT))
 from embedding_input_codec import decode
 
@@ -164,6 +165,7 @@ def write_package(store, selected, waiting, destination, provenance=None):
             db.execute("""CREATE TABLE members (ordinal BIGINT, chunk BLOB, input_hash BLOB, work VARCHAR);
                 CREATE TABLE inputs (input_hash BLOB PRIMARY KEY, input VARCHAR, tokens INTEGER);
                 CREATE TABLE mappings (original_hash BLOB PRIMARY KEY, input_hash BLOB, locator VARCHAR)""")
+            db.begin()
             try:
                 rows = sorted(selected.items()) if isinstance(selected, dict) else selected
                 for work, (row, data) in rows:
@@ -201,8 +203,13 @@ def write_package(store, selected, waiting, destination, provenance=None):
                         db.execute('INSERT INTO mappings VALUES (?,?,?) ON CONFLICT DO NOTHING',
                                    (original, compact, locator))
                         members += 1
+                        # Bound uncommitted rows in the private projection before publishing the whole package.
+                        if members % PROJECTION_BATCH_SIZE == 0:
+                            db.commit()
+                            db.begin()
                 for writer in writers.values():
                     writer.close()
+                db.commit()
             finally:
                 for writer in writers.values():
                     writer.abort()
@@ -271,7 +278,7 @@ def cumulative_works(root, journal, unresolved):
 
 def _cumulative_works(root, journal, unresolved, prepare):
     seen_urls, seen_works, taxonomy = set(), set(), None
-    days = journal.execute('SELECT day FROM runs WHERE completed IS NOT NULL ORDER BY day DESC').fetchall()
+    days = journal.execute('SELECT day FROM runs WHERE completed IS NOT NULL ORDER BY completed DESC, day DESC').fetchall()
     for (day,) in days:
         roots = journal.execute('SELECT work FROM changed_works WHERE day=? ORDER BY work', (day,))
         with Store(root/day, recover=False) as store:

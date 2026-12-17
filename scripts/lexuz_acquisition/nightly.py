@@ -88,25 +88,29 @@ def record_handoff(root, target):
     if provenance['unresolved_works']:
         return
     with closing(sqlite3.connect(root/'maintenance.sqlite')) as journal, journal:
-        last = journal.execute("""SELECT report FROM runs WHERE completed IS NOT NULL ORDER BY day DESC LIMIT 1""").fetchone()
+        last = journal.execute("""SELECT report FROM runs WHERE completed IS NOT NULL
+            AND json_extract(report,'$.verification')=1 ORDER BY completed DESC LIMIT 1""").fetchone()
         report = json.loads(last[0]) if last else {}
         pending = journal.execute("""SELECT 1 FROM runs WHERE catchup=1 AND completed IS NOT NULL
             AND json_extract(report,'$.unresolvedMaterial')>0 LIMIT 1""").fetchone()
-        if report.get('overdue') == 0 and report.get('unresolvedMaterial') == 0 and not pending:
+        if (report.get('state') == 'observed' and not report.get('timeBudgetReached')
+                and report.get('overdue') == 0 and report.get('unresolvedMaterial') == 0 and not pending):
             journal.execute('INSERT OR IGNORE INTO catchup_handoff VALUES (1,?)', (time.time(),))
 
 
-def run(config):
+def run(config, verification=False, repair_day=None):
     root = Path(config['root']).resolve()
     baseline = config['baseline']
     vectors = config['baseVectors']
     models = config['ocr']
     root.mkdir(parents=True, exist_ok=True)
     with exclusive(root/'nightly'):
-        command('scripts.lexuz_acquisition.maintenance',
+        acquisition = [
                 '--root', root, '--package', baseline['path'], '--package-sha256', baseline['sha256'],
                 '--model-root', models['models'], '--tessdata', models['tessdata'], '--tesseract', models['tesseract'],
-                '--ocr-device', models.get('device', 'cpu'))
+                '--ocr-device', models.get('device', 'cpu')]
+        options = ['--repair-day', repair_day] if repair_day else ['--verification'] if verification else []
+        command('scripts.lexuz_acquisition.maintenance', *acquisition, *options)
         journal_path = (root/'maintenance.sqlite').as_uri()
         with closing(sqlite3.connect(journal_path+'?mode=ro', uri=True)) as journal:
             repair = journal.execute("""SELECT r.day FROM runs r LEFT JOIN material_repairs m ON m.day=r.day
@@ -114,11 +118,8 @@ def run(config):
                   AND r.day < (SELECT max(day) FROM runs WHERE completed IS NOT NULL)
                   AND coalesce(m.attempted,0) <= ? ORDER BY coalesce(m.attempted,0),r.day LIMIT 1""",
                 (time.time() - 86400,)).fetchone()
-        if repair:
-            command('scripts.lexuz_acquisition.maintenance', '--root', root, '--package', baseline['path'],
-                    '--package-sha256', baseline['sha256'], '--model-root', models['models'],
-                    '--tessdata', models['tessdata'], '--tesseract', models['tesseract'],
-                    '--ocr-device', models.get('device', 'cpu'), '--repair-day', repair[0])
+        if repair and verification:
+            command('scripts.lexuz_acquisition.maintenance', *acquisition, '--repair-day', repair[0])
         with closing(sqlite3.connect(journal_path+'?mode=ro', uri=True)) as journal:
             runs = journal.execute('SELECT day,completed FROM runs WHERE completed IS NOT NULL ORDER BY day').fetchall()
             if not runs:
@@ -175,5 +176,8 @@ def run(config):
 if __name__ == '__main__':
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('config', type=Path)
+    lane = parser.add_mutually_exclusive_group()
+    lane.add_argument('--verification', action='store_true')
+    lane.add_argument('--repair-day', help='Retry retained material and qualify the repaired release')
     args = parser.parse_args()
-    run(json.loads(args.config.read_bytes()))
+    run(json.loads(args.config.read_bytes()), args.verification, args.repair_day)

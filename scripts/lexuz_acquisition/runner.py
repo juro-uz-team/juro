@@ -91,12 +91,22 @@ class InputWriter:
                 self.process = await asyncio.create_subprocess_exec('node', '--import', 'tsx', 'scripts/lexuz-embedding-inputs.mts',
                     cwd=REPO / 'apps/platform', stdin=asyncio.subprocess.PIPE, stdout=asyncio.subprocess.PIPE,
                     limit=64*1024*1024)
-            self.process.stdin.write(payload + b'\n')
-            await self.process.stdin.drain()
-            line = await self.process.stdout.readline()
-            if not line:
-                raise ValueError('embedding_input_worker_terminated')
-            return json.loads(line)
+            try:
+                async with asyncio.timeout(120):
+                    self.process.stdin.write(payload + b'\n')
+                    await self.process.stdin.drain()
+                    line = await self.process.stdout.readline()
+                    if not line:
+                        raise ValueError('embedding_input_worker_terminated')
+                    return json.loads(line)
+            except (OSError, ValueError, TimeoutError) as error:
+                with contextlib.suppress(ProcessLookupError):
+                    self.process.kill()
+                await self.process.communicate()
+                self.process = None
+                if isinstance(error, TimeoutError):
+                    raise ValueError('embedding_input_worker_timeout') from error
+                raise
 
     async def prepare(self, unit, title, identity, document_type=None):
         result = await self.exchange(encoded(self.source(unit, title, identity, document_type)).encode())
@@ -208,6 +218,9 @@ async def prepare_chunks(inputs, row, result, context):
 
 
 class Coordinator:
+    process_context = None
+    stop_at = None
+
     def __init__(self, store, media, reserve=10*1024**3, receiver=None):
         self.store, self.media = store, media
         self.budget = Budget(adaptive=store.setting('rate_mode') != 'fixed')
@@ -421,6 +434,9 @@ class Coordinator:
     def defer_document_chunks(self, row, result):
         return False
 
+    def discoveries_for(self, row, result):
+        return result.get('discoveries', [])
+
     async def prepare_worker(self, inputs=None, lane=None):
         inputs = inputs or self.inputs[0]
         preferred = lane if lane is not None else 0
@@ -468,7 +484,7 @@ class Coordinator:
                         if context.get('recovery_for'):
                             self.store.prepared(context['recovery_for'], {'recovered_by': row['id'], 'count': count}, stage_hash('catalog_export'), 0)
                 else:
-                    discoveries = [] if row['kind'] == 'document' and self.discovery.expanded(row) else result.get('discoveries', [])
+                    discoveries = [] if row['kind'] == 'document' and self.discovery.expanded(row) else list(self.discoveries_for(row, result))
                     for offset in range(0, len(discoveries), 100):
                         with self.store.batch():
                             for item in discoveries[offset:offset+100]:
@@ -519,7 +535,7 @@ class Coordinator:
                 if shutil.disk_usage(self.store.root).free < self.reserve:
                     raise ResourcePause('disk_reserve_breach')
                 result = await self.parse_cached(row)
-                discoveries = [] if self.discovery.expanded(row) else result.get('discoveries', [])
+                discoveries = [] if self.discovery.expanded(row) else list(self.discoveries_for(row, result))
                 for offset in range(0, len(discoveries), 100):
                     if not self.discovery.current(row):
                         break
@@ -561,7 +577,8 @@ class Coordinator:
         if not bounded:
             self.store.enqueue('taxonomy', TAXONOMY_URL, {'scheme': 'LBC', 'provenance': 'publisher advanced-search selector'})
         last = 0
-        with (concurrent.futures.ProcessPoolExecutor(max_workers=self.preparation_workers) as html_pool,
+        with (concurrent.futures.ProcessPoolExecutor(max_workers=self.preparation_workers,
+                                                    mp_context=self.process_context) as html_pool,
               concurrent.futures.ThreadPoolExecutor(max_workers=self.preparation_workers,
                                                     thread_name_prefix='preparation-io') as preparation_pool):
             self.html_pool = html_pool
@@ -587,6 +604,9 @@ class Coordinator:
             tasks += [asyncio.create_task(self.discovery_worker()) for _ in range(self.discovery_workers)]
             try:
                 while not self.stop:
+                    if self.stop_at is not None and time.monotonic() >= self.stop_at:
+                        self.status, self.stop = 'time_budget_reached', True
+                        break
                     checkpoint_request = self.store.root/'checkpoint-request.json'
                     if checkpoint_request.exists():
                         self.status, self.stop = 'interrupted', True

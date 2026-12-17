@@ -1,0 +1,10 @@
+[Unit]
+Description=Reconcile the JURO Lex.uz inventory and recheck the oldest documents
+
+[Service]
+Type=oneshot
+WorkingDirectory=%h/.local/share/juro-corpus/current
+EnvironmentFile=%h/.config/juro-corpus/maintenance.env
+ExecStart=%h/.local/share/juro-corpus/venv/bin/python -m scripts.lexuz_acquisition.nightly %h/.config/juro-corpus/maintenance.json --verification
+TimeoutStartSec=20h
+UMask=0027

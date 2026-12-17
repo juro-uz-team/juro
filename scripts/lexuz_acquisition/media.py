@@ -339,7 +339,8 @@ class Media:
         orientation_evidence = {'declared_rotation': orientation}
         if orientation is None:
             # Orientation detection is not a substitute transcription engine.
-            probe = subprocess.run([self.tesseract, 'stdin', 'stdout', '--psm', '0'], input=orientation_input(image, image_bytes),
+            data_dir = ['--tessdata-dir', str(self.tessdata)] if self.tessdata else []
+            probe = subprocess.run([self.tesseract, 'stdin', 'stdout', '--psm', '0', *data_dir], input=orientation_input(image, image_bytes),
                                    capture_output=True, env={**os.environ, 'OMP_THREAD_LIMIT': '1'}, timeout=90)
             observed = probe.stdout.decode('utf-8', errors='replace')
             rotation = re.search(r'Rotate:\s*(\d+)', observed)

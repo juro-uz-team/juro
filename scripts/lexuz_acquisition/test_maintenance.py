@@ -1,4 +1,5 @@
 import json
+import asyncio
 import sqlite3
 import subprocess
 import tempfile
@@ -6,8 +7,11 @@ import unittest
 import io
 import zipfile
 from pathlib import Path
+from types import SimpleNamespace
+from unittest.mock import patch
 
 from .maintenance import DAY, MaintenanceCoordinator, MaintenanceStore, SourceObservations, content_identity, edition_on_or_after
+from .publisher import document
 from .media import Media
 from .maintenance_package import checked_input, cumulative_works, select_rows, write_package
 from .maintenance_vectors import EmbeddingCache, fill
@@ -15,6 +19,20 @@ from .store import Store, digest
 
 
 class MaintenanceTests(unittest.TestCase):
+    def test_orientation_uses_the_provisioned_tesseract_data(self):
+        from PIL import Image
+        with tempfile.TemporaryDirectory() as temporary:
+            path = Path(temporary)
+            image = io.BytesIO()
+            Image.new('RGB', (20, 20), 'white').save(image, format='PNG')
+            media = Media(path, tessdata=path / 'tessdata')
+            with patch('scripts.lexuz_acquisition.media.subprocess.run',
+                       return_value=SimpleNamespace(stdout=b'', stderr=b'fixture')) as probe:
+                with self.assertRaisesRegex(ValueError, 'orientation_unresolved'):
+                    media.transcribe(image.getvalue(), 'en')
+            self.assertIn('--tessdata-dir', probe.call_args.args[0])
+            self.assertIn(str(path / 'tessdata'), probe.call_args.args[0])
+
     def test_archive_references_reopen_and_fail_without_the_anchor(self):
         with tempfile.TemporaryDirectory() as temporary, Store(Path(temporary) / 'capture') as store:
             raw = io.BytesIO()
@@ -91,7 +109,7 @@ class MaintenanceTests(unittest.TestCase):
                     cache.request([(key, 'Legal text', 2)], embed, None)
             self.assertEqual(requests, [['Legal text']])
 
-    def test_daily_checks_are_oldest_first_and_resume_the_first_catchup(self):
+    def test_daily_checks_are_oldest_first_and_a_stalled_day_does_not_block_the_next(self):
         db = sqlite3.connect(':memory:')
         maintenance = SourceObservations(db)
         for identifier in range(14):
@@ -99,9 +117,14 @@ class MaintenanceTests(unittest.TestCase):
                 'kind': 'document', 'state': 'done', 'receipt': {'status': 200, 'observed': identifier + 1},
                 'url': f'https://lex.uz/docs/{identifier + 1}', 'raw_hash': 'a' * 64, 'id': str(identifier),
             })
-        self.assertEqual(maintenance.planned(False), {'https://lex.uz/docs/1', 'https://lex.uz/docs/2'})
+        self.assertEqual(maintenance.planned(), {'https://lex.uz/docs/1', 'https://lex.uz/docs/2'})
         first = maintenance.begin(1795449600)
-        self.assertEqual(maintenance.begin(1795449600 + DAY), first)
+        self.assertEqual(maintenance.begin(1795449600), first)
+        following = maintenance.begin(1795449600 + DAY)
+        self.assertNotEqual(following[0], first[0])
+        verification = maintenance.begin(1795449600 + DAY, verification=True)
+        self.assertNotEqual(verification[0], following[0])
+        self.assertTrue(verification[2])
         self.assertTrue(first[2])
         self.assertTrue(edition_on_or_after('24.11.2026 12', 1795449600))
 
@@ -122,6 +145,28 @@ class MaintenanceTests(unittest.TestCase):
             self.assertEqual(coordinator.finish({'state': 'observed', 'unresolved_count': 0,
                                                  'unresolved_material': 0})['state'], 'observed')
             self.assertEqual(db.execute('SELECT url FROM attempted_sources').fetchall(), [('https://lex.uz/docs/10',)])
+
+    def test_publications_and_verification_schedule_different_work(self):
+        with (tempfile.TemporaryDirectory() as temporary, sqlite3.connect(':memory:') as db,
+              Store(Path(temporary) / 'daily') as daily, Store(Path(temporary) / 'verification') as verification):
+            observations = SourceObservations(db)
+            old = document('/docs/10')['url']
+            recent = document('/docs/-11')
+            observations.observe_baseline({'kind': 'document', 'state': 'done', 'url': old,
+                                          'receipt': {'status': 200, 'observed': 1}, 'raw_hash': 'raw', 'id': 'old'})
+            with patch('scripts.lexuz_acquisition.maintenance.recent_publications', return_value=[(recent, 2)]):
+                MaintenanceCoordinator(daily, None, observations, '2026-12-10', True).schedule()
+            verifier = MaintenanceCoordinator(verification, None, observations, '2026-12-10-verification', True)
+            verifier.schedule()
+            self.assertEqual(daily.db.execute("SELECT url FROM work WHERE kind='document'").fetchall()[0][0], recent['url'])
+            self.assertEqual(verification.db.execute("SELECT url FROM work WHERE kind='document'").fetchall()[0][0], old)
+            self.assertEqual(verification.db.execute("SELECT count(*) FROM work WHERE kind='catalog_search'").fetchone()[0], 4)
+            items = [{'kind':'document', 'context': ref, 'url': ref['url'], 'locator':'test'}
+                     for ref in (document('/docs/10?ONDATE=01.12.2026'), recent)]
+            self.assertEqual(list(verifier.discoveries_for({'kind': 'document', 'url': old}, {'discoveries': items})), items[:1])
+            same_url = {**document(old), 'metadata': 'First complete catalogue', 'publisher_url': old}
+            asyncio.run(verifier.record_catalog({'id': 'catalog'}, {'language': 1, 'phase': 'initial'}, [same_url]))
+            self.assertEqual(db.execute('SELECT count(*) FROM updates').fetchone()[0], 0)
 
     def test_selected_edition_round_trips_through_the_production_package_reader(self):
         with tempfile.TemporaryDirectory() as temporary:
@@ -147,7 +192,8 @@ class MaintenanceTests(unittest.TestCase):
                                       'document_form': 'Кодекс', 'chunks_deferred': True}, 'config', 0)
                 selected, waiting = select_rows(store, [work, 'unavailable'])
                 self.assertEqual(waiting, ['unavailable'])
-                pin = write_package(store, selected, waiting, root / 'addon')
+                with patch('scripts.lexuz_acquisition.maintenance_package.PROJECTION_BATCH_SIZE', 1):
+                    pin = write_package(store, selected, waiting, root / 'addon')
             from package import PreparedPackage
             package = PreparedPackage(root / 'addon', pin)
             _, candidate, text, tokens = next(iter(package.input_rows(0)))

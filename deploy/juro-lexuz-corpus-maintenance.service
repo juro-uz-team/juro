@@ -6,5 +6,5 @@ Type=oneshot
 WorkingDirectory=%h/.local/share/juro-corpus/current
 EnvironmentFile=%h/.config/juro-corpus/maintenance.env
 ExecStart=%h/.local/share/juro-corpus/venv/bin/python -m scripts.lexuz_acquisition.nightly %h/.config/juro-corpus/maintenance.json
-TimeoutStartSec=infinity
+TimeoutStartSec=2h
 UMask=0027

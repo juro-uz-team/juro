@@ -3,14 +3,18 @@ import argparse
 import asyncio
 from contextlib import closing
 from datetime import datetime, timedelta, timezone
+from email.utils import parsedate_to_datetime
 import json
 import math
+import multiprocessing
 from pathlib import Path
 import re
 import signal
 import sqlite3
 import sys
 import time
+from urllib.request import urlopen
+from xml.etree import ElementTree
 
 from .media import Media, OCR_CONFIG
 from .publisher import TAXONOMY_URL, document
@@ -20,6 +24,22 @@ from .store import Store, atomic_json, digest, encoded
 DAY = 86_400
 WEEK = 7 * DAY
 TASHKENT = timezone(timedelta(hours=5))
+VERIFICATION_SUFFIX = '-verification'
+
+
+def recent_publications():
+    for locale in ('ru', 'uz'):
+        with urlopen(f'https://lex.uz/{locale}/rss', timeout=30) as response:
+            payload = response.read(2**20 + 1)
+        if len(payload) > 2**20:
+            raise ValueError('publisher_rss_too_large')
+        entries = ElementTree.fromstring(payload).findall('./channel/item')
+        if not entries:
+            raise ValueError('publisher_rss_empty')
+        for entry in entries:
+            ref = document(entry.findtext('link') or '')
+            if ref:
+                yield ref, parsedate_to_datetime(entry.findtext('pubDate')).timestamp()
 
 
 def content_identity(record):
@@ -116,9 +136,7 @@ class SourceObservations:
             WHERE observations.checked<excluded.checked
         """, (ref['url'], ref['source'], ref['edition'], observed, row['raw_hash'], row['id']))
 
-    def planned(self, catchup):
-        if catchup:
-            return {row[0] for row in self.db.execute('SELECT url FROM observations WHERE edition IS NULL')}
+    def planned(self):
         count = self.db.execute('SELECT count(*) FROM observations WHERE edition IS NULL').fetchone()[0]
         return {row[0] for row in self.db.execute("""
             SELECT o.url FROM observations o LEFT JOIN attempted_sources a ON a.url=o.url
@@ -128,33 +146,46 @@ class SourceObservations:
     def catalogue_change(self, language, item):
         prior = self.db.execute('SELECT signature FROM catalog WHERE language=? AND source=?',
                                 (language, item['source'])).fetchone()
-        return prior is None or prior[0] != digest(item['metadata'])
+        return prior is not None and prior[0] != digest(item['metadata'])
 
     def has(self, url):
         return self.db.execute('SELECT 1 FROM observations WHERE url=?', (url,)).fetchone() is not None
 
-    def begin(self, now):
-        day = datetime.fromtimestamp(now, TASHKENT).date().isoformat()
-        incomplete = self.db.execute("""SELECT day,started,catchup FROM runs
-            WHERE completed IS NULL AND (report IS NULL OR day=?) ORDER BY day LIMIT 1""", (day,)).fetchone()
-        if incomplete:
-            return incomplete
-        if self.db.execute('SELECT 1 FROM runs WHERE day=?', (day,)).fetchone():
-            return None
-        catchup = not self.db.execute('SELECT 1 FROM runs WHERE catchup=1 AND completed IS NOT NULL').fetchone()
+    def begin(self, now, verification=False):
+        day = datetime.fromtimestamp(now, TASHKENT).date().isoformat() + (VERIFICATION_SUFFIX if verification else '')
+        existing = self.db.execute('SELECT day,started,catchup,completed FROM runs WHERE day=?', (day,)).fetchone()
+        if existing:
+            return existing[:3] if existing[3] is None else None
+        catchup = not self.db.execute('SELECT 1 FROM catchup_handoff').fetchone()
         with self.db:
             self.db.execute('INSERT INTO runs(day,started,catchup) VALUES (?,?,?)', (day, now, catchup))
         return day, now, catchup
 
 
 class MaintenanceCoordinator(Coordinator):
+    process_context = multiprocessing.get_context('spawn')
+
     def __init__(self, store, media, observations, day, catchup):
         super().__init__(store, media)
         self.observations = observations
         self.day = day
         self.catchup = catchup
-        self.planned = observations.planned(catchup)
+        self.verification = day.endswith(VERIFICATION_SUFFIX)
+        self.planned = observations.planned() if self.verification else set()
         self.first_baseline = observations.db.execute('SELECT min(checked) FROM baseline_sources').fetchone()[0]
+
+    def discoveries_for(self, row, result):
+        parent = document(row['url'])
+        for item in super().discoveries_for(row, result):
+            if item['kind'] != 'document':
+                if row['kind'] == 'document' and item['kind'] == 'asset':
+                    yield item
+                elif item['kind'] == 'surface':
+                    yield item
+                continue
+            if item['locator'] == 'http_redirect_alias' or (parent and item['context']['source'] == parent['source']
+                    and item['url'] != parent['url'] and not self.observations.has(item['url'])):
+                yield item
 
     def defer_document_chunks(self, row, result):
         ref = document(row['url'])
@@ -167,33 +198,26 @@ class MaintenanceCoordinator(Coordinator):
 
     def export_result(self, bounded):
         unresolved = self.store.db.execute("SELECT count(*) FROM work WHERE state NOT IN ('done','excluded')").fetchone()[0]
-        material = self.store.db.execute("""SELECT count(*) FROM work WHERE state NOT IN ('done','excluded')
-            AND kind IN ('document','asset','member')""").fetchone()[0]
+        material = self.store.db.execute("""SELECT count(*) FROM work
+            WHERE state IN ('blocked','deferred','acquired') AND kind IN ('document','asset','member')""").fetchone()[0]
         return {'state': 'blocked' if unresolved else 'observed', 'unresolved_count': unresolved,
-                'unresolved_material': material}
+                'unresolved_material': material, 'timeBudgetReached': self.status == 'time_budget_reached'}
 
     async def record_catalog(self, row, context, rows):
         for offset in range(0, len(rows), 100):
             with self.store.batch():
                 for item in rows[offset:offset+100]:
                     signature = digest(item['metadata'])
-                    initial = self.store.db.execute("""SELECT signature FROM catalog
-                        WHERE phase='initial' AND language=? AND source=?""",
-                        (context['language'], item['source'])).fetchone()
                     self.store.db.execute('INSERT OR REPLACE INTO catalog VALUES (?,?,?,?,?)',
                         (context['phase'], context['language'], item['source'], item['url'], signature))
                     known = self.observations.has(item['url'])
                     corrected = self.observations.catalogue_change(context['language'], item)
-                    if item['url'] in self.planned or not known or corrected:
-                        work = self.discover({'kind': 'document', 'url': item['url'], 'context': {
-                            'source': item['source'], 'catalog_metadata': item['metadata']}},
-                            row['id'], item['publisher_url'])
-                        if not self.catchup and (not known or corrected):
-                            self._catalogue_update(item, signature, work, known)
-                        if context['phase'] == 'final' and initial and initial[0] != signature:
-                            self.store.enqueue('document', item['url'], {'source': item['source'], 'change_evidence': signature},
-                                               row['id'], 'closing_inventory_change',
-                                               identity=digest(encoded([work, signature])))
+                    if not known or corrected:
+                        metadata = {'source': item['source'], 'catalog_metadata': item['metadata']}
+                        work = self.discover({'kind': 'document', 'url': item['url'], 'context': metadata},
+                                             row['id'], item['publisher_url'])
+                        self.store.revise_context(work, metadata)
+                        self._catalogue_update(item, signature, work, known)
             await asyncio.sleep(0)
 
     def _catalogue_update(self, item, signature, work, known):
@@ -209,34 +233,33 @@ class MaintenanceCoordinator(Coordinator):
 
     def schedule(self):
         if not self.store.setting('inventory_started'):
-            self.catalogs('initial')
+            if self.verification:
+                self.catalogs('initial')
+                with self.store.batch():
+                    for url in sorted(self.planned):
+                        self.store.enqueue('document', url, {'source': document(url)['source']})
+            else:
+                for ref, published in recent_publications():
+                    saved = self.observations.db.execute('SELECT checked FROM observations WHERE url=?', (ref['url'],)).fetchone()
+                    if not saved or saved[0] <= published:
+                        self.discover({'kind': 'document', 'url': ref['url'], 'context': ref}, locator='publisher_rss')
             self.store.enqueue('taxonomy', TAXONOMY_URL, {'scheme': 'LBC', 'provenance': 'publisher advanced-search selector'})
-            # Include previously held records even if they disappear from a new catalogue.
-            for url in sorted(self.planned):
-                ref = document(url)
-                self.store.enqueue('document', url, {'source': ref['source']})
             self.store.set('inventory_started', True)
 
-    def finish(self, report):
+    def finish(self, report, repair=False):
         if report['state'] in ('paused_resource', 'interrupted'):
             return report
         saved = self.store.db.execute("SELECT phase,language,reported,count FROM partitions").fetchall()
-        complete = {(row[0], row[1]) for row in saved if row[2] == row[3]} == {
-            (phase, lang) for phase in ('initial', 'final') for lang in range(1, 5)
-        }
-        if not complete:
-            result = {**report, 'state': 'inventory_incomplete'}
-            with self.observations.db:
-                self.observations.db.execute('UPDATE runs SET report=? WHERE day=?',
-                                             (encoded({'state': result['state']}), self.day))
-            return result
+        complete = not self.verification or {(row[0], row[1]) for row in saved if row[2] == row[3]} >= {
+            ('initial', lang) for lang in range(1, 5)}
         now = time.time()
         db = self.observations.db
         with db:
-            for (url,) in self.store.db.execute("SELECT DISTINCT url FROM work WHERE kind='document' AND attempts>0"):
-                ref = document(url)
-                if ref and not ref['edition']:
-                    db.execute('INSERT OR REPLACE INTO attempted_sources VALUES (?,?)', (ref['url'], now))
+            if not repair:
+                for (url,) in self.store.db.execute("SELECT DISTINCT url FROM work WHERE kind='document' AND attempts>0"):
+                    ref = document(url)
+                    if ref and not ref['edition']:
+                        db.execute('INSERT OR REPLACE INTO attempted_sources VALUES (?,?)', (ref['url'], now))
             changed_attachments = set()
             corrected_records = set()
             for row in self.store.db.execute("""SELECT * FROM work WHERE kind IN ('asset','member','card')
@@ -253,16 +276,25 @@ class MaintenanceCoordinator(Coordinator):
                     WHERE kind='document' AND state='done' AND raw_hash IS NOT NULL
                     ORDER BY json_extract(receipt,'$.observed'), id"""):
                 self.record_observation(row, changed_attachments, corrected_records)
+            if repair:
+                prior = json.loads(db.execute('SELECT report FROM runs WHERE day=?', (self.day,)).fetchone()[0])
+                prior.update(unresolved=report['unresolved_count'], unresolvedMaterial=report['unresolved_material'])
+                db.execute('UPDATE runs SET report=? WHERE day=?', (encoded(prior), self.day))
+                db.execute('INSERT OR REPLACE INTO material_repairs VALUES (?,?)', (self.day, now))
+                return prior
             missing = db.execute("""SELECT count(*) FROM observations WHERE edition IS NULL AND checked <= ?""",
                                  (now - WEEK,)).fetchone()[0]
             summary = {
-                'state': 'observed', 'acquisitionState': report['state'], 'day': self.day, 'catchup': bool(self.catchup),
+                'state': 'observed' if complete else 'inventory_incomplete', 'acquisitionState': report['state'],
+                'day': self.day, 'catchup': bool(self.catchup), 'verification': self.verification,
+                'timeBudgetReached': report.get('timeBudgetReached', False),
                 'overdue': missing, 'unresolved': report['unresolved_count'],
                 'unresolvedMaterial': report['unresolved_material'], 'endedAt': now,
             }
-            db.execute('DELETE FROM catalog')
-            db.executemany('INSERT INTO catalog VALUES (?,?,?,?)',
-                           self.store.db.execute("SELECT language,source,url,signature FROM catalog WHERE phase='final'"))
+            if self.verification and complete:
+                db.execute('DELETE FROM catalog')
+                db.executemany('INSERT INTO catalog VALUES (?,?,?,?)',
+                               self.store.db.execute("SELECT language,source,url,signature FROM catalog WHERE phase='initial'"))
             db.execute('UPDATE runs SET completed=?,report=? WHERE day=?', (now, encoded(summary), self.day))
         atomic_json(self.store.root / 'maintenance.json', summary)
         return summary
@@ -335,7 +367,12 @@ class MaintenanceStore(Store):
             identity = digest(encoded([self.root.name, kind, url]))
         if kind == 'asset' and identity is not None and self.get(identity) is None:
             identity = digest(encoded([self.root.name, identity]))
-        return super().enqueue(kind, url, context, parent, locator, identity)
+        key = super().enqueue(kind, url, context, parent, locator, identity)
+        if kind.startswith('catalog_') or kind == 'document' and context and 'catalog_metadata' in context:
+            self.db.execute("UPDATE work SET due=-1 WHERE id=? AND state='pending' AND attempts=0", (key,))
+            if not self.batching:
+                self.db.commit()
+        return key
 
 
 def main():
@@ -347,6 +384,7 @@ def main():
     parser.add_argument('--tessdata', type=Path, required=True)
     parser.add_argument('--tesseract', default='tesseract')
     parser.add_argument('--ocr-device', choices=('cpu', 'cuda'), default='cpu')
+    parser.add_argument('--verification', action='store_true', help='Reconcile the inventory and recheck the oldest portion')
     parser.add_argument('--repair-day', help='Resume the original captures for unresolved material from this day')
     args = parser.parse_args()
     sys.path.insert(0, str(Path(__file__).resolve().parents[1] / 'corpus_search'))
@@ -354,18 +392,24 @@ def main():
     with exclusive(args.root), closing(sqlite3.connect(args.root / 'maintenance.sqlite')) as db:
         observations = SourceObservations(db)
         observations.seed(PreparedPackage(args.package, args.package_sha256))
-        if args.repair_day and not re.fullmatch(r'\d{4}-\d{2}-\d{2}', args.repair_day):
+        if args.repair_day and not re.fullmatch(r'\d{4}-\d{2}-\d{2}(?:-verification)?', args.repair_day):
             parser.error('Expected an acquisition day (YYYY-MM-DD)')
         run = (db.execute('SELECT day,started,catchup FROM runs WHERE day=? AND completed IS NOT NULL',
-                          (args.repair_day,)).fetchone() if args.repair_day else observations.begin(time.time()))
+                          (args.repair_day,)).fetchone() if args.repair_day else observations.begin(time.time(), args.verification))
         if not run:
             return
         day, _, catchup = run
         root = args.root / day
         with MaintenanceStore(root) as store:
+            if day.endswith(VERIFICATION_SUFFIX) and not store.setting('inventory_started'):
+                store.set('preparation_workers', 2)
+                store.set('discovery_workers', 0)
             OCR_CONFIG['device'] = args.ocr_device
             runner = MaintenanceCoordinator(store, Media(root, args.model_root, args.tessdata, args.tesseract, device=args.ocr_device),
                                             observations, day, catchup)
+            now = datetime.now(TASHKENT)
+            review_budget = min(17 * 3600, max(0, (now.replace(hour=23, minute=0, second=0, microsecond=0) - now).total_seconds()))
+            runner.stop_at = time.monotonic() + (review_budget if args.verification else 90 * 60)
             runner.schedule()
 
             def stop(*_):
@@ -378,18 +422,11 @@ def main():
                     AND kind IN ('document','asset','member') ORDER BY id""")]
                 if retry:
                     store.retry(retry, 'Retry retained material on the scheduled maintenance pass')
-                report = asyncio.run(runner.run(bounded=True))
-                if report['state'] not in ('paused_resource', 'interrupted'):
-                    prior = json.loads(db.execute('SELECT report FROM runs WHERE day=?', (day,)).fetchone()[0])
-                    prior.update(unresolved=report['unresolved_count'], unresolvedMaterial=report['unresolved_material'])
-                    with db:
-                        db.execute('UPDATE runs SET report=? WHERE day=?', (encoded(prior), day))
-                        db.execute('INSERT OR REPLACE INTO material_repairs VALUES (?,?)', (day, time.time()))
-                    report = prior
+                report = runner.finish(asyncio.run(runner.run(bounded=True)), repair=True)
             else:
-                report = runner.finish(asyncio.run(runner.run()))
+                report = runner.finish(asyncio.run(runner.run(bounded=True)))
             print(encoded(report), flush=True)
-            if report['state'] != 'observed':
+            if report['state'] not in ('observed', 'inventory_incomplete'):
                 raise SystemExit(1)
 
 
