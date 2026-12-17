@@ -49,7 +49,8 @@ const binding = {
   sources: { url: sourceUrl, workerSha256: candidate.sources.sha256 },
   replacements: candidate.replacements,
 };
-const signal = AbortSignal.timeout(30_000);
+// One deadline covers both search indexes, exact reads and all four citation samples.
+const signal = AbortSignal.timeout(180_000);
 const hit = z.object({ vectorOrdinal: z.number().int().nonnegative(), membershipOrdinal: z.number().int().nonnegative(),
   vectorScore: z.number(), keywordScore: z.number() });
 const verification = [];
