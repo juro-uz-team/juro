@@ -10,7 +10,7 @@ from pathlib import Path
 from types import SimpleNamespace
 from unittest.mock import patch
 
-from .maintenance import DAY, MaintenanceCoordinator, MaintenanceStore, SourceObservations, content_identity, edition_on_or_after
+from .maintenance import DAY, MaintenanceCoordinator, MaintenanceStore, SourceObservations, asset_identity, content_identity, edition_on_or_after
 from .publisher import catalog_rows, document, language, refresh_rejected_language
 from .media import Media
 from .maintenance_package import checked_input, cumulative_works, select_rows, write_package
@@ -19,6 +19,41 @@ from .store import Store, digest
 
 
 class MaintenanceTests(unittest.TestCase):
+    def test_viewer_verification_compares_bytes_without_claiming_extraction(self):
+        day = '2026-12-18-verification'
+        viewer = 'https://lex.uz/pdfs/-10'
+        url = 'https://lex.uz/pdffile/-10'
+        context = {'source': '-10', 'edition': None}
+        with (tempfile.TemporaryDirectory() as temporary, MaintenanceStore(Path(temporary) / day) as store,
+              sqlite3.connect(':memory:') as db):
+            observations = SourceObservations(db)
+            parent = store.enqueue('document', viewer, context)
+            asset = store.enqueue('asset', url, context, parent)
+            body = {'source': '-10', 'units': [], 'chunks_deferred': True}
+            store.prepared(parent, body, 'config', 0)
+            sha = digest('original')
+            store.receipt(asset, sha, 'stored', 8, {'status': 200})
+            key = asset_identity({'kind': 'asset', 'url': url, 'context': context})
+            db.execute('INSERT INTO attachments VALUES (?,?)', (key, sha))
+            db.execute('INSERT INTO observations VALUES (?,?,NULL,1,?,?,NULL,NULL,?)',
+                       (viewer, '-10', 'old', 'previous', content_identity(body)))
+            runner = MaintenanceCoordinator(store, None, observations, day, True)
+            row = dict(store.get(asset))
+            proof = asyncio.run(runner.parse_cached(row))
+            self.assertEqual(proof['unchanged_viewer_file']['sha256'], sha)
+            store.prepared(asset, proof, 'config', 0)
+            self.assertEqual(select_rows(store, [parent]), ({}, [parent]))
+            for different in [{**row, 'repeats': 1}, {**row, 'url': url.replace('-10', '10')},
+                              {**row, 'receipt': '{"status":404}'},
+                              {**row, 'raw_hash': 'new', 'receipt': '{"status":200,"sha256":"new"}'}]:
+                with patch('scripts.lexuz_acquisition.runner.Coordinator.parse_cached', return_value={'ocr': True}):
+                    self.assertEqual(asyncio.run(runner.parse_cached(different)), {'ocr': True})
+            runner.repairing = True
+            with patch('scripts.lexuz_acquisition.runner.Coordinator.parse_cached', return_value={'ocr': True}):
+                self.assertEqual(asyncio.run(runner.parse_cached(row)), {'ocr': True})
+            store.prepared(parent, {**body, 'title': 'changed'}, 'config', 0)
+            self.assertIsNone(asyncio.run(runner.unchanged_viewer_file(row)))
+
     def test_math_variables_do_not_exclude_engineering_provisions(self):
         items = ['Δγ — quvurning vertikal siljishi oʻlchami', '𝑅=𝛿/𝜆 (1)', 'Δδut ning kamayishi',
                  'qalinligi 𝜎 𝑠𝑝 va (9πν)', 'burchak 1ʺ; 2ʺ; 5ʺ.', '𝛥𝜎 𝑠𝑝𝑖 va 𝛼𝜇 𝑠 𝜌 1', '(2)']

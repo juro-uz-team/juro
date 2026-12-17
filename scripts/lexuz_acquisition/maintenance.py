@@ -169,11 +169,12 @@ class SourceObservations:
 class MaintenanceCoordinator(Coordinator):
     process_context = multiprocessing.get_context('spawn')
 
-    def __init__(self, store, media, observations, day, catchup):
+    def __init__(self, store, media, observations, day, catchup, *, repairing=False):
         super().__init__(store, media)
         self.observations = observations
         self.day = day
         self.catchup = catchup
+        self.repairing = repairing
         self.verification = day.endswith(VERIFICATION_SUFFIX)
         self.planned = observations.planned() if self.verification else set()
         self.first_baseline = observations.db.execute('SELECT min(checked) FROM baseline_sources').fetchone()[0]
@@ -199,6 +200,47 @@ class MaintenanceCoordinator(Coordinator):
         prior = self.observations.db.execute(
             'SELECT content_hash FROM observations WHERE url=?', (ref['url'],)).fetchone()
         return prior is not None and prior[0] == content_identity(result)
+
+    async def parse_cached(self, row, publication=None):
+        # A viewer and its sole PDF are separate observations. Fresh bytes
+        # still have to match the same signed source before we can skip OCR.
+        if (self.verification and not self.repairing and row['kind'] == 'asset'
+                and not row['repeats'] and re.fullmatch(r'https://lex\.uz/pdffile/-?\d+', row['url'])):
+            proof = await self.unchanged_viewer_file(row)
+            if proof:
+                return {'unchanged_viewer_file': proof}
+        return await super().parse_cached(row, publication)
+
+    async def unchanged_viewer_file(self, row):
+        context = json.loads(row['context'])
+        source = context.get('source')
+        receipt = json.loads(row['receipt'] or '{}')
+        if (context.get('edition') or row['url'] != f'https://lex.uz/pdffile/{source}'
+                or receipt.get('status') != 200 or receipt.get('reused_from')
+                or not row['raw_hash'] or receipt.get('sha256') != row['raw_hash']):
+            return None
+        identity = asset_identity({'kind': 'asset', 'url': row['url'], 'context': context})
+        prior = self.observations.db.execute('SELECT digest FROM attachments WHERE id=?', (identity,)).fetchone()
+        if not prior or prior[0] != row['raw_hash']:
+            return None
+        viewer = f'https://lex.uz/pdfs/{source}'
+        parent = self.store.db.execute("""SELECT id,prepared_key FROM work
+            WHERE url=? AND kind='document' AND state='done'""", (viewer,)).fetchone()
+        if not parent or not parent[1]:
+            return None
+        children = self.store.db.execute("""SELECT DISTINCT w.id FROM edges e JOIN work w ON e.child=w.id
+            WHERE e.parent=? AND w.kind IN ('asset','member')""", (parent[0],)).fetchall()
+        if len(children) != 1 or children[0][0] != row['id']:
+            return None
+        data = json.loads(await self.preparation_io(self.store.read_object, parent[1]))
+        previous = self.observations.db.execute(
+            'SELECT content_hash FROM observations WHERE url=? AND source=? AND edition IS NULL',
+            (viewer, source)).fetchone()
+        if (str(data.get('source')) == source and data.get('chunks_deferred')
+                and not data.get('gaps') and not data.get('units')
+                and previous and previous[0] == content_identity(data)):
+            return {'viewer': viewer, 'content_hash': previous[0], 'sha256': prior[0]}
+        return None
 
     def export_result(self, bounded):
         unresolved = self.store.db.execute("SELECT count(*) FROM work WHERE state NOT IN ('done','excluded')").fetchone()[0]
@@ -416,7 +458,7 @@ def main():
                 store.set('discovery_workers', 0)
             OCR_CONFIG['device'] = args.ocr_device
             runner = MaintenanceCoordinator(store, Media(root, args.model_root, args.tessdata, args.tesseract, device=args.ocr_device),
-                                            observations, day, catchup)
+                                            observations, day, catchup, repairing=bool(args.repair_day))
             now = datetime.now(TASHKENT)
             review_budget = min(17 * 3600, max(0, (now.replace(hour=23, minute=0, second=0, microsecond=0) - now).total_seconds()))
             runner.stop_at = time.monotonic() + (review_budget if args.verification else 90 * 60)

@@ -105,6 +105,10 @@ def _select_rows(store, works, prepare):
                 gaps.append(f'attachment:{key}:preparation_unavailable')
                 continue
             prepared = json.loads(store.read_object(row['prepared_key']))
+            if prepared.get('unchanged_viewer_file'):
+                # A comparison receipt cannot stand in for extracted evidence.
+                gaps.append(f'attachment:{key}:requires_extraction')
+                continue
             if prepared.get('publisher_alias'):
                 if key == work:
                     break
