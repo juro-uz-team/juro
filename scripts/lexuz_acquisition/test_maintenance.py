@@ -95,6 +95,25 @@ class MaintenanceTests(unittest.TestCase):
         self.assertEqual(initial, resumed)
         self.assertNotEqual(initial[0][1], initial[1][1])
 
+    def test_embedding_batches_only_missing_inputs_and_preserves_order_on_resume(self):
+        identities = SimpleNamespace(lookup=lambda keys: [0 if key[0] % 2 == 0 else None for key in keys])
+        base = SimpleNamespace(read=lambda ordinals: [[0.25] * 3072 for _ in ordinals])
+        rows = [(i, bytes([i]), str(i), 1) for i in range(80)]
+        cache = EmbeddingCache(sqlite3.connect(':memory:'))
+        groups = []
+
+        def embed(inputs):
+            groups.append(inputs)
+            return {'vectors': [[float(i)] * 3072 for i in inputs]}
+
+        with self.assertRaisesRegex(ValueError, 'maintenance_embedding_daily_budget'):
+            list(fill(rows, base, identities, cache, embed, 32))
+        result = list(fill(rows, base, identities, cache, embed, 40))
+        self.assertEqual(groups, [[str(i) for i in range(1, 64, 2)], [str(i) for i in range(65, 80, 2)]])
+        import struct
+        self.assertEqual([(key, struct.unpack_from('<f', raw)[0]) for key, raw in result],
+                         [(bytes([i]), float(i) if i % 2 else 0.25) for i in range(80)])
+
     def test_uncapped_embedding_leaves_unconfirmed_requests_fenced(self):
         with sqlite3.connect(':memory:') as db:
             cache = EmbeddingCache(db)

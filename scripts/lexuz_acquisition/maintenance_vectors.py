@@ -22,6 +22,9 @@ from package import PreparedPackage, file_hash
 from vector_identity import VectorIdentityIndex
 from vectors import VectorPool, WIDTH
 
+LOOKUP_ROWS = 512
+REQUEST_ROWS = 32
+
 
 def vector_bytes(value):
     with np.errstate(over='ignore', invalid='ignore'):
@@ -91,10 +94,13 @@ def fill(rows, base, identities, cache, embed, limit):
     ready = [vector_bytes(next(inherited)) if ordinal is not None else cache.get(key)
              for key, ordinal in zip(keys, ordinals)]
     requested = [index for index, value in enumerate(ready) if value is None]
-    if requested:
-        generated = cache.request([(keys[index], rows[index][2], rows[index][3]) for index in requested],
+    # Hash order interleaves inherited and new inputs. Pack only the misses,
+    # keeping the provider limit and restoring the original membership order.
+    for start in range(0, len(requested), REQUEST_ROWS):
+        positions = requested[start:start + REQUEST_ROWS]
+        generated = cache.request([(keys[index], rows[index][2], rows[index][3]) for index in positions],
                                   embed, limit)
-        for index, value in zip(requested, generated):
+        for index, value in zip(positions, generated, strict=True):
             ready[index] = value
     return zip(keys, ready)
 
@@ -120,8 +126,8 @@ def produce_vectors(package, base, identities, cache, embed, limit, destination)
                 count = min(50_000, receipt['rows'] - start)
                 from itertools import islice
                 with stem.with_suffix('.hashes').open('xb') as hashes, stem.with_suffix('.f32').open('xb') as vectors:
-                    for begin in range(0, count, 32):
-                        batch = list(islice(source, min(32, count - begin)))
+                    for begin in range(0, count, LOOKUP_ROWS):
+                        batch = list(islice(source, min(LOOKUP_ROWS, count - begin)))
                         for key, raw in fill(batch, base, identities, cache, embed, limit):
                             hashes.write(key)
                             vectors.write(raw)
