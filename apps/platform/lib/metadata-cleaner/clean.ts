@@ -58,7 +58,11 @@ function cleanMarkup(tree: Document, localLinks: Set<string>) {
         if (props?.localName === "pPr") props.after(...paragraph.childNodes);
         else next.prepend(...paragraph.childNodes);
         paragraph.remove();
-      } else el.remove();
+      } else {
+        // A bookmark can start inside deleted text and continue into the final text.
+        for (const marker of el.querySelectorAll("bookmarkStart, bookmarkEnd")) el.before(marker);
+        el.remove();
+      }
       continue;
     }
     if (isWord && /^(ins|moveTo|conflictIns|customXml)$/.test(name)) {

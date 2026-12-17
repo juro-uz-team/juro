@@ -19,6 +19,7 @@ before(async () => {
       loader: "tsx",
     },
     bundle: true,
+    loader: { ".css": "empty" },
     write: false,
     jsx: "automatic",
     plugins: [
@@ -45,6 +46,7 @@ before(async () => {
       [
         "app/globals.css",
         "app/_platform/platform-shell.css",
+        "app/_platform/profile-setup.css",
         "app/_platform/dashboard.css",
         "app/_platform/global-search.css",
         "app/_components/motion.css",
@@ -178,6 +180,8 @@ test("four main destinations, searchable tools, focus containment and restoratio
     await p.locator("dialog a").getAttribute("href"),
     /documents\/comparisons$/,
   );
+  await search.fill("EXIF");
+  assert.equal(await p.locator("dialog a").getAttribute("href"), "/en/individual/documents/clean");
   await search.fill("no such tool");
   assert.equal(await p.locator("dialog [role=status]").count(), 1);
   await search.fill("");
@@ -207,6 +211,7 @@ test("existing tools retain business workspace destinations", async (t) => {
     "document-review",
     "documents",
     "documents/comparisons",
+    "documents/clean",
     "action-plan",
     "calendar",
     "archive",
@@ -286,6 +291,7 @@ test("account controls, collapsed navigation and lawyer tools stay reachable", a
   );
   await p.locator(".platform-profile-menu summary").click();
   await p.locator(".platform-tools-trigger").click();
+  assert.equal(await p.locator('dialog a[href="/en/lawyer/documents/clean"]').count(), 1);
   for (const view of ["clients", "messages", "documents", "tasks"])
     assert.equal(await p.locator(`dialog a[href$="view=${view}"]`).count(), 1);
 });

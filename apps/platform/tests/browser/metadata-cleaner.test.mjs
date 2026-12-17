@@ -51,8 +51,9 @@ test("the metadata cleaner creates a private, repeatable download and preserves 
   const parts = unzipSync(original);
   const xml = strFromU8(parts["word/document.xml"]);
   parts["word/document.xml"] = strToU8(xml.replace("<w:body>", `<w:body><w:p w:rsidR="00112233">
-    <w:del w:author="PRIVATE"><w:r><w:delText>PRIVATE</w:delText></w:r></w:del>
+    <w:del w:author="PRIVATE"><w:bookmarkStart w:id="2" w:name="Kept"/><w:r><w:delText>PRIVATE</w:delText></w:r></w:del>
     <w:ins w:author="PRIVATE"><w:r><w:t>Final</w:t></w:r></w:ins>
+    <w:bookmarkEnd w:id="2"/>
     <w:bookmarkStart w:id="1" w:name="PRIVATE"/><w:bookmarkEnd w:id="1"/>
     <w:hyperlink r:id="local"><w:r><w:t>Local</w:t></w:r></w:hyperlink>
     <w:hyperlink r:id="web"><w:r><w:t>Public</w:t></w:r></w:hyperlink></w:p>`));
@@ -71,6 +72,7 @@ test("the metadata cleaner creates a private, repeatable download and preserves 
   assert.doesNotMatch(Object.values(cleaned).map(data => Buffer.from(data).toString()).join(""), /PRIVATE|rsidR|file:\/\//);
   assert.match(strFromU8(cleaned[rels]), /https:\/\/example.org/);
   assert.match(strFromU8(cleaned["word/document.xml"]), /Final.*Local.*Public/s);
+  assert.match(strFromU8(cleaned["word/document.xml"]), /Kept.*Final.*bookmarkEnd/s);
   assert.ok(cleaned["word/footer1.xml"] && cleaned["word/media/image1.png"]);
   await load("signed.docx", Buffer.from(zipSync({ ...parts, "_xmlsignatures/sig1.xml": strToU8("signed") })));
   assert.match(await page.getByRole("alert").innerText(), /signatures/);
