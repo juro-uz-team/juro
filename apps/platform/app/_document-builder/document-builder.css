@@ -981,7 +981,7 @@
 .dbt-library-disclosure > summary { display: flex; align-items: center; gap: 8px; min-height: 44px; padding: 9px 13px; color: var(--text-primary); font-weight: 650; cursor: pointer; }
 .dbt-library-disclosure > :is(nav, div) { margin: 0; padding: 0 12px 12px; }
 .dbt-all-templates > .workspace-pagination { margin-block-start: 10px; }
-.dbt-tool-shelf { display: grid; grid-template-columns: repeat(3, minmax(0,1fr)); gap: 12px; margin-block: 16px; }
+.dbt-tool-shelf { display: grid; grid-template-columns: repeat(4, minmax(0,1fr)); gap: 12px; margin-block: 16px; }
 .dbt-tool-shelf > a { display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-content: start; align-items: start; gap: 12px; padding: clamp(14px, 1.8vw, 24px); border: 1px solid var(--line); border-radius: 14px; background: var(--surface-raised); color: var(--ink); text-decoration: none; transition: background-color .16s, border-color .16s; }
 .dbt-tool-shelf > a:hover, .dbt-tool-shelf > a:focus-visible { border-color: var(--border-accent); background: var(--surface-selected); }
 .dbt-tool-shelf .dbt-tool-symbol { display: grid; place-items: center; width: 38px; height: 38px; color: var(--brand-gold-text); background: var(--amber-bg); border-radius: 10px; }
@@ -1042,7 +1042,7 @@
   .dbt-library-root .dbt-doc-filters .juro-date-picker { min-width: 0; }
 }
 @media (max-width: 700px) {
-  .dbt-library-root .dbt-tool-shelf { grid-template-columns: repeat(3, minmax(0, 1fr)); }
+  .dbt-library-root .dbt-tool-shelf { grid-template-columns: repeat(2, minmax(0, 1fr)); }
   .dbt-library-root .dbt-tool-shelf > a { grid-template-columns: 1fr; gap: 5px; justify-items: start; }
   .dbt-library-root .dbt-tool-shelf a > svg { display: none; }
   .dbt-library-root .dbt-tool-shelf strong { font-size: 13px; }

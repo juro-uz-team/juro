@@ -239,6 +239,11 @@ _Avoid_: search results, answer context, Provision Set
 A temporary operational condition that prevents JURO from completing authenticated corpus retrieval. It is distinct from absent Official Coverage and must not be presented as evidence that no applicable law exists.
 _Avoid_: no coverage, no relevant law, insufficient evidence
 
+### Document sharing
+
+**Clean Copy**:
+A separate file prepared for sharing with hidden metadata removed. For a Word document it shows the final text with revisions accepted and comments removed. Visible names and other identifying content remain the sender’s responsibility.
+
 ### Workspace subscriptions
 
 **Workspace Subscription**:

@@ -3,6 +3,7 @@ import type { PlatformLocale } from "../../lib/platform/routing";
 
 export const documentTools = {
   ru: {
+    clean: "Очистить метаданные", cleanHint: "Подготовить копию без скрытых данных.",
     library: "Мои документы", create: "Создать документ", createHint: "Составить документ по шаблону",
     check: "Проверить документ", checkHint: "Найти риски, сроки и условия, которые стоит уточнить.",
     compare: "Сравнить документы", compareHint: "Увидеть изменения в тексте и их правовые последствия.",
@@ -15,6 +16,7 @@ export const documentTools = {
     warnings: "Ограничения извлечения", emptyHistory: "После первой проверки здесь появится отчёт.", actions: "Действия с отчётом",
   },
   uz: {
+    clean: "Metama’lumotlarni tozalash", cleanHint: "Yashirin ma’lumotlarsiz nusxa tayyorlang.",
     library: "Mening hujjatlarim", create: "Hujjat yaratish", createHint: "Shablon asosida hujjat tuzish",
     check: "Hujjatni tekshirish", checkHint: "Xavflar, muddatlar va aniqlashtiriladigan shartlarni ko‘ring.",
     compare: "Hujjatlarni taqqoslash", compareHint: "Matndagi o‘zgarishlar va ularning huquqiy ta’sirini ko‘ring.",
@@ -27,6 +29,7 @@ export const documentTools = {
     warnings: "Matnni ajratishdagi cheklovlar", emptyHistory: "Birinchi tekshiruvdan so‘ng hisobot shu yerda ko‘rinadi.", actions: "Hisobot amallari",
   },
   en: {
+    clean: "Remove metadata", cleanHint: "Prepare a copy without hidden file details.",
     library: "My documents", create: "Create a document", createHint: "Draft a document from a template",
     check: "Check a document", checkHint: "Find risks, deadlines and terms worth clarifying.",
     compare: "Compare documents", compareHint: "See exactly what changed and what it means for each party.",

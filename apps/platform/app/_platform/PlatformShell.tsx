@@ -111,7 +111,10 @@ const lawyerClientNav = [
   ["consultations?view=tasks", CalendarCheck2, "Задачи", "Vazifalar", "Tasks"],
 ] as const;
 
+const cleanDocument = ["documents/clean", ShieldCheck, "Очистить метаданные", "Metama’lumotlarni tozalash", "Remove metadata", "DOCX JPEG PNG EXIF GPS"] as const;
+
 const lawyerPracticeNav = [
+  cleanDocument,
   ["calendar", CalendarDays, "Календарь", "Kalendar", "Calendar"],
   ["profile", UserRound, "Публичный профиль", "Ommaviy profil", "Public profile"],
   ["settings", Settings, "Настройки", "Sozlamalar", "Settings"],
@@ -128,6 +131,7 @@ const documentNav = [
     "Versiyalarni solishtirish",
     "Compare versions",
   ],
+  cleanDocument,
   ["contacts", BookUser, "Контакты", "Kontaktlar", "Contacts", "Адресная книга Manzillar Address book"],
 ] as const;
 
@@ -268,7 +272,7 @@ export function PlatformShell({
     const href = `${base}/${route}`;
     const matchesRoute = pathname === href || pathname.startsWith(`${href}/`);
     if (!matchesRoute) return false;
-    if (!query) return route !== "documents" || !pathname.startsWith(`${href}/comparisons`);
+    if (!query) return route !== "documents" || (!pathname.startsWith(`${href}/comparisons`) && pathname !== `${href}/clean`);
     const expectedParams = new URLSearchParams(query);
     return Array.from(expectedParams.entries()).every(
       ([key, value]) => searchParams.get(key) === value,
