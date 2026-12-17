@@ -185,9 +185,15 @@ def catalog_rows(payload):
         ref = document(link['href'])
         if ref:
             row = link.find_parent('tr')
+            cells = row.find_all('td', recursive=False) if row else []
+            title = link.get_text(' ', strip=True)
+            metadata = row.get_text(' ', strip=True) if row else title
+            # The first cell in the five-column Word export is a moving row number.
+            if len(cells) == 5 and cells[0].get_text(strip=True).isdigit() and link.find_parent('td') is cells[-1]:
+                metadata = ' '.join(value for cell in cells[1:] if (value := cell.get_text(' ', strip=True)))
+                title = cells[2].get_text(' ', strip=True) or title
             rows[ref['source']] = {**ref, 'publisher_url': link['href'],
-                                   'title': link.get_text(' ', strip=True),
-                                   'metadata': row.get_text(' ', strip=True) if row else link.get_text(' ', strip=True)}
+                                   'title': title, 'metadata': metadata}
     return list(rows.values())
 
 

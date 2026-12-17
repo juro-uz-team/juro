@@ -263,7 +263,13 @@ JURO's current approval of a lawyer to provide professional services on the plat
 The workspace for following official Lex.uz publication updates and browsing the Indexed Official Corpus. Each update links to the official act and identifies when the corresponding edition is available to read in JURO.
 
 **Publication Update**:
-A new official publication or an observed change to a publisher’s record for an act. A correction to the publication record is identified as such, and any claim about a change to the legal text requires evidence from the editions concerned.
+A new official publication or an observed change to a publisher’s record for an act. Reordering a catalogue or providing a second way to view the same publication creates no new Publication Update. A change to legal text requires evidence from the editions concerned.
+
+**Catalogue Check**:
+A comparison of the publisher’s document inventories across all supported languages. Its date describes when the listings were checked. Individual editions can still be awaiting preparation.
+
+**Edition Parity**:
+Agreement between the available JURO edition and the corresponding publisher text, including its attachments, at a recorded observation time. Unavailable or incompletely read material leaves parity unresolved.
 
 **Global Search**:
 The tenant-scoped discovery surface for finding existing workspace items and available sources. It is distinct from the Source Ladder used to produce a Legal Answer.

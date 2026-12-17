@@ -11,7 +11,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from .maintenance import DAY, MaintenanceCoordinator, MaintenanceStore, SourceObservations, content_identity, edition_on_or_after
-from .publisher import document
+from .publisher import catalog_rows, document
 from .media import Media
 from .maintenance_package import checked_input, cumulative_works, select_rows, write_package
 from .maintenance_vectors import EmbeddingCache, fill
@@ -118,6 +118,11 @@ class MaintenanceTests(unittest.TestCase):
                 'url': f'https://lex.uz/docs/{identifier + 1}', 'raw_hash': 'a' * 64, 'id': str(identifier),
             })
         self.assertEqual(maintenance.planned(), {'https://lex.uz/docs/1', 'https://lex.uz/docs/2'})
+        db.execute("INSERT INTO attempted_sources VALUES ('https://lex.uz/docs/1', ?)", (10 * DAY,))
+        with patch('scripts.lexuz_acquisition.maintenance.time.time', return_value=10 * DAY + 1):
+            self.assertEqual(maintenance.planned(), {'https://lex.uz/docs/2', 'https://lex.uz/docs/3'})
+        with patch('scripts.lexuz_acquisition.maintenance.time.time', return_value=11 * DAY):
+            self.assertIn('https://lex.uz/docs/1', maintenance.planned())
         first = maintenance.begin(1795449600)
         self.assertEqual(maintenance.begin(1795449600), first)
         following = maintenance.begin(1795449600 + DAY)
@@ -127,6 +132,14 @@ class MaintenanceTests(unittest.TestCase):
         self.assertTrue(verification[2])
         self.assertTrue(first[2])
         self.assertTrue(edition_on_or_after('24.11.2026 12', 1795449600))
+
+    def test_catalogue_ignores_export_position_and_preserves_document_numbers(self):
+        def item(position, number):
+            return catalog_rows(f'<table><tr><td>{position}</td><td>{number}</td><td>Act title</td>'
+                                '<td>Today</td><td><a href="/docs/-11">URL</a></td></tr></table>'.encode())[0]
+        self.assertEqual(item(1, 22), item(400, 22))
+        self.assertNotEqual(item(1, 22)['metadata'], item(1, 23)['metadata'])
+        self.assertEqual(item(1, 22)['title'], 'Act title')
 
     def test_daily_catalogue_updates_and_rotates_attempts_even_without_changes(self):
         day = '2026-11-24'
@@ -141,7 +154,9 @@ class MaintenanceTests(unittest.TestCase):
             coordinator = MaintenanceCoordinator(store, None, observations, day, False)
             coordinator._catalogue_update({'url': 'https://lex.uz/docs/11', 'source': '11', 'edition': None},
                                           'signature', None, False)
+            coordinator._catalogue_update(document('/pdfs/11'), 'signature', None, False)
             self.assertEqual(db.execute('SELECT kind FROM updates').fetchall(), [('new_act',)])
+            self.assertEqual(coordinator.export_result(True)['unresolved_material'], 2)
             self.assertEqual(coordinator.finish({'state': 'observed', 'unresolved_count': 0,
                                                  'unresolved_material': 0})['state'], 'observed')
             self.assertEqual(db.execute('SELECT url FROM attempted_sources').fetchall(), [('https://lex.uz/docs/10',)])

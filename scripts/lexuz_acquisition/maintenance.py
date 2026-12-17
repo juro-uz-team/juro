@@ -91,6 +91,8 @@ class SourceObservations:
                 kind TEXT NOT NULL, edition TEXT, work TEXT
             );
             CREATE TABLE IF NOT EXISTS changed_works (day TEXT NOT NULL, work TEXT NOT NULL, PRIMARY KEY(day,work));
+            CREATE TABLE IF NOT EXISTS hidden_updates (id TEXT PRIMARY KEY, reason TEXT NOT NULL);
+            CREATE INDEX IF NOT EXISTS updates_by_work ON updates(day,work,kind);
             CREATE TABLE IF NOT EXISTS attachments (id TEXT PRIMARY KEY, digest TEXT NOT NULL);
             CREATE TABLE IF NOT EXISTS catchup_handoff (id INTEGER PRIMARY KEY CHECK(id=1), activated REAL NOT NULL);
             CREATE TABLE IF NOT EXISTS material_repairs (day TEXT PRIMARY KEY, attempted REAL NOT NULL);
@@ -140,8 +142,10 @@ class SourceObservations:
         count = self.db.execute('SELECT count(*) FROM observations WHERE edition IS NULL').fetchone()[0]
         return {row[0] for row in self.db.execute("""
             SELECT o.url FROM observations o LEFT JOIN attempted_sources a ON a.url=o.url
-            WHERE o.edition IS NULL ORDER BY max(o.checked,coalesce(a.attempted,0)),o.url LIMIT ?
-        """, (math.ceil(count / 7),))}
+            WHERE o.edition IS NULL
+            ORDER BY CASE WHEN a.attempted>o.checked AND a.attempted>? THEN 1 ELSE 0 END,
+                     o.checked,o.url LIMIT ?
+        """, (time.time() - DAY, math.ceil(count / 7),))}
 
     def catalogue_change(self, language, item):
         prior = self.db.execute('SELECT signature FROM catalog WHERE language=? AND source=?',
@@ -199,7 +203,7 @@ class MaintenanceCoordinator(Coordinator):
     def export_result(self, bounded):
         unresolved = self.store.db.execute("SELECT count(*) FROM work WHERE state NOT IN ('done','excluded')").fetchone()[0]
         material = self.store.db.execute("""SELECT count(*) FROM work
-            WHERE state IN ('blocked','deferred','acquired') AND kind IN ('document','asset','member')""").fetchone()[0]
+            WHERE state NOT IN ('done','excluded') AND kind IN ('document','asset','member')""").fetchone()[0]
         return {'state': 'blocked' if unresolved else 'observed', 'unresolved_count': unresolved,
                 'unresolved_material': material, 'timeBudgetReached': self.status == 'time_budget_reached'}
 
@@ -222,11 +226,12 @@ class MaintenanceCoordinator(Coordinator):
 
     def _catalogue_update(self, item, signature, work, known):
         kind = 'metadata_changed' if known else 'new_act'
-        identity = digest(encoded([item['url'], signature, self.day])) if known else digest(encoded([item['url'], 'new_act']))
+        public_url = f"https://lex.uz/docs/{item['source']}"
+        identity = digest(encoded([item['url'], signature, self.day])) if known else digest(encoded([public_url, 'new_act']))
         db = self.observations.db
         with db:
             db.execute('INSERT OR IGNORE INTO updates VALUES (?,?,?,?,?,?,?,?,?,?)', (
-                identity, self.day, item['source'], f"https://lex.uz/docs/{item['source']}", time.time(),
+                identity, self.day, item['source'], public_url, time.time(),
                 item.get('title') or f"Lex.uz · {item['source']}", None, kind, item['edition'],
                 work,
             ))
@@ -278,7 +283,8 @@ class MaintenanceCoordinator(Coordinator):
                 self.record_observation(row, changed_attachments, corrected_records)
             if repair:
                 prior = json.loads(db.execute('SELECT report FROM runs WHERE day=?', (self.day,)).fetchone()[0])
-                prior.update(unresolved=report['unresolved_count'], unresolvedMaterial=report['unresolved_material'])
+                prior.update(unresolved=report['unresolved_count'], unresolvedMaterial=report['unresolved_material'],
+                             acquisitionState=report['state'], timeBudgetReached=report.get('timeBudgetReached', False))
                 db.execute('UPDATE runs SET report=? WHERE day=?', (encoded(prior), self.day))
                 db.execute('INSERT OR REPLACE INTO material_repairs VALUES (?,?)', (self.day, now))
                 return prior
@@ -312,6 +318,8 @@ class MaintenanceCoordinator(Coordinator):
         prepared = json.loads(self.store.read_object(row['prepared_key']))
         if prepared.get('publisher_alias') or str(prepared.get('source')) != ref['source']:
             return
+        if not ref['edition']:
+            db.execute('DELETE FROM attempted_sources WHERE url=?', (ref['url'],))
         title = prepared.get('title') or f"Lex.uz · {ref['source']}"
         language = prepared.get('content_language') or next((unit.get('language') for unit in prepared.get('units', [])
                                                              if unit.get('language')), None)
@@ -319,7 +327,8 @@ class MaintenanceCoordinator(Coordinator):
         content_hash = content_identity(prepared)
         update = None
         attachment_changed = (ref['source'], ref['edition']) in changed_attachments
-        catalog_event = db.execute("SELECT 1 FROM updates WHERE day=? AND work=? AND kind='metadata_changed'",
+        catalog_event = db.execute("""SELECT 1 FROM updates u WHERE day=? AND work=? AND kind='metadata_changed'
+            AND NOT EXISTS (SELECT 1 FROM hidden_updates h WHERE h.id=u.id)""",
                                    (self.day, row['id'])).fetchone()
         record_changed = (ref['source'], ref['edition']) in corrected_records or catalog_event is not None
         text_changed = old is not None and old[1] != row['raw_hash'] and old[2] != content_hash
@@ -339,9 +348,9 @@ class MaintenanceCoordinator(Coordinator):
         elif record_changed and not catalog_event:
             update = 'metadata_changed'
         if update:
-            identity = digest(encoded([ref['url'], 'new_act'])) if update == 'new_act' else (
-                digest(encoded([ref['url'], update, content_hash, observed])))
             public_url = ref['url'].replace('/pdfs/', '/docs/', 1)
+            identity = digest(encoded([public_url, 'new_act'])) if update == 'new_act' else (
+                digest(encoded([ref['url'], update, content_hash, observed])))
             db.execute('INSERT OR IGNORE INTO updates VALUES (?,?,?,?,?,?,?,?,?,?)',
                        (identity, self.day, ref['source'], public_url, observed, title, language,
                         update, ref['edition'], row['id']))
@@ -402,7 +411,8 @@ def main():
         root = args.root / day
         with MaintenanceStore(root) as store:
             if day.endswith(VERIFICATION_SUFFIX) and not store.setting('inventory_started'):
-                store.set('preparation_workers', 2)
+                # Keep a document lane available while a scanned annex is being processed.
+                store.set('preparation_workers', 3)
                 store.set('discovery_workers', 0)
             OCR_CONFIG['device'] = args.ocr_device
             runner = MaintenanceCoordinator(store, Media(root, args.model_root, args.tessdata, args.tesseract, device=args.ocr_device),
@@ -426,7 +436,7 @@ def main():
             else:
                 report = runner.finish(asyncio.run(runner.run(bounded=True)))
             print(encoded(report), flush=True)
-            if report['state'] not in ('observed', 'inventory_incomplete'):
+            if report['state'] != 'observed':
                 raise SystemExit(1)
 
 

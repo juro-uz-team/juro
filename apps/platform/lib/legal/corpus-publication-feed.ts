@@ -27,6 +27,8 @@ export async function syncCorpusPublicationFeed(pool: Pool, path: string) {
     journal.exec("BEGIN");
     const baseline = hash.parse(journal.prepare("SELECT pin FROM baseline").get()?.pin);
     const activation = journal.prepare("SELECT activated FROM catchup_handoff WHERE id=1").get()?.activated;
+    const visibility = journal.prepare("SELECT 1 FROM sqlite_master WHERE type='table' AND name='hidden_updates'").get()
+      ? "AND NOT EXISTS (SELECT 1 FROM hidden_updates h WHERE h.id=u.id)" : "";
     const client = await pool.connect();
     try {
       await client.query("BEGIN");
@@ -41,7 +43,7 @@ export async function syncCorpusPublicationFeed(pool: Pool, path: string) {
       let summarySent = checkpoint.rows[0]?.catchup_summary_sent ?? false;
       const entries = journal.prepare(`SELECT u.rowid AS sequence,u.id,u.source,u.url,u.title,u.language,
         u.kind,u.observed,u.work,r.catchup FROM updates u JOIN runs r ON r.day=u.day
-        WHERE u.rowid>? ORDER BY u.rowid LIMIT 500`).all(sequence);
+        WHERE u.rowid>? ${visibility} ORDER BY u.rowid LIMIT 500`).all(sequence);
       for (const raw of entries) {
         const entry = updateSchema.parse(raw);
         const source = classifyLegalSourceUrl(entry.url);
@@ -63,7 +65,7 @@ export async function syncCorpusPublicationFeed(pool: Pool, path: string) {
         WHERE json_extract(report,'$.verification') IS NULL OR
           (json_extract(report,'$.verification')=1 AND json_extract(report,'$.state')='observed')` : ""}`).get()?.latest;
       const catchup = typeof activation === "number" ? journal.prepare(`SELECT count(id) AS total,
-        coalesce(max(rowid),0) AS lastSequence FROM updates WHERE observed<=?`).get(activation) : undefined;
+        coalesce(max(rowid),0) AS lastSequence FROM updates u WHERE observed<=? ${visibility}`).get(activation) : undefined;
       if (!summarySent && typeof activation === "number" && catchup && typeof catchup.lastSequence === "number"
         && sequence >= catchup.lastSequence && typeof catchup.total === "number") {
         await enqueueCatchupSummary(client, baseline, catchup.total, new Date(activation * 1_000).toISOString());

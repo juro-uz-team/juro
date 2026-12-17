@@ -1,4 +1,5 @@
 import type { SqlStatement } from "../../../../lib/storage/database";
+import { corpusDatabase } from "../../../../lib/storage/connection";
 import { assertSafeWrite, requireApiUser, withApiErrors } from "../../../../lib/document-builder/auth/api";
 import { isoNow, parseJson } from "../../../../lib/document-builder/storage/db";
 import { requireDatabase, runtimeEnv } from "../../../../lib/document-builder/storage/runtime";
@@ -136,8 +137,24 @@ export const GET = withApiErrors(async function GET(request: Request) {
          AND run_type IN ('metadata_monitor','metadata_retry','manual_metadata_monitor')
        ORDER BY started_at DESC LIMIT 1`,
     ).bind(runtimeEnv().APP_ENV),
-    db.prepare("SELECT max(last_success_at) AS checked FROM corpus_publication_checkpoint"),
+    db.prepare("SELECT last_success_at AS checked, catchup_summary_sent AS caughtUp FROM corpus_publication_checkpoint ORDER BY last_success_at DESC NULLS LAST LIMIT 1"),
   ]);
+  const checkpoint = corpusCheck.results[0] as { checked?: string | null; caughtUp?: boolean } | undefined;
+  const works = updates.results.slice(0, pageSize).flatMap(raw => {
+    const work = (raw as Record<string, unknown>).corpusWork;
+    return typeof work === "string" ? [work] : [];
+  });
+  const readable = new Set<string>();
+  if (works.length) {
+    try {
+      const registered = await corpusDatabase().pool.query<{ work: string }>(
+        "SELECT work FROM storage.corpus_publication_sources WHERE work=ANY($1::text[])", [works]);
+      for (const row of registered.rows) readable.add(row.work);
+    } catch {
+      // The publisher feed remains usable when the separate corpus database is unavailable.
+      console.warn("Monitoring could not check edition availability");
+    }
+  }
   const rawPreference = preference.results[0] as Record<string, unknown> | undefined;
   const parsedPreference = rawPreference ? {
     ...rawPreference,
@@ -184,6 +201,7 @@ export const GET = withApiErrors(async function GET(request: Request) {
           id: String(item.id),
           officialUrl: String(item.officialUrl || ""),
           sourceStatus: "metadata",
+          readerAvailable: readable.has(String(item.corpusWork)),
           sourceLastCheckedAt: String(item.sourceLastCheckedAt || ""),
           title: String(item.title || "Lex.uz"),
           summary: null,
@@ -198,7 +216,7 @@ export const GET = withApiErrors(async function GET(request: Request) {
           sourceTitle: String(item.sourceTitle || item.title || "Lex.uz"),
           sourceIdentifier: item.sourceIdentifier ? String(item.sourceIdentifier) : null,
           sourceRevisionDate: item.sourceRevisionDate ? String(item.sourceRevisionDate) : null,
-          originalLanguage: String(item.originalLanguage || "ru"),
+          originalLanguage: String(item.originalLanguage || ""),
         };
       })
       .filter((item) => {
@@ -217,7 +235,8 @@ export const GET = withApiErrors(async function GET(request: Request) {
       controlledBeta: false,
       emailConfigured: Boolean(env.RESEND_API_KEY && env.EMAIL_FROM),
       lastCheckedAt: freshness.latestCheckedAt,
-      lastCorpusCheckedAt: (corpusCheck.results[0] as { checked?: string | null } | undefined)?.checked ?? null,
+      lastCorpusCheckedAt: checkpoint?.checked ?? null,
+      catchupPending: checkpoint?.caughtUp === false,
       verifiedSourceCount: freshness.freshSourceCount,
       freshness,
       trustedSourceCount: freshness.trustedSourceCount,

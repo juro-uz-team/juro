@@ -20,7 +20,8 @@ import {
   RefreshCw,
   Save,
   Scale,
-  ShieldCheck,
+  BookOpen,
+  Clock3,
   UserRound,
 } from "lucide-react";
 import Link from "next/link";
@@ -64,6 +65,7 @@ type MonitoringStatus = {
   integration: "disabled" | "active" | "degraded";
   lastCheckedAt: string | null;
   lastCorpusCheckedAt?: string | null;
+  catchupPending?: boolean;
   lastRun: { status: string } | null;
 };
 type LegislationUpdate = {
@@ -86,6 +88,7 @@ type LegislationUpdate = {
   sourceStatus: string;
   changeType: string;
   corpusWork?: string | null;
+  readerAvailable?: boolean;
 };
 
 const copy = {
@@ -360,9 +363,12 @@ export function MonitoringClient({ locale, accountType }: { locale: PlatformLoca
         <nav className="monitoring-nav" aria-label={t.title}>
           <button type="button" aria-pressed={mode === "updates"} onClick={() => setMode("updates")}><CalendarClock aria-hidden="true" />{labels.updates}</button>
           <button type="button" aria-pressed={mode === "corpus"} onClick={() => setMode("corpus")}><Library aria-hidden="true" />{labels.corpus}</button>
-          {lastCheck && <small><ShieldCheck aria-hidden="true" />
+          {lastCheck && <small><Clock3 aria-hidden="true" />
             {status.lastCorpusCheckedAt ? labels.catalogueCheck : t.lastCheck} · {formatDate(lastCheck, locale, true)}</small>}
         </nav>
+        {status.catchupPending && <div className="monitoring-catchup" role="status">
+          <RefreshCw aria-hidden="true" />{labels.catchingUp}
+        </div>}
         <dialog className="monitoring-dialog" aria-labelledby="monitoring-preferences-heading" ref={settings}>
         <form className="monitoring-settings" onSubmit={save}>
           <div className="monitoring-section-heading"><div><h2 id="monitoring-preferences-heading">{t.preferences}</h2><p>{t.preferencesHint}</p></div><button className="monitoring-button" type="button" onClick={() => settings.current?.close()}>{labels.close}</button></div>
@@ -413,7 +419,7 @@ export function MonitoringClient({ locale, accountType }: { locale: PlatformLoca
                 <button className="monitoring-button monitoring-search" type="submit">{labels.search}</button>
               </form>
               <div className="monitoring-results" key={JSON.stringify([query, changeType, page])}>
-              {!loading && !loadFailed && !status.lastCorpusCheckedAt && status.integration !== "active" && <p className="monitoring-feed-note">
+              {!loading && !loadFailed && status.integration !== "active" && <p className="monitoring-feed-note">
                 {status.integration === "disabled" ? t.integrationOff : status.lastRun?.status === "failed" ? t.runFailed : t.integrationPending}
               </p>}
               {loading ? <p className="monitoring-loading" role="status"><LoaderCircle className="spin" aria-hidden="true" />{t.loading}</p>
@@ -427,6 +433,10 @@ export function MonitoringClient({ locale, accountType }: { locale: PlatformLoca
                       setSelected(update);
                     }}>
                       <span><small>{updateType(update.changeType)}</small><strong title={update.title}>{update.title}</strong></span>
+                      <span className="monitoring-availability" data-readable={Boolean(update.readerAvailable)}>
+                        {update.readerAvailable ? <BookOpen aria-hidden="true" /> : <ExternalLink aria-hidden="true" />}
+                        {update.readerAvailable ? labels.readable : "Lex.uz"}
+                      </span>
                       <ChevronRight aria-hidden="true" />
                     </button>
                   </div>;
@@ -472,7 +482,7 @@ function UpdateCard({ update, locale, workspaceId, headingRef }: {
       {update.effectiveAt && <div><dt>{t.effective}</dt><dd>{formatDate(update.effectiveAt, locale)}</dd></div>}
       {update.sourceRevisionDate && <div><dt>{labels.edition}</dt><dd>{formatDate(update.sourceRevisionDate, locale)}</dd></div>}
       <div><dt>{labels.observed}</dt><dd>{formatDate(update.publishedAt, locale, true)}</dd></div>
-      <div><dt>{t.original}</dt><dd>{update.originalLanguage.toUpperCase()}</dd></div>
+      {update.originalLanguage && <div><dt>{t.original}</dt><dd>{update.originalLanguage.toUpperCase()}</dd></div>}
     </dl>
     {update.changeSummary && <section><h4>{t.changed}</h4><p>{update.changeSummary}</p></section>}
     {update.recommendedAction && <section><h4>{t.action}</h4><p>{update.recommendedAction}</p></section>}

@@ -162,10 +162,27 @@ def write_package(store, selected, waiting, destination, provenance=None):
         member_hash = hashlib.sha256()
         member_bytes = members = 0
         with closing(duckdb.connect(str(Path(temporary) / 'projection.duckdb'))) as db:
+            # Leave room for compressed frames, document preparation and the Node input writer.
+            db.execute("SET threads=1; SET memory_limit='2GB'")
             db.execute("""CREATE TABLE members (ordinal BIGINT, chunk BLOB, input_hash BLOB, work VARCHAR);
                 CREATE TABLE inputs (input_hash BLOB PRIMARY KEY, input VARCHAR, tokens INTEGER);
                 CREATE TABLE mappings (original_hash BLOB PRIMARY KEY, input_hash BLOB, locator VARCHAR)""")
-            db.begin()
+            batch = []
+
+            def flush():
+                if not batch:
+                    return
+                ordinals, candidates, originals, works, hashes, inputs, tokens, locators = zip(*batch)
+                db.begin()
+                db.execute('INSERT INTO members SELECT unnest(?),unnest(?),unnest(?),unnest(?)',
+                           (ordinals, candidates, originals, works))
+                db.execute('INSERT INTO inputs SELECT unnest(?),unnest(?),unnest(?) ON CONFLICT DO NOTHING',
+                           (hashes, inputs, tokens))
+                db.execute('INSERT INTO mappings SELECT unnest(?),unnest(?),unnest(?) ON CONFLICT DO NOTHING',
+                           (originals, hashes, locators))
+                db.commit()
+                batch.clear()
+
             try:
                 rows = sorted(selected.items()) if isinstance(selected, dict) else selected
                 for work, (row, data) in rows:
@@ -197,19 +214,14 @@ def write_package(store, selected, waiting, destination, provenance=None):
                                +json.dumps(work, ensure_ascii=False)+'}\n').encode()
                         member_hash.update(raw)
                         member_bytes += len(raw)
-                        db.execute('INSERT INTO members VALUES (?,?,?,?)', (members, candidate, original, work))
-                        db.execute('INSERT INTO inputs VALUES (?,?,?) ON CONFLICT DO NOTHING',
-                                   (compact, entry['compactInput'], entry['compactTokens']))
-                        db.execute('INSERT INTO mappings VALUES (?,?,?) ON CONFLICT DO NOTHING',
-                                   (original, compact, locator))
+                        batch.append((members, candidate, original, work, compact, entry['compactInput'],
+                                      entry['compactTokens'], locator))
                         members += 1
-                        # Bound uncommitted rows in the private projection before publishing the whole package.
-                        if members % PROJECTION_BATCH_SIZE == 0:
-                            db.commit()
-                            db.begin()
+                        if len(batch) >= PROJECTION_BATCH_SIZE:
+                            flush()
+                flush()
                 for writer in writers.values():
                     writer.close()
-                db.commit()
             finally:
                 for writer in writers.values():
                     writer.abort()
@@ -286,17 +298,22 @@ def _cumulative_works(root, journal, unresolved, prepare):
                 row = store.db.execute("SELECT * FROM work WHERE kind='taxonomy' AND state='done' AND prepared_key IS NOT NULL").fetchone()
                 if row:
                     taxonomy = (row['id'], (row, json.loads(store.read_object(row['prepared_key']))))
-            records = [source for (work,) in roots if (source := store.get(work)) is not None]
-            records.sort(key=lambda row: (json.loads(row['receipt']).get('observed', 0), row['id']), reverse=True)
-            for source in records:
-                work = source['id']
-                if source is None or source['url'] in seen_urls:
+            records = []
+            for (work,) in roots:
+                source = store.get(work)
+                if source is None:
+                    unresolved.append(work)
+                    continue
+                records.append((json.loads(source['receipt']).get('observed', 0), work, source['url']))
+            records.sort(reverse=True)
+            for _, work, url in records:
+                if url in seen_urls:
                     continue
                 selected, waiting = _select_rows(store, [work], prepare)
                 unresolved.extend(waiting)
                 if not selected:
                     continue
-                seen_urls.add(source['url'])
+                seen_urls.add(url)
                 for key, item in selected.items():
                     if key not in seen_works:
                         seen_works.add(key)

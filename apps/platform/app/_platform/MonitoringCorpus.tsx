@@ -16,7 +16,8 @@ export const monitoringLabels = {
     language: "Язык", category: "Классификатор Lex.uz", edition: "Редакция",
     loading: "Загрузка…", unavailable: "Не удалось загрузить законодательство.", retry: "Повторить",
     source: "Открыть на Lex.uz", pdf: "Открыть оригинал на Lex.uz", more: "Продолжить чтение", gaps: "Некоторые части доступны на Lex.uz.",
-    preparing: "Полный текст готовится", observed: "Обнаружено", catalogueCheck: "Сверка каталога",
+    preparing: "Эта редакция пока недоступна в JURO. Откройте оригинал на Lex.uz.", observed: "Обнаружено", catalogueCheck: "Сверка каталога",
+    readable: "Читать в JURO", catchingUp: "Обновляем тексты. Последнюю редакцию можно проверить на Lex.uz.",
   },
   uz: {
     settings: "Bildirishnomalar",
@@ -27,7 +28,8 @@ export const monitoringLabels = {
     language: "Til", category: "Lex.uz tasnifi", edition: "Tahrir",
     loading: "Yuklanmoqda…", unavailable: "Qonunchilikni yuklab bo‘lmadi.", retry: "Qayta urinish",
     source: "Lex.uz’da ochish", pdf: "Asl hujjatni Lex.uz’da ochish", more: "O‘qishda davom etish", gaps: "Ayrim qismlar faqat Lex.uz’da mavjud.",
-    preparing: "To‘liq matn tayyorlanmoqda", observed: "Aniqlangan sana", catalogueCheck: "Katalog tekshiruvi",
+    preparing: "Bu tahrir hozircha JURO’da mavjud emas. Asl hujjatni Lex.uz’da oching.", observed: "Aniqlangan sana", catalogueCheck: "Katalog tekshiruvi",
+    readable: "JURO’da o‘qish", catchingUp: "Matnlar yangilanmoqda. Eng so‘nggi tahrirni Lex.uz’da tekshiring.",
   },
   en: {
     settings: "Notifications",
@@ -38,7 +40,8 @@ export const monitoringLabels = {
     language: "Language", category: "Lex.uz category", edition: "Edition",
     loading: "Loading…", unavailable: "The corpus could not be loaded.", retry: "Try again",
     source: "Open on Lex.uz", pdf: "Open original on Lex.uz", more: "Continue reading", gaps: "Some sections are available on Lex.uz.",
-    preparing: "Full text is being prepared", observed: "Observed", catalogueCheck: "Catalogue checked",
+    preparing: "This edition is not yet available in JURO. Open the original on Lex.uz.", observed: "Observed", catalogueCheck: "Catalogue checked",
+    readable: "Read in JURO", catchingUp: "Texts are being updated. Check Lex.uz for the latest edition.",
   },
 } as const;
 
@@ -159,8 +162,10 @@ export function CorpusText({ entry, locale, workspaceId, fromUpdate = false }: {
   useEffect(() => {
     const controller = new AbortController();
     requestCorpus<Act>(workspaceId, new URLSearchParams({ work: entry.work, offset: String(offset) }), controller.signal)
-      .then(result => setAct(previous => offset === 0 || !previous ? result
-        : { ...result, units: [...previous.units, ...result.units] }))
+      .then(result => {
+        if (!controller.signal.aborted) setAct(previous => offset === 0 || !previous ? result
+          : { ...result, extractionGaps: previous.extractionGaps || result.extractionGaps, units: [...previous.units, ...result.units] });
+      })
       .catch(error => {
         if (controller.signal.aborted) return;
         setMissing(error instanceof Error && error.message === "CORPUS_SOURCE_MISSING");
@@ -170,8 +175,9 @@ export function CorpusText({ entry, locale, workspaceId, fromUpdate = false }: {
   }, [entry.work, offset, retry, workspaceId]);
   const loading = !failed && (!act || act.nextOffset === offset);
   return <>
-    {act?.pdfUrl && <a className="monitoring-source" href={act.pdfUrl} target="_blank" rel="noopener noreferrer"><ExternalLink aria-hidden="true" />{t.pdf}</a>}
-    {!act?.pdfUrl && (!fromUpdate || act || failed) && <a className="monitoring-source" href={entry.url} target="_blank" rel="noopener noreferrer"><ExternalLink aria-hidden="true" />{t.source}</a>}
+    <a className="monitoring-source" href={act?.pdfUrl ?? entry.url} target="_blank" rel="noopener noreferrer">
+      <ExternalLink aria-hidden="true" />{act?.pdfUrl ? t.pdf : t.source}
+    </a>
     {!act?.pdfUrl && act?.extractionGaps && <p className="monitoring-feed-note">{t.gaps}</p>}
     {act?.pdfLinks?.map((url, index, files) => <a key={url} className="monitoring-source" href={url} target="_blank" rel="noopener noreferrer">
       <ExternalLink aria-hidden="true" />{t.pdf}{files.length > 1 ? ` · ${index + 1}` : ""}</a>)}
