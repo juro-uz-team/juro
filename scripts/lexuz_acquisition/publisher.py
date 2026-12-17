@@ -100,7 +100,14 @@ def language(text, declared=None):
     # inside otherwise supported prose. Greek words still require an unsupported
     # language route. This affects attribution only; source text stays verbatim.
     # Doubled particle symbols also occur in compounds such as αα-потенциалами.
-    script_text = re.sub(r'(?<![\u0370-\u03ff])([α-ωΑ-Ω])\1(?=-[A-Za-zА-Яа-яЁёЎўҚқҒғҲҳ])', ' ', text)
+    # Engineering standards use styled Greek variables, pairs for changes
+    # in a quantity and a double-prime symbol for seconds of arc. Only
+    # normalize the classification copy. Never rewrite a provision or locator.
+    script_text = re.sub(r'[\U0001d400-\U0001d7ff]', lambda m: unicodedata.normalize('NFKC', m[0]), text)
+    script_text = re.sub(r'(?<=\d)ʺ', ' ', script_text)
+    script_text = re.sub(r'(?<![\u0370-\u03ff])(?:Δ[γδ](?=\s*[-–—=]|ut\b|ут\b)'
+                         r'|Δσ(?=\s*sp(?:i|\d+))|αμ(?=\s*s\s+ρ\s+\d))|(?<=\d)πν(?=\))', ' ', script_text)
+    script_text = re.sub(r'(?<![\u0370-\u03ff])([α-ωΑ-Ω])\1(?=-[A-Za-zА-Яа-яЁёЎўҚқҒғҲҳ])', ' ', script_text)
     # Publisher Roman numerals II/III sometimes use Greek capital iota glyphs.
     script_text = re.sub(r'(?<!\w)Ι{2,3}(?!\w)', ' ', script_text)
     script_text = re.sub(r'(?<![\u0370-\u03ff])[\u0370-\u03ff](?![\u0370-\u03ff])', ' ', script_text)

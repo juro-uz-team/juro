@@ -11,7 +11,7 @@ from types import SimpleNamespace
 from unittest.mock import patch
 
 from .maintenance import DAY, MaintenanceCoordinator, MaintenanceStore, SourceObservations, content_identity, edition_on_or_after
-from .publisher import catalog_rows, document
+from .publisher import catalog_rows, document, language, refresh_rejected_language
 from .media import Media
 from .maintenance_package import checked_input, cumulative_works, select_rows, write_package
 from .maintenance_vectors import EmbeddingCache, fill
@@ -19,6 +19,19 @@ from .store import Store, digest
 
 
 class MaintenanceTests(unittest.TestCase):
+    def test_math_variables_do_not_exclude_engineering_provisions(self):
+        items = ['Δγ — quvurning vertikal siljishi oʻlchami', '𝑅=𝛿/𝜆 (1)', 'Δδut ning kamayishi',
+                 'qalinligi 𝜎 𝑠𝑝 va (9πν)', 'burchak 1ʺ; 2ʺ; 5ʺ.', '𝛥𝜎 𝑠𝑝𝑖 va 𝛼𝜇 𝑠 𝜌 1', '(2)']
+        result = {'language': {'language': 'unsupported'}, 'units': [
+            {'text': text, 'language': 'unsupported', 'locator': str(i)} for i, text in enumerate(items)]}
+        refresh_rejected_language(result)
+        self.assertEqual([unit['text'] for unit in result['units']], items)
+        self.assertEqual([unit['locator'] for unit in result['units']], [str(i) for i in range(len(items))])
+        self.assertTrue(all(unit['language'] == 'uz-Latn' for unit in result['units']))
+        self.assertEqual(language('Δδут нинг камайиши', 'uz-Cyrl')['language'], 'uz-Cyrl')
+        for prose in ('Διάταξη', 'κριτήριο', '𝛿𝜆', 'المادة'):
+            self.assertEqual(language(prose, 'uz-Latn')['language'], 'unsupported')
+
     def test_orientation_uses_the_provisioned_tesseract_data(self):
         from PIL import Image
         with tempfile.TemporaryDirectory() as temporary:
