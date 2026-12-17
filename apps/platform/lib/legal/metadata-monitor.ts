@@ -131,16 +131,20 @@ export async function runLexMetadataMonitor(
     let changed = 0;
     for (const entry of entries) {
       const title = safeTitle(entry.title, entry.reference.canonicalId);
+      // Lex.uz fills the clock in every pubDate with the feed generation time.
+      const publicationDay = entry.publishedAt?.slice(0, 10) ?? "";
       const fingerprint = await sha256([
         entry.reference.canonicalUrl,
         title,
-        entry.publishedAt ?? "",
+        publicationDay,
       ].join("\n"));
       const existing = await env.DB.prepare(
-        `SELECT id,fingerprint FROM legal_monitoring_metadata WHERE canonical_url=? LIMIT 1`,
-      ).bind(entry.reference.canonicalUrl).first<{ id: string; fingerprint: string }>();
+        `SELECT id,act_title AS title,revision_date AS published FROM legal_monitoring_metadata WHERE canonical_url=? LIMIT 1`,
+      ).bind(entry.reference.canonicalUrl).first<{ id: string; title: string; published: string | null }>();
       const metadataId = existing?.id ?? crypto.randomUUID();
-      const isChanged = Boolean(existing && existing.fingerprint !== fingerprint);
+      // Compare the stored fields so upgrading from full timestamps emits no correction.
+      const isChanged = Boolean(existing && (existing.title !== title
+        || (existing.published?.slice(0, 10) ?? "") !== publicationDay));
       const isNew = !existing;
       const metadataWrite = env.DB.prepare(
         `INSERT INTO legal_monitoring_metadata

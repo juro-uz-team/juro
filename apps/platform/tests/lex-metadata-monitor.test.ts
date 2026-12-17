@@ -135,6 +135,16 @@ test("Lex monitor stores only RSS metadata and never reaches the retired legal c
     new Response("User-agent: *\nAllow: /\n", { headers: { "content-type": "text/plain" } }),
     new Response("<rss><channel><item><title>Updated act</title><link>/ru/docs/8372154</link></item></channel></rss>", { headers: { "content-type": "application/rss+xml" } }),
   );
+  sqlite.prepare("UPDATE legal_monitoring_metadata SET fingerprint='legacy-full-timestamp'").run();
+  responses.unshift(
+    new Response("User-agent: *\nAllow: /\n", { headers: { "content-type": "text/plain" } }),
+    new Response("<rss><channel><item><title>Регистрация бизнеса</title><pubDate>Tue, 11 Aug 2026 21:59:59 GMT</pubDate><link>/ru/docs/8372154</link></item></channel></rss>", { headers: { "content-type": "application/rss+xml" } }),
+  );
+  const repeated = await runLexMetadataMonitor(env, { ...options, now: new Date("2026-08-12T23:00:00Z") });
+  assert.equal(repeated.status, "success");
+  assert.equal(repeated.changed, 0);
+  assert.equal(sqlite.prepare("SELECT count(*) AS n FROM legal_monitoring_change_events").get()?.n, 1);
+  assert.equal(sqlite.prepare("SELECT count(*) AS n FROM notifications").get()?.n, 0);
   const updated = await runLexMetadataMonitor(env, { ...options, now: new Date("2026-08-13T12:00:00Z") });
   assert.equal(updated.status, "success");
   assert.equal(updated.changed, 1);

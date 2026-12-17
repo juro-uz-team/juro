@@ -13,6 +13,7 @@ test("website alerts follow the latest workspace preferences and preserve histor
     }
     const notice = sqlite.prepare("INSERT INTO notifications(id,user_id,workspace_id,type,title,body,read_at,created_at) VALUES (?,'owner',?,?,'Title','Body',?,?)");
     notice.run("law", "personal", "legislation_monitor", null, now);
+    notice.run("rss-time", "personal", "rss_clock_changed", null, now);
     notice.run("workspace", "personal", "support_reply", null, now);
     notice.run("read", "personal", "support_reply", now, now);
     notice.run("team-law", "team", "legislation_monitor", null, now);
@@ -34,7 +35,7 @@ test("website alerts follow the latest workspace preferences and preserve histor
 
     save.run("pause", WEBSITE_NOTIFICATION_PREFERENCE, JSON.stringify({ ...defaults, enabled: false }), now);
     assert.equal(await count("personal"), 0);
-    assert.equal(sqlite.prepare("SELECT count(*) AS total FROM notifications WHERE workspace_id='personal'").get()?.total, 3);
+    assert.equal(sqlite.prepare("SELECT count(*) AS total FROM notifications WHERE workspace_id='personal'").get()?.total, 4);
     assert.equal(websiteNotificationPreferencesSchema.safeParse({ ...defaults, email: false }).success, false);
   } finally {
     sqlite.close();

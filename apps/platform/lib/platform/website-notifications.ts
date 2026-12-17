@@ -12,6 +12,8 @@ export const websiteNotificationPreferencesSchema = z.object({
 export type WebsiteNotificationPreferences = z.infer<typeof websiteNotificationPreferencesSchema>;
 
 export const WEBSITE_NOTIFICATION_PREFERENCE = "website_notification_preferences";
+// Retain proven RSS clock-only events for audit without presenting them as legal updates.
+export const visibleWebsiteNotification = "type <> 'rss_clock_changed'";
 
 export async function readWebsiteNotificationPreferences(db: SqlDatabase, userId: string, workspaceId: string): Promise<WebsiteNotificationPreferences> {
   const row = await db.prepare(
@@ -25,7 +27,7 @@ export async function readWebsiteNotificationPreferences(db: SqlDatabase, userId
 
 export function websiteNotificationFilter(preferences: WebsiteNotificationPreferences) {
   return {
-    sql: `? = 1 AND CASE
+    sql: `${visibleWebsiteNotification} AND ? = 1 AND CASE
       WHEN type = 'legislation_monitor' THEN ? = 1
       WHEN document_id IS NOT NULL THEN ? = 1
       ELSE ? = 1 END`,

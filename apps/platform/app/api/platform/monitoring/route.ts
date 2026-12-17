@@ -105,6 +105,7 @@ export const GET = withApiErrors(async function GET(request: Request) {
           m.act_title AS source_title,NULL AS edition,m.last_checked_at AS checked,NULL AS work
         FROM legal_monitoring_change_events e JOIN legal_monitoring_metadata m ON m.id=e.metadata_id
         WHERE m.http_status BETWEEN 200 AND 299 AND m.last_error_code IS NULL
+        AND e.change_type <> 'rss_clock_changed'
         AND NOT EXISTS (
           SELECT 1 FROM corpus_publication_updates u WHERE u.canonical_id=m.canonical_id AND u.kind=e.change_type
           AND (e.change_type='new_act' OR

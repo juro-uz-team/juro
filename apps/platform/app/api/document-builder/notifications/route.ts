@@ -5,7 +5,7 @@ import { assertSafeWrite, requireApiUser } from "../../../../lib/document-builde
 import { apiError, badRequest, jsonResponse } from "../../../../lib/document-builder/auth/responses";
 import { isoNow } from "../../../../lib/document-builder/storage/db";
 import { requireDatabase } from "../../../../lib/document-builder/storage/runtime";
-import { countWebsiteNotifications, readWebsiteNotificationPreferences, WEBSITE_NOTIFICATION_PREFERENCE, websiteNotificationFilter, websiteNotificationPreferencesSchema } from "../../../../lib/platform/website-notifications";
+import { countWebsiteNotifications, readWebsiteNotificationPreferences, visibleWebsiteNotification, WEBSITE_NOTIFICATION_PREFERENCE, websiteNotificationFilter, websiteNotificationPreferencesSchema } from "../../../../lib/platform/website-notifications";
 import { requireSelectedWorkspace } from "../../../../lib/platform/workspace";
 
 export const dynamic = "force-dynamic";
@@ -31,7 +31,7 @@ export async function GET(request: Request): Promise<Response> {
       db.prepare(
         `SELECT id, document_id AS documentId, type, title, body, read_at AS readAt, created_at AS createdAt
          FROM notifications WHERE user_id = ? AND workspace_id = ?
-         ${view === "unread" ? `AND read_at IS NULL AND ${filter.sql}` : ""}
+         AND ${view === "unread" ? `read_at IS NULL AND ${filter.sql}` : visibleWebsiteNotification}
          ORDER BY created_at DESC, id DESC LIMIT 200`,
       ).bind(user.id, workspace.id, ...(view === "unread" ? filter.bindings : [])).all(),
       count,
@@ -73,11 +73,11 @@ export async function PATCH(request: Request): Promise<Response> {
     const body = parsed.data;
     const db = requireDatabase();
     if (body.all) {
-      await db.prepare("UPDATE notifications SET read_at = ? WHERE user_id = ? AND workspace_id = ? AND read_at IS NULL").bind(isoNow(), user.id, workspace.id).run();
+      await db.prepare(`UPDATE notifications SET read_at = ? WHERE user_id = ? AND workspace_id = ? AND read_at IS NULL AND ${visibleWebsiteNotification}`).bind(isoNow(), user.id, workspace.id).run();
       return jsonResponse({ updated: true });
     }
     if (!body.id) return badRequest("Не указано уведомление.");
-    await db.prepare("UPDATE notifications SET read_at = ? WHERE id = ? AND user_id = ? AND workspace_id = ? AND read_at IS NULL").bind(isoNow(), body.id, user.id, workspace.id).run();
+    await db.prepare(`UPDATE notifications SET read_at = ? WHERE id = ? AND user_id = ? AND workspace_id = ? AND read_at IS NULL AND ${visibleWebsiteNotification}`).bind(isoNow(), body.id, user.id, workspace.id).run();
     return jsonResponse({ updated: true });
   } catch (error) {
     return apiError(error);
