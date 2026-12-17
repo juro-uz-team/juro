@@ -105,8 +105,9 @@ def language(text, declared=None):
     # normalize the classification copy. Never rewrite a provision or locator.
     script_text = re.sub(r'[\U0001d400-\U0001d7ff]', lambda m: unicodedata.normalize('NFKC', m[0]), text)
     script_text = re.sub(r'(?<=\d)ʺ', ' ', script_text)
-    script_text = re.sub(r'(?<![\u0370-\u03ff])(?:Δ[γδ](?=\s*[-–—=]|ut\b|ут\b)'
-                         r'|Δσ(?=\s*sp(?:i|\d+))|αμ(?=\s*s\s+ρ\s+\d))|(?<=\d)πν(?=\))', ' ', script_text)
+    script_text = re.sub(r'(?<![\u0370-\u03ff])(?:Δ[α-ω](?=\s*[-–—=+\d]|ut\b|ут\b)'
+                         r'|Δσ(?=\s*sp(?:i|\d+))|μσ(?=\s*[,—=])|αμ(?=\s*s\s+ρ\s+\d))'
+                         r'|(?<=\d)πν(?=\))', ' ', script_text)
     script_text = re.sub(r'(?<![\u0370-\u03ff])([α-ωΑ-Ω])\1(?=-[A-Za-zА-Яа-яЁёЎўҚқҒғҲҳ])', ' ', script_text)
     # Publisher Roman numerals II/III sometimes use Greek capital iota glyphs.
     script_text = re.sub(r'(?<!\w)Ι{2,3}(?!\w)', ' ', script_text)

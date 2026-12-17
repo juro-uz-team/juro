@@ -29,6 +29,7 @@ class MaintenanceTests(unittest.TestCase):
         self.assertEqual([unit['locator'] for unit in result['units']], [str(i) for i in range(len(items))])
         self.assertTrue(all(unit['language'] == 'uz-Latn' for unit in result['units']))
         self.assertEqual(language('Δδут нинг камайиши', 'uz-Cyrl')['language'], 'uz-Cyrl')
+        self.assertEqual(language('ступени Δσ 1 = Δσ 2 и μσ, ω1; μσ — параметр')['language'], 'ru')
         for prose in ('Διάταξη', 'κριτήριο', '𝛿𝜆', 'المادة'):
             self.assertEqual(language(prose, 'uz-Latn')['language'], 'unsupported')
 
