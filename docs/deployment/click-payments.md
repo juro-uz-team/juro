@@ -1,6 +1,6 @@
 # CLICK payments for JURO
 
-The [renewal decision](../adr/0051-separate-renewal-authorization-from-saved-cards.md) separates a saved payment method from permission to charge it. Deploying this code does not authorize payments. Keep sales closed until “BENEFY” MCHJ, the seller, settlement destination, fiscal configuration and public offer are confirmed. Lawyer checkout remains unavailable.
+The [renewal decision](../adr/0051-separate-renewal-authorization-from-saved-cards.md) separates a saved payment method from permission to charge it. Deploying this code does not authorize payments. Verify JURO’s legal merchant name against the signed CLICK agreement. Confirm the fiscal seller, settlement beneficiary, receipt settings and public offer before enabling sales. A company named on the payment provider’s side does not establish the merchant’s identity. Lawyer checkout remains unavailable.
 
 ## Service setup
 
