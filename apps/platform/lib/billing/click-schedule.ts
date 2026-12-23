@@ -79,6 +79,14 @@ export async function runClickJobs(now=new Date()){
   const db=database();
   const creds=clickMerchantCredentials();
   if(!creds) return;
+  // A reserved attempt can expire safely only while no external request has been dispatched.
+  await db.pool.query(`WITH abandoned AS (
+    UPDATE click_card_charges c SET resolved_at=now() FROM payment_attempts a
+    WHERE c.attempt_id=a.id AND c.dispatched_at IS NULL AND c.resolved_at IS NULL
+      AND a.created_at::timestamptz<now()-interval '2 minutes'
+    RETURNING c.attempt_id)
+    UPDATE payment_attempts SET internal_status='failed',provider_status='abandoned',failed_at=$1
+    WHERE id IN (SELECT attempt_id FROM abandoned) AND internal_status='client_action_required'`,[now.toISOString()]);
   const removed=await db.pool.query(`UPDATE click_cards SET removed_at=coalesce(removed_at,now())
     WHERE service_id=$1 AND sealed_token IS NOT NULL AND (removed_at IS NOT NULL OR
       (label IS NULL AND created_at<now()-interval '10 minutes')) RETURNING id,payer_id,workspace_id,sealed_token`,[creds.serviceId]);
@@ -88,8 +96,9 @@ export async function runClickJobs(now=new Date()){
       if((await cardRequest(creds,"delete",token))?.error_code===0) await db.pool.query("UPDATE click_cards SET sealed_token=NULL WHERE id=$1",[card.id]);
     } catch { console.warn("CLICK card removal pending"); }
   }
-  const pending=await db.pool.query(`SELECT attempt_id FROM click_card_charges
-    WHERE resolved_at IS NULL AND dispatched_at IS NOT NULL ORDER BY dispatched_at LIMIT 50`);
+  const pending=await db.pool.query(`UPDATE click_card_charges SET checked_at=now()
+    WHERE attempt_id IN (SELECT attempt_id FROM click_card_charges WHERE resolved_at IS NULL AND dispatched_at IS NOT NULL
+      ORDER BY checked_at NULLS FIRST,dispatched_at LIMIT 50 FOR UPDATE SKIP LOCKED) RETURNING attempt_id`);
   for(const row of pending.rows) await reconcileCard(row.attempt_id).catch(()=>console.warn("CLICK status pending"));
   if(!scheduledEnabled()) return;
   const {rows}=await db.pool.query<Schedule>(`SELECT r.*,w.name,u.locale,u.account_type,u.email,v.id AS version_id,v.price_minor,

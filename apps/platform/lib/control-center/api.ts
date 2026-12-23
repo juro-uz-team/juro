@@ -93,10 +93,12 @@ export async function handleControlCenter(request: Request): Promise<Response|nu
  if (section === "finance/refunds") return reply({
    reviewAuthority:await financeReviewAuthority(principal,"billing.refunds.approve"),
    requests:(await clickRefundReviews()).map(row => ({...row,merchant_review_available:Boolean(clickReversalCredentials(row.service_id))})),
-   exceptions:await q(`SELECT o.id,a.provider_status,c.click_payment_document_id,a.updated_at
+   exceptions:await q(`SELECT o.id,a.provider_status,coalesce(c.click_payment_document_id,charge.document_id,a.id) AS click_payment_document_id,a.updated_at
       FROM payment_attempts a JOIN marketplace_orders o ON o.id=a.order_id
-      JOIN click_shop_payments c ON c.payment_attempt_id=a.id
+      LEFT JOIN click_shop_payments c ON c.payment_attempt_id=a.id
+      LEFT JOIN click_card_charges charge ON charge.attempt_id=a.id
       WHERE a.provider='click' AND (a.provider_status IN ('reversal_review','fulfilment_review')
+        OR (charge.resolved_at IS NULL AND charge.dispatched_at < now()-interval '5 minutes')
         OR (a.internal_status='prepared' AND o.expires_at::timestamptz<now()))
       ORDER BY a.updated_at LIMIT 100`),
  });

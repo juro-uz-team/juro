@@ -17,7 +17,7 @@ export function clickReversalCredentials(serviceId?: string) {
 }
 
 type MerchantCredentials = NonNullable<ReturnType<typeof clickMerchantCredentials>>;
-type MerchantResult = { card_token?:string; card_number?:string; temporary?:boolean; error_code?: number; payment_id?: string; payment_status?: number; paymentId?: string; qrCodeURL?: string };
+type MerchantResult = { merchant_trans_id?:string; card_token?:string; card_number?:string; temporary?:boolean; error_code?: number; payment_id?: string; payment_status?: number; paymentId?: string; qrCodeURL?: string };
 
 async function merchantRequest(credentials: MerchantCredentials, path: string, method: "DELETE" | "GET" | "POST", body?: string, group = "payment") {
   const timestamp = String(Math.floor(Date.now() / 1000));
@@ -66,8 +66,10 @@ export async function clickStatusByMerchantReference(serviceId: string, referenc
     || !/^\d{4}-\d{2}-\d{2}$/.test(businessDate)) return null;
   const result = await merchantRequest(credentials,`status_by_mti/${serviceId}/${reference}/${businessDate}`,"GET");
   if (result?.error_code !== 0 || !result.payment_id || !/^\d{1,19}$/.test(result.payment_id)
-    || !Number.isInteger(result.payment_status)) return null;
-  return {documentId:result.payment_id,status:result.payment_status!};
+    || (result.merchant_trans_id!==undefined && result.merchant_trans_id!==reference)) return null;
+  const status=result.payment_status ?? (result.merchant_trans_id===reference
+    ? await clickPaymentStatus(serviceId,result.payment_id) : null);
+  return typeof status==="number" && Number.isInteger(status) ? {documentId:result.payment_id,status}:null;
 }
 
 export function clickReceiptUrl(value: string) {

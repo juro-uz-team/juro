@@ -34,7 +34,7 @@ export async function reserveCharge(client:PoolClient,actor:Payer,choice:CardCho
   if(choice.mode==="enroll"){
     if(!enrollmentEnabled() || !["SUBSCRIPTION_PERIOD","upgrade"].includes(sale.item_type)
       || choice.amountMinor!==monthlyPrice(sale.plan_code) || choice.plan!==sale.plan_code) unavailable();
-    await recordChoice(client,actor,{...choice,orderId:sale.id,attempt,at:now.toISOString()});
+    await recordChoice(client,actor,{...choice,orderId:sale.id,attempt,at:now.toISOString()},attempt);
   }
   await client.query(`INSERT INTO click_card_charges(attempt_id,card_id,revision,mode,due_at)
     VALUES($1,$2,$3,$4,$5)`,[attempt,choice.id,r?.revision??0,choice.mode,scheduled?r.due_at:null]);
@@ -73,10 +73,13 @@ export async function applyRenewalChoice(client:PoolClient,attempt:string,actor:
   const charge=(await client.query("UPDATE click_card_charges SET resolved_at=$2 WHERE attempt_id=$1 RETURNING *",[attempt,now])).rows[0];
   if(!through) return;
   const r=(await client.query("SELECT * FROM click_renewals WHERE workspace_id=$1 FOR UPDATE",[actor.workspaceId])).rows[0];
-  const enabled=charge?.mode==="enroll" && charge.revision===(r?.revision??0) &&
-    (await client.query("SELECT 1 FROM click_cards WHERE id=$1 AND removed_at IS NULL",[charge.card_id])).rowCount;
   const amount=monthlyPrice(plan);
-  const keep=r?.payer_id===actor.userId && r.authorized_at && r.amount_minor>=Number(amount);
+  const enabled=charge?.mode==="enroll" && charge.revision===(r?.revision??0) &&
+    (await client.query(`SELECT 1 FROM consents WHERE id=$1 AND user_id=$2 AND workspace_id=$3
+      AND scope_json::jsonb->>'plan'=$4 AND scope_json::jsonb->>'amountMinor'=$5`,
+      [attempt,actor.userId,actor.workspaceId,plan,String(amount)])).rowCount &&
+    (await client.query("SELECT 1 FROM click_cards WHERE id=$1 AND removed_at IS NULL",[charge.card_id])).rowCount;
+  const keep=r?.payer_id===actor.userId && r.plan===plan && r.authorized_at && r.amount_minor===amount;
   await client.query(`INSERT INTO click_renewals(workspace_id,payer_id,card_id,plan,amount_minor,due_at,authorized_at,disabled_at,revision)
     VALUES($1,$2,$3,$4,$5,$6,$7,$8,1)
     ON CONFLICT(workspace_id) DO UPDATE SET payer_id=$2,card_id=$3,plan=$4,amount_minor=$5,due_at=$6,authorized_at=$7,

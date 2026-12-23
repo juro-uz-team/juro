@@ -212,7 +212,7 @@ export function clickReply(error: number, event?: ClickCallback, id?: number) {
 }
 
 export async function applyClickSubscriptionCallback(service: string, event: ClickCallback, body: string, fixedTime?: Date, run = transaction, split = false,
-  options: { source?: "callback" | "merchant_status" | "token_status"; receivedAt?: Date; enforceAvailability?: boolean } = {}) {
+  options: { source?: "callback" | "merchant_status"; receivedAt?: Date; enforceAvailability?: boolean } = {}) {
   const { source = "callback", receivedAt = fixedTime ?? new Date(), enforceAvailability = false } = options;
   return run(async client => {
     const order = (await client.query<{ workspace_id: string }>(`SELECT o.workspace_id FROM payment_attempts a
@@ -234,15 +234,7 @@ export async function applyClickSubscriptionCallback(service: string, event: Cli
     });
     const card = (await client.query("SELECT dispatched_at,document_id FROM click_card_charges WHERE attempt_id=$1",[attempt.id])).rows[0];
     if (card && (!card.dispatched_at || (card.document_id && card.document_id!==event.paymentDocumentId))) return clickReply(-6,event);
-    if(source==="token_status" && !card) return clickReply(-6,event);
-    let recorded = (await client.query<ProviderAttempt>("SELECT * FROM click_shop_payments WHERE payment_attempt_id=$1", [attempt.id])).rows[0];
-    if(source==="token_status" && !recorded && !attempt.payment_id && attempt.internal_status==="client_action_required"){
-      // A verified Merchant payment needs its own document identity, without a synthetic Shop callback.
-      recorded=(await client.query<ProviderAttempt>(`INSERT INTO click_shop_payments(payment_attempt_id,service_id,click_transaction_id,click_payment_document_id)
-        VALUES($1,$2,$3,$4) RETURNING *`,[attempt.id,service,event.transactionId,event.paymentDocumentId])).rows[0];
-      event={...event,prepareId:recorded.prepare_id};
-      attempt.internal_status="prepared";
-    }
+    const recorded = (await client.query<ProviderAttempt>("SELECT * FROM click_shop_payments WHERE payment_attempt_id=$1", [attempt.id])).rows[0];
     const match = recorded && recorded.service_id === service &&
       recorded.click_transaction_id === event.transactionId && recorded.click_payment_document_id === event.paymentDocumentId;
     if (recorded && (!match || (event.prepareId !== null && recorded.prepare_id !== event.prepareId))) return clickReply(-6, event);

@@ -51,8 +51,9 @@ export async function reconcileCard(attempt:string){
   if(match.status!==Number(paid) && match.status!==Number(cancelled)) return;
   if(await clickPaymentStatus(serviceId,match.documentId)!==match.status) return;
   if(!c.prepare_id && match.status===Number(cancelled)) return failCharge(attempt,match.status);
-  if(!c.prepare_id && process.env.CLICK_TOKEN_STATUS_SETTLEMENT!=="true") return;
-  await applyClickSubscriptionCallback(serviceId,{error:0,reference:attempt,transactionId:c.click_transaction_id??"token-"+match.documentId,
+  // CLICK status alone does not attest the amount. Require the original signed Prepare.
+  if(!c.prepare_id) return;
+  await applyClickSubscriptionCallback(serviceId,{error:0,reference:attempt,transactionId:c.click_transaction_id,
     paymentDocumentId:match.documentId,prepareId:c.prepare_id,amountMinor:c.amount_minor,providerError:match.status===Number(paid)?0:-9},
-    JSON.stringify(match),undefined,transaction,false,{source:c.prepare_id?"merchant_status":"token_status"});
+    JSON.stringify(match),undefined,transaction,false,{source:"merchant_status"});
 }

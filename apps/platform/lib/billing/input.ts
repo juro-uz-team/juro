@@ -1,4 +1,5 @@
 import { z } from "zod";
+import { consentSchema } from "./click-consent";
 
 import { DEMO_PAYMENT_ACTIONS, DEMO_PAYMENT_FLOW_TYPES } from "./demo-payments";
 
@@ -30,8 +31,7 @@ export const checkoutConfirmSchema = z.object({
   renewalMode: z.enum(["ONE_TIME", "AUTO_RENEW"]),
   paymentMethod: z.enum(["SANDBOX_CARD", "CLICK"]),
   cardId:z.uuid().optional(),
-  consent:z.object({accepted:z.literal(true),terms:z.literal("click-monthly-v1"),
-    plan:z.enum(["starter","advanced","company"]),amountMinor:z.number().int().positive()}).strict().optional(),
+  consent:consentSchema.optional(),
 }).strict();
 
 export const sandboxAuthorizeSchema = z.object({

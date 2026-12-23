@@ -29,6 +29,7 @@ function money(value: number, locale: PlatformLocale) {
 
 export function OrderPaymentClient({ locale, accountType, orderId, workspaceId }: { locale: PlatformLocale; accountType: AccountType; orderId: string; workspaceId?: string }) {
   const copy = paymentCopy[locale];
+  const [checkedAt,setCheckedAt]=useState(0);
   const [view, setView] = useState<PaymentView | null>(null);
   const [loading, setLoading] = useState(true);
   const [processing, setProcessing] = useState<"FUNDED" | "DECLINED" | "">("");
@@ -41,6 +42,7 @@ export function OrderPaymentClient({ locale, accountType, orderId, workspaceId }
       const response = await fetch(`/api/checkout/${encodeURIComponent(orderId)}${workspaceQuery}`, { cache: "no-store" });
       const body = await response.json() as PaymentView & { code?: string; error?: string };
       if (!response.ok || !body.order) throw new Error(body.error || copy.missing);
+      setCheckedAt(Date.now());
       setView(body);
     } catch (value) { setError(value instanceof Error ? value.message : String(value)); }
     finally { setLoading(false); }
@@ -100,7 +102,7 @@ export function OrderPaymentClient({ locale, accountType, orderId, workspaceId }
   const basePath = platformBasePath(locale, accountType, workspaceId);
   const service = view.order.orderType === "LEGAL_SERVICE";
   const expired=!!view.paymentAttempt?.checkoutUrl && view.paymentAttempt.internalStatus==="client_action_required" &&
-    !!view.order.expiresAt && Date.parse(view.order.expiresAt)<=Date.now();
+    !!view.order.expiresAt && Date.parse(view.order.expiresAt)<=checkedAt;
   const hosted = !expired && view.order.provider === "click" && view.paymentAttempt?.internalStatus === "client_action_required"
     && view.paymentAttempt.checkoutUrl?.startsWith("https://my.click.uz/services/pay?");
   return <section className="checkout-workspace payment-status-workspace workspace-page">

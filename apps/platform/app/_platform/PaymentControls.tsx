@@ -2,6 +2,7 @@
 
 import {Check,ChevronRight,CreditCard,LoaderCircle,LockKeyhole,Plus,RefreshCw,ShieldCheck,Trash2,X} from "lucide-react";
 import {useEffect,useRef,useState,type ReactNode} from "react";
+import {renewalConsent} from "../../lib/billing/click-consent";
 import type {Settings} from "../../lib/billing/click-cards";
 import type {PlatformLocale} from "../../lib/platform/routing";
 import {subscriptionPlans} from "../../config/pricing";
@@ -12,7 +13,7 @@ const words=(locale:PlatformLocale)=>(ru:string,uz:string,en:string)=>({ru,uz,en
 const format=(value:number,locale:PlatformLocale)=>new Intl.NumberFormat(locale,{maximumFractionDigits:2}).format(value/100)+" UZS";
 const date=(value:string,locale:PlatformLocale)=>new Intl.DateTimeFormat(locale,{dateStyle:"medium",timeStyle:"short",timeZone:"Asia/Tashkent"}).format(new Date(value));
 const price=(plan?:string)=>subscriptionPlans.find(p=>p.code===plan)?.priceMinor??0;
-const agreement=(plan?:string)=>({plan,amountMinor:price(plan),terms:"click-monthly-v1",accepted:true});
+const agreement=(plan?:string)=>({plan,amountMinor:price(plan),terms:renewalConsent,accepted:true});
 
 export function PaymentDialog({locale,close,children}:{locale:PlatformLocale;close:()=>void;children:ReactNode}){
   const ref=useRef<HTMLDialogElement>(null);
@@ -142,12 +143,12 @@ export function PaymentControls({locale,workspaceId,settings,refresh}:Props){
   const remove=t("Удалить карту","Kartani o‘chirish","Remove card");
   const primary=t("Сделать основной","Asosiy qilish","Make default");
   const renewal=t("Автопродление","Avtomatik uzaytirish","Auto-renewal");
-  const active=!!settings.due && Date.parse(settings.due)>Date.now();
+  const active=settings.active;
   return <section className="pay-settings">
     <div className="pay-top"><div><h2><CreditCard/>{t("Способы оплаты","To‘lov usullari","Payment methods")}</h2>
       {settings.due&&<p>{renewal} · {settings.enabled?t("Включено","Yoqilgan","On"):t("Отключено","O‘chirilgan","Off")} · {date(settings.due,locale)}</p>}
       {settings.retry&&<p>{t("Повторная попытка","Qayta urinish","Retry")} · {date(settings.retry,locale)}</p>}
-      {settings.grace&&Date.parse(settings.grace)>Date.now()&&<p>{t("Доступ до","Amal qiladi","Access until")} {date(settings.grace,locale)}</p>}
+      {settings.grace&&<p>{t("Доступ до","Amal qiladi","Access until")} {date(settings.grace,locale)}</p>}
     </div>
     {settings.canAdd&&<button onClick={()=>setMode("add")}><Plus size={17}/>{t("Добавить карту","Karta qo‘shish","Add card")}</button>}
     </div>
@@ -158,6 +159,10 @@ export function PaymentControls({locale,workspaceId,settings,refresh}:Props){
     </div>)}
     {(settings.enabled||active&&settings.enrollment&&settings.cards.length>0)&&<button className="pay-switch" role="switch" aria-checked={settings.enabled}
       onClick={()=>{setId(settings.cards[0]?.id??"");setMode(settings.enabled?"disable":"enable");}}>{renewal} · {format(price(settings.plan),locale)}<i/></button>}
+    {settings.enabled&&settings.enrollment&&settings.agreedAmount!==price(settings.plan)&&
+      <button onClick={()=>{setId(settings.cardId??"");setMode("enable");}}>
+        {t("Подтвердить цену","Narxni tasdiqlash","Confirm price")} · {format(price(settings.plan),locale)}
+      </button>}
     {settings.pending&&<button onClick={()=>setMode("cancel_change")}>{t("Отменить переход на Starter","Starter tarifiga o‘tishni bekor qilish","Cancel change to Starter")}</button>}
     {mode&&<PaymentDialog locale={locale} close={close}>{mode==="add"?<LinkCard locale={locale} workspaceId={workspaceId} done={done} cancel={close}/>:<div className="pay-stack">
       <h2 id="pay-title">{mode==="remove"?remove:mode==="default"?primary:mode==="cancel_change"?t("Оставить Advanced","Advanced tarifini saqlash","Keep Advanced"):renewal}</h2>
