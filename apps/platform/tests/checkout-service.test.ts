@@ -307,7 +307,7 @@ test("checkout routes and UI retain auth, CSRF, workspace, localization and feat
   assert.match(plansRoute, /requireApiUser/);
   assert.match(plansRoute, /Response\.json\(pricingConfig,/);
   assert.match(checkoutUi, /titleEn/);
-  assert.doesNotMatch(checkoutUi, /AUTO_RENEW/);
+  assert.match(checkoutUi, /consent \? "AUTO_RENEW"\s*:\s*"ONE_TIME"/);
   assert.match(paymentUi, /sandbox-authorize/);
   assert.match(billingUi, /subscriptionPlans\.map/);
   assert.match(billingUi, /Purchases and renewals are currently unavailable/);

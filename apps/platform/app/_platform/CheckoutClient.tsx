@@ -10,9 +10,12 @@ import { useRouter } from "next/navigation";
 import { useCallback, useEffect, useState } from "react";
 import { platformBasePath, type AccountType, type PlatformLocale } from "../../lib/platform/routing";
 
+import {CheckoutPayment} from "./PaymentControls";
+import type {Settings} from "../../lib/billing/click-cards";
 type CheckoutView = {
-  order: { id: string; status: string; totalAmountMinor: number; currency: string; expiresAt: string | null; provider: string | null };
-  items: Array<{ id: string; titleRu: string; titleUz: string; titleEn?: string | null; baseAmountMinor: number; taxAmountMinor: number; totalAmountMinor: number }>;
+  settings?:Settings;
+  order: { plan:string;prepaidDifference:number;id: string; status: string; totalAmountMinor: number; currency: string; expiresAt: string | null; provider: string | null };
+  items: Array<{ itemType:string;id: string; titleRu: string; titleUz: string; titleEn?: string | null; baseAmountMinor: number; taxAmountMinor: number; totalAmountMinor: number }>;
   pricingSnapshot: { id: string; juroBaseAmountMinor: number; juroVatAmountMinor: number; clientTotalMinor: number } | null;
   invoice: { invoiceNumber: string; status: string; dueAt: string | null } | null;
   paymentAttempt: { internalStatus: string; checkoutUrl: string | null } | null;
@@ -56,20 +59,21 @@ export function CheckoutClient({ locale, accountType, orderId, workspaceId }: { 
   }, [copy.missing, orderId, workspaceId]);
   useEffect(() => { void load(); }, [load]);
 
-  async function confirm() {
-    if (!accepted || !view) return;
+  async function confirm(cardId?:string,consent?:object) {
+    if (!view || (!view.settings && !accepted)) return;
     setSubmitting(true);
     setError("");
     try {
       const response = await fetch(`/api/checkout/${encodeURIComponent(orderId)}/confirm`, {
         method: "POST",
         headers: { "content-type": "application/json", "x-juro-csrf": "1" },
-        body: JSON.stringify({ requestId: crypto.randomUUID(), locale, accountType, renewalMode: "ONE_TIME", paymentMethod: view.order.provider === "click" ? "CLICK" : "SANDBOX_CARD", ...(workspaceId ? { workspaceId } : {}) }),
+        body: JSON.stringify({ requestId: crypto.randomUUID(), locale, accountType, cardId,consent,renewalMode: consent ? "AUTO_RENEW":"ONE_TIME", paymentMethod: view.order.provider === "click" ? "CLICK" : "SANDBOX_CARD", ...(workspaceId ? { workspaceId } : {}) }),
       });
       const body = await response.json() as { error?: string; code?: string; redirectUrl?: string };
       if (!response.ok) throw new Error(body.error || body.code || copy.confirmFailed);
       if (body.redirectUrl) {
         const url = new URL(body.redirectUrl);
+        if(url.origin===window.location.origin && url.pathname.endsWith("/orders/"+orderId+"/payment")) {router.push(url.pathname+url.search);return;}
         if (url.origin !== "https://my.click.uz" || url.pathname !== "/services/pay") throw new Error(copy.confirmFailed);
         window.location.assign(url.href);
         return;
@@ -89,6 +93,13 @@ export function CheckoutClient({ locale, accountType, orderId, workspaceId }: { 
     return <div className="billing-loading" role="status"><LoaderCircle className="spin"/><span>{copy.opening}</span></div>;
   }
   const item = view.items[0];
+  if(view.settings && item && view.order.provider==="click" && workspaceId){
+    return <CheckoutPayment locale={locale} workspaceId={workspaceId} settings={view.settings} refresh={()=>void load()}
+      total={view.order.totalAmountMinor} through={view.delivery?.through??null} kind={item.itemType} plan={view.order.plan}
+      prepaid={view.order.prepaidDifference} workspace={view.delivery?.workspaceName??""}
+      title={(locale==="ru"?item.titleRu:locale==="uz"?item.titleUz:item.titleEn)||copy.subscription}
+      busy={submitting} error={error} pay={confirm}/>;
+  }
   const snapshot = view.pricingSnapshot;
   const date = new Intl.DateTimeFormat(locale, {timeZone:"Asia/Tashkent",dateStyle:"long"});
   const paidThrough = {ru:"Расчётный срок до",uz:"Taxminiy muddat",en:"Estimated paid-through date"}[locale];

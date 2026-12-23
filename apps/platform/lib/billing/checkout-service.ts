@@ -110,16 +110,18 @@ export async function readCheckoutOrder(
   if (!order) return null;
   let delivery: CheckoutOrderView["delivery"];
   if (order.provider === "click") {
-    const row = await db.prepare(`SELECT w.name AS workspaceName,h.ends_at AS adjustmentEnd,m.ends_at AS latestEnd,m.anniversary
-      FROM workspaces w LEFT JOIN click_subscription_adjustments a ON a.order_id=?
+    const row = await db.prepare(`SELECT w.name AS workspaceName,q.prepaid_difference AS difference,q.starts_at AS boundary,(SELECT p.code FROM order_items i JOIN subscription_plan_versions v ON v.id=i.reference_id JOIN subscription_plans p ON p.id=v.plan_id WHERE i.order_id=q.order_id LIMIT 1) AS plan,h.ends_at AS adjustmentEnd,m.ends_at AS latestEnd,m.anniversary
+      FROM workspaces w LEFT JOIN click_subscription_adjustments a ON a.order_id=? LEFT JOIN click_term_quotes q ON q.order_id=?
       LEFT JOIN paid_subscription_months h ON h.payment_id=a.month_payment_id
       LEFT JOIN LATERAL (SELECT ends_at,anniversary FROM paid_subscription_months
         WHERE workspace_id=w.id AND refunded_at IS NULL ORDER BY ends_at DESC LIMIT 1) m ON true
-      WHERE w.id=?`).bind(order.id,actor.workspaceId)
-      .first<{workspaceName:string;adjustmentEnd:Date|null;latestEnd:Date|null;anniversary:Date|null}>();
+      WHERE w.id=?`).bind(order.id,order.id,actor.workspaceId)
+      .first<{workspaceName:string;plan:string;difference:number;boundary:Date|null;adjustmentEnd:Date|null;latestEnd:Date|null;anniversary:Date|null}>();
     if (row) {
       const quotedAt = new Date(String(order.createdAt));
-      const startsAt = row.latestEnd && new Date(row.latestEnd) > quotedAt ? new Date(row.latestEnd) : quotedAt;
+      order.prepaidDifference = row.difference;
+      order.plan = row.plan;
+      const startsAt = row.boundary ? new Date(row.boundary) : quotedAt;
       delivery = {workspaceName:row.workspaceName,through:row.adjustmentEnd ? new Date(row.adjustmentEnd).toISOString()
         : (itemsResult.results[0] as {itemType:string} | undefined)?.itemType === "SUBSCRIPTION_PERIOD"
           ? subscriptionPeriod(startsAt,startsAt === quotedAt ? quotedAt.toISOString() : new Date(row.anniversary!).toISOString()).periodEnd
@@ -214,6 +216,18 @@ export async function createSubscriptionCheckout(
   if (input.provider === "click" && !input.handoff && !subscriptionPlans.some(candidate =>
     candidate.code === plan.planCode && candidate.priceMinor > 0 && candidate.priceMinor === plan.priceMinor,
   )) throw new BillingDomainError("PLAN_UNAVAILABLE", 404, "This plan is unavailable for online purchases.");
+  const prior = input.provider === "click" && !input.handoff ? await db.prepare(`SELECT m.payment_id AS paymentId,m.starts_at AS startsAt,
+    m.ends_at AS endsAt,p.code,v.price_minor AS price,r.grace_until AS graceUntil
+    FROM paid_subscription_months m JOIN subscription_plan_versions v ON v.id=m.plan_version_id
+    JOIN subscription_plans p ON p.id=v.plan_id
+    LEFT JOIN click_renewals r ON r.workspace_id=m.workspace_id AND r.due_at=m.ends_at
+    WHERE m.workspace_id=? AND m.refunded_at IS NULL ORDER BY m.ends_at DESC LIMIT 1`).bind(actor.workspaceId)
+    .first<{paymentId:string;startsAt:Date;endsAt:Date;code:string;price:number;graceUntil:Date|null}>() : null;
+  const prepaid = prior && new Date(prior.startsAt) > now ? prior : null;
+  if (!input.adjustment && prepaid) throw new BillingDomainError("ORDER_NOT_CONFIRMABLE",409,"Next month is already paid.");
+  const boundary = prior && (new Date(prior.endsAt)>now || (prior.graceUntil && new Date(prior.graceUntil)>now))
+    ? new Date(prior.endsAt).toISOString() : null;
+  let prepaidDifference = 0;
   let gross = plan.priceMinor;
   let expiresAt = new Date(now.getTime() + 30 * 60_000).toISOString();
   let adjustment: {month: string; units: number; limits: string | null} | undefined;
@@ -236,7 +250,9 @@ export async function createSubscriptionCheckout(
       const remaining = BigInt(Date.parse(month.endsAt) - now.getTime());
       const length = BigInt(Date.parse(month.endsAt) - Date.parse(month.startsAt));
       const prorate = (difference: number) => Number(BigInt(difference) * remaining / length);
-      gross = prorate(plan.priceMinor - month.price);
+      if (prepaid && prepaid.code !== "starter") throw new BillingDomainError("PLAN_UNAVAILABLE",409,"Prepaid plan changed.");
+      prepaidDifference = prepaid ? plan.priceMinor - prepaid.price : 0;
+      gross = prorate(plan.priceMinor - month.price) + prepaidDifference;
       const starter = subscriptionPlans.find(candidate => candidate.code === "starter")!.limits;
       const advanced = subscriptionPlans.find(candidate => candidate.code === "advanced")!.limits;
       adjustment = {month: month.paymentId,units: 0,limits: JSON.stringify({...advanced,
@@ -297,8 +313,11 @@ export async function createSubscriptionCheckout(
         kind && kind !== "upgrade" ? adjustmentTitles[kind][2] : plan.nameEn, 1, net, net,
         pricing.juroVatAmountMinor, pricing.juroGrossAmountMinor, "UZS", at,
       ),
-      ...(adjustment ? [db.prepare(`INSERT INTO click_subscription_adjustments(order_id,month_payment_id,kind,units,limits_json)
-        VALUES (?,?,?,?,?)`).bind(orderId,adjustment.month,kind,adjustment.units,adjustment.limits)] : []),
+      ...(input.provider === "click" && !input.handoff ? [db.prepare(`INSERT INTO click_term_quotes(order_id,prior_payment_id,starts_at,prepaid_difference)
+        VALUES (?,?,?,?)`).bind(orderId,prior?.paymentId ?? null,boundary,prepaidDifference)] : []),
+      ...(adjustment ? [db.prepare(`INSERT INTO click_subscription_adjustments(order_id,month_payment_id,kind,units,limits_json,prepaid_payment_id,prepaid_limits)
+        VALUES (?,?,?,?,?,?,?)`).bind(orderId,adjustment.month,kind,adjustment.units,adjustment.limits,
+          prepaidDifference ? prepaid!.paymentId : null,prepaidDifference ? JSON.stringify(subscriptionPlans.find(p=>p.code==="advanced")!.limits) : null)] : []),
       ...(input.handoff ? [db.prepare(`INSERT INTO click_handoff_orders(order_id,request_id,lawyer_user_id,document_ids)
         VALUES (?,?,?,?::jsonb)`).bind(orderId,plan.id,input.handoff.lawyerUserId,JSON.stringify(input.handoff.documentIds))] : []),
       db.prepare(`INSERT INTO pricing_snapshots(

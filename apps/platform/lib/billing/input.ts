@@ -29,6 +29,9 @@ export const checkoutConfirmSchema = z.object({
   workspaceId: z.string().regex(/^[A-Za-z0-9_-]{3,128}$/).optional(),
   renewalMode: z.enum(["ONE_TIME", "AUTO_RENEW"]),
   paymentMethod: z.enum(["SANDBOX_CARD", "CLICK"]),
+  cardId:z.uuid().optional(),
+  consent:z.object({accepted:z.literal(true),terms:z.literal("click-monthly-v1"),
+    plan:z.enum(["starter","advanced","company"]),amountMinor:z.number().int().positive()}).strict().optional(),
 }).strict();
 
 export const sandboxAuthorizeSchema = z.object({

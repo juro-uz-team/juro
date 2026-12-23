@@ -132,25 +132,31 @@ export async function workspaceEntitlements(
      LEFT JOIN subscription_plan_versions v ON v.id=s.plan_version_id WHERE w.id=?`,
   ).bind(workspaceId).first<SubscriptionEvidence & { workspaceType: string; provider: string }>();
   if (row?.provider === "click") {
-    const month = await db.prepare(`SELECT m.payment_id AS paymentId,p.code AS planCode,v.version AS planVersion,v.entitlements_json AS termsJson,
+    const month = await db.prepare(`SELECT m.payment_id AS paymentId,m.starts_at AS monthStart,m.ends_at AS monthEnd,r.grace_until AS graceEnd,p.code AS planCode,v.version AS planVersion,v.entitlements_json AS termsJson,
       to_char(m.anniversary AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS startedAt,
       to_char((SELECT max(ends_at) FROM paid_subscription_months WHERE workspace_id=m.workspace_id AND refunded_at IS NULL)
         AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS currentPeriodEndsAt
       FROM paid_subscription_months m JOIN subscription_plan_versions v ON v.id=m.plan_version_id
       JOIN subscription_plans p ON p.id=v.plan_id
-      WHERE m.workspace_id=? AND m.refunded_at IS NULL AND m.starts_at<=?::timestamptz AND m.ends_at>?::timestamptz
+      LEFT JOIN click_renewals r ON r.workspace_id=m.workspace_id AND r.due_at=m.ends_at
+      WHERE m.workspace_id=? AND m.refunded_at IS NULL AND m.starts_at<=?::timestamptz AND GREATEST(m.ends_at,r.grace_until)>?::timestamptz
       ORDER BY m.starts_at DESC LIMIT 1`).bind(workspaceId,now.toISOString(),now.toISOString())
-      .first<Pick<SubscriptionEvidence,"planCode"|"planVersion"|"termsJson"|"startedAt"|"currentPeriodEndsAt"> & {paymentId:string}>();
+      .first<Pick<SubscriptionEvidence,"planCode"|"planVersion"|"termsJson"|"startedAt"|"currentPeriodEndsAt"> & {paymentId:string;monthStart:Date;monthEnd:Date;graceEnd:Date|null}>();
     if (month) {
-      const { results } = await db.prepare(`SELECT a.kind,a.units,a.limits_json AS limitsJson FROM click_subscription_adjustments a
+      const { results } = await db.prepare(`SELECT a.kind,a.units,a.limits_json AS limitsJson FROM click_effective_adjustments a
         JOIN payments p ON p.id=a.payment_id AND p.status='settled' WHERE a.month_payment_id=?`).bind(month.paymentId)
         .all<{kind:"answers"|"drafts"|"pages"|"upgrade";units:number;limitsJson:string|null}>();
       const upgrade = results.find(value => value.kind === "upgrade");
       const evidence = upgrade?.limitsJson ? {...month,planCode:"advanced",termsJson:JSON.stringify({access:"advanced",limits:JSON.parse(upgrade.limitsJson)})} : month;
-      const terms = entitlementsForSubscription({...row,...evidence},now,row.workspaceType === "business");
+      const grace = new Date(month.monthEnd) <= now;
+      const terms = entitlementsForSubscription({...row,...evidence},grace ? new Date(new Date(month.monthEnd).getTime()-1) : now,row.workspaceType === "business");
+      if (grace) {
+        terms.periodStart = new Date(month.monthStart).toISOString();
+        terms.periodEnd = new Date(month.graceEnd!).toISOString();
+      }
       const limits = {...terms.limits};
       for (const credit of results) {
-        if (credit.kind !== "upgrade") limits[credit.kind] += credit.units;
+        if (!grace && credit.kind !== "upgrade") limits[credit.kind] += credit.units;
       }
       return {...terms,limits,aiAnswerCyclesMonthly:limits.answers};
     }

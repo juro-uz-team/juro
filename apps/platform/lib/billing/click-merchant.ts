@@ -5,7 +5,7 @@ export function clickMerchantCredentials(serviceId?: string) {
   const standard = clickCredentials();
   const split = serviceId && serviceId !== standard?.serviceId;
   const shop = split ? clickSplitCredentials() : standard;
-  const userId = split ? process.env.CLICK_SPLIT_MERCHANT_USER_ID : process.env.CLICK_MERCHANT_USER_ID;
+  const userId = split ? process.env.CLICK_SPLIT_MERCHANT_USER_ID : process.env.CLICK_MERCHANT_USER_ID ?? process.env.MERCHANT_USER_ID;
   return shop && userId && /^\d+$/.test(userId) ? { ...shop, userId } : null;
 }
 
@@ -17,12 +17,12 @@ export function clickReversalCredentials(serviceId?: string) {
 }
 
 type MerchantCredentials = NonNullable<ReturnType<typeof clickMerchantCredentials>>;
-type MerchantResult = { error_code?: number; payment_id?: string; payment_status?: number; paymentId?: string; qrCodeURL?: string };
+type MerchantResult = { card_token?:string; card_number?:string; temporary?:boolean; error_code?: number; payment_id?: string; payment_status?: number; paymentId?: string; qrCodeURL?: string };
 
-async function merchantRequest(credentials: MerchantCredentials, path: string, method: "DELETE" | "GET" | "POST", body?: string) {
+async function merchantRequest(credentials: MerchantCredentials, path: string, method: "DELETE" | "GET" | "POST", body?: string, group = "payment") {
   const timestamp = String(Math.floor(Date.now() / 1000));
   const digest = createHash("sha1").update(timestamp + credentials.secret).digest("hex");
-  const response = await fetch(`https://api.click.uz/v2/merchant/payment/${path}`, {
+  const response = await fetch(`https://api.click.uz/v2/merchant/${group}/${path}`, {
     method,body,
     headers: { accept: "application/json", "content-type": "application/json", Auth: `${credentials.userId}:${digest}:${timestamp}` },
     redirect: "error",
@@ -33,6 +33,13 @@ async function merchantRequest(credentials: MerchantCredentials, path: string, m
   return parse(await response.text(),(key,value,context) => {
     return (key === "payment_id" || key === "paymentId") && typeof value === "number" ? context?.source : value;
   });
+}
+
+export async function cardRequest(credentials: MerchantCredentials, action: "request"|"verify"|"payment"|"delete", token?:string, fields:Record<string,unknown>={}) {
+  if (action==="delete") return merchantRequest(credentials,credentials.serviceId+"/"+encodeURIComponent(token!),"DELETE",undefined,"card_token");
+  const service_id = Number(credentials.serviceId);
+  if (!Number.isSafeInteger(service_id)) throw new Error("Invalid service");
+  return merchantRequest(credentials,action,"POST",JSON.stringify({service_id,card_token:token,...fields}),"card_token");
 }
 
 async function clickPaymentRequest(credentials: MerchantCredentials, path: "reversal" | "ofd_data" | "status", paymentDocumentId: string, method: "DELETE" | "GET") {

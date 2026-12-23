@@ -1,0 +1,86 @@
+import type {PoolClient} from "pg";
+import {cardPaymentsEnabled,enrollmentEnabled,lockPayer,readCard,recordChoice,unavailable,type Payer} from "./click-cards";
+import {clickMerchantCredentials} from "./click-merchant";
+import {subscriptionPlans} from "../../config/pricing";
+
+export type CardChoice = {
+  id:string;
+  mode:"single"|"enroll"|"renew"|"retry";
+  revision?:number;
+  amountMinor?:number;
+  plan?:string;
+};
+export const scheduledEnabled=()=>cardPaymentsEnabled() && process.env.CLICK_RENEWAL_DISPATCH==="true";
+export const monthlyPrice=(plan:string)=>subscriptionPlans.find(p=>p.code===plan)?.priceMinor;
+
+export async function reserveCharge(client:PoolClient,actor:Payer,choice:CardChoice,attempt:string,now:Date,
+  sale:{item_type:string;plan_code:string;total_amount_minor:number;id:string}){
+  const credentials=clickMerchantCredentials();
+  if(!credentials || !cardPaymentsEnabled()) unavailable();
+  const ids=[actor.workspaceId,actor.userId];
+  const card=await client.query(`SELECT 1 FROM click_cards WHERE id=$3 AND workspace_id=$1 AND payer_id=$2 AND service_id=$4
+    AND removed_at IS NULL AND label IS NOT NULL FOR UPDATE`,[...ids,choice.id,credentials.serviceId]);
+  if(!card.rowCount) unavailable();
+  const r=(await client.query("SELECT * FROM click_renewals WHERE workspace_id=$1 FOR UPDATE",[ids[0]])).rows[0];
+  const scheduled=choice.mode==="renew"||choice.mode==="retry";
+  if(scheduled){
+    if(!scheduledEnabled() || !r?.authorized_at || r.revision!==choice.revision || r.card_id!==choice.id ||
+      r.payer_id!==actor.userId || r.plan!==sale.plan_code || r.amount_minor!==sale.total_amount_minor ||
+      sale.item_type!=="SUBSCRIPTION_PERIOD" || r.due_at>now || now.getTime()>=r.due_at.getTime()+72*3600000 ||
+      (choice.mode==="retry" ? !r.retry_at || r.retry_at>now : r.retry_at)) unavailable();
+    const valid=await client.query("SELECT 1 FROM click_term_quotes WHERE order_id=$1 AND starts_at=$2",[sale.id,r.due_at]);
+    if(!valid.rowCount) unavailable();
+  }
+  if(choice.mode==="enroll"){
+    if(!enrollmentEnabled() || !["SUBSCRIPTION_PERIOD","upgrade"].includes(sale.item_type)
+      || choice.amountMinor!==monthlyPrice(sale.plan_code) || choice.plan!==sale.plan_code) unavailable();
+    await recordChoice(client,actor,{...choice,orderId:sale.id,attempt,at:now.toISOString()});
+  }
+  await client.query(`INSERT INTO click_card_charges(attempt_id,card_id,revision,mode,due_at)
+    VALUES($1,$2,$3,$4,$5)`,[attempt,choice.id,r?.revision??0,choice.mode,scheduled?r.due_at:null]);
+}
+
+export async function claimCharge(client:PoolClient,actor:Payer,attempt:string){
+  await lockPayer(client,actor);
+  const c=(await client.query(`SELECT a.amount_minor,a.expires_at,c.*,b.sealed_token,b.service_id,r.revision AS current_revision,r.authorized_at
+    FROM click_card_charges c JOIN click_cards b ON b.id=c.card_id JOIN payment_attempts a ON a.id=c.attempt_id
+    LEFT JOIN click_renewals r ON r.workspace_id=b.workspace_id
+    WHERE c.attempt_id=$1 AND b.workspace_id=$2 AND b.payer_id=$3 AND b.removed_at IS NULL
+      AND c.dispatched_at IS NULL AND c.resolved_at IS NULL AND a.internal_status='client_action_required'
+    FOR UPDATE OF c,a,b`,[attempt,actor.workspaceId,actor.userId])).rows[0];
+  if(!c) return null;
+  const creds=clickMerchantCredentials();
+  if(!creds || c.service_id!==creds.serviceId || !cardPaymentsEnabled() || Date.parse(c.expires_at)<=Date.now() ||
+    c.revision!==(c.current_revision??0) || (c.mode==="enroll" && !enrollmentEnabled()) ||
+    (c.due_at && (!scheduledEnabled() || !c.authorized_at))) unavailable();
+  const token=readCard(c.sealed_token,[actor.workspaceId,actor.userId,c.service_id,c.card_id]);
+  await client.query("UPDATE click_card_charges SET dispatched_at=now() WHERE attempt_id=$1",[attempt]);
+  await client.query("UPDATE payment_attempts SET provider_status='confirming' WHERE id=$1",[attempt]);
+  return {creds,token,amount:c.amount_minor/100};
+}
+
+export async function declinedCharge(client:PoolClient,attempt:string,code:number,now:Date){
+  const c=(await client.query(`UPDATE click_card_charges SET resolved_at=$2 WHERE attempt_id=$1 AND resolved_at IS NULL RETURNING *`,[attempt,now])).rows[0];
+  if(!c?.due_at) return;
+  const retryable=(process.env.CLICK_RETRYABLE_CODES??"").split(",").includes(String(code));
+  const retry=new Date(now.getTime()+48*3600000);
+  await client.query(`UPDATE click_renewals SET grace_until=due_at+interval '72 hours',retry_at=$3
+    WHERE card_id=$1 AND revision=$2 AND authorized_at IS NOT NULL AND due_at=$4`,
+    [c.card_id,c.revision,c.mode==="renew" && retryable && retry.getTime()<c.due_at.getTime()+72*3600000 ? retry:null,c.due_at]);
+}
+
+export async function applyRenewalChoice(client:PoolClient,attempt:string,actor:Payer,plan:string,through:string|null,now:Date){
+  const charge=(await client.query("UPDATE click_card_charges SET resolved_at=$2 WHERE attempt_id=$1 RETURNING *",[attempt,now])).rows[0];
+  if(!through) return;
+  const r=(await client.query("SELECT * FROM click_renewals WHERE workspace_id=$1 FOR UPDATE",[actor.workspaceId])).rows[0];
+  const enabled=charge?.mode==="enroll" && charge.revision===(r?.revision??0) &&
+    (await client.query("SELECT 1 FROM click_cards WHERE id=$1 AND removed_at IS NULL",[charge.card_id])).rowCount;
+  const amount=monthlyPrice(plan);
+  const keep=r?.payer_id===actor.userId && r.authorized_at && r.amount_minor>=Number(amount);
+  await client.query(`INSERT INTO click_renewals(workspace_id,payer_id,card_id,plan,amount_minor,due_at,authorized_at,disabled_at,revision)
+    VALUES($1,$2,$3,$4,$5,$6,$7,$8,1)
+    ON CONFLICT(workspace_id) DO UPDATE SET payer_id=$2,card_id=$3,plan=$4,amount_minor=$5,due_at=$6,authorized_at=$7,
+      disabled_at=$8,revision=click_renewals.revision+1,retry_at=NULL,grace_until=NULL,pending_plan=NULL`,
+    [actor.workspaceId,actor.userId,enabled?charge.card_id:keep?r.card_id:null,plan,amount,through,
+     enabled?now:keep?r.authorized_at:null,enabled||keep?null:now]);
+}

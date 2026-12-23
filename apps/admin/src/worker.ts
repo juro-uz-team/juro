@@ -478,9 +478,10 @@ async function controlPage(request:Request,env:Env,session:string,section:string
    }else return new Response(ui("Неизвестное действие"),{status:400,headers:securityHeaders()});
   }else if(section==="finance/refunds"){
    const decision=String(f.get("decision"));
-   if(!["approve","decline","confirmed"].includes(decision))return new Response(ui("Неизвестное действие"),{status:400,headers:securityHeaders()});
+   if(!["approve","decline","confirmed","proportional"].includes(decision))return new Response(ui("Неизвестное действие"),{status:400,headers:securityHeaders()});
    data={paymentId:String(f.get("paymentId")),reason:String(f.get("reason")??""),
-    ...(decision==="confirmed"?{providerEvidence:String(f.get("providerEvidence")??"")}:{approve:decision==="approve"})};
+    ...(decision==="proportional"?{amountMinor:Number(f.get("amountMinor")),receipt:String(f.get("receipt")??""),evidence:String(f.get("evidence")??"")}:
+     decision==="confirmed"?{providerEvidence:String(f.get("providerEvidence")??"")}:{approve:decision==="approve"})};
   }else if(root==="users"){
    const action=String(f.get("action")),fields:Record<string,string>={};for(const [k,v]of f)if(k.startsWith("field:")&&typeof v==="string")fields[k.slice(6)]=v;
    data={action,reason:String(f.get("reason")??""),...(action==="delete"?{confirmation:String(f.get("confirmation")??"")} : {}),...(action==="edit"?{fields}:{})};
@@ -572,7 +573,18 @@ async function controlPage(request:Request,env:Env,session:string,section:string
       <button name="decision" value="approve">Одобрить полный возврат</button>
       <button name="decision" value="decline">Отклонить</button>
     </form>`:""}
-    ${canDecide && ["processing","review"].includes(String(row.status))?ui`<form method="post">${h}
+    ${Number(row.returned_minor)>0 ? ui`<p>Возвращено частично · ${value(row.returned_minor)} тийин</p>`:""}
+    ${canDecide && row.order_type==="SUBSCRIPTION" && ["requested","review"].includes(String(row.status))?ui`<details>
+      <summary>Зафиксировать частичный возврат через финансовый отдел</summary>
+      <form method="post">${h}
+      <input type="hidden" name="paymentId" value="${escape(row.id)}">
+      <label>Подтверждённая сумма в тийинах<input name="amountMinor" type="number" min="1" step="1" required></label>
+      <label>Номер подтверждения<input name="evidence" pattern="[A-Za-z0-9_-]{4,96}" required></label>
+      <label>Ссылка на чек возврата<input name="receipt" type="url" required></label>
+      <label>Сообщение клиенту<textarea name="reason" required minlength="4" maxlength="2000"></textarea></label>
+      <button name="decision" value="proportional">Записать выполненный возврат</button>
+      </form></details>`:""}
+    ${canDecide && !Number(row.returned_minor) && ["processing","review"].includes(String(row.status))?ui`<form method="post">${h}
       <input type="hidden" name="paymentId" value="${escape(row.id)}">
       <label>Номер подтверждения возврата в CLICK<input name="providerEvidence" pattern="[A-Za-z0-9_-]{4,96}" required></label>
       <label>Сообщение клиенту<textarea name="reason" required minlength="4" maxlength="2000"></textarea></label>

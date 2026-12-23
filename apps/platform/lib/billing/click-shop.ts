@@ -5,7 +5,9 @@ type ClickCredentials = { merchantId: string; serviceId: string; secret: string 
 type CallbackAction = "0" | "1";
 
 export function clickCredentials() {
-  const { CLICK_MERCHANT_ID: merchantId, CLICK_SERVICE_ID: serviceId, CLICK_SHOP_SECRET: secret } = process.env;
+  const merchantId = process.env.CLICK_MERCHANT_ID ?? process.env.MERCHANT_ID;
+  const serviceId = process.env.CLICK_SERVICE_ID ?? process.env.SERVICE_ID;
+  const secret = process.env.CLICK_SHOP_SECRET ?? process.env.SECRET_KEY;
   if (!merchantId || !/^\d+$/.test(merchantId) || !serviceId || !/^\d+$/.test(serviceId) || !secret) return null;
   return { merchantId, serviceId, secret };
 }
@@ -37,8 +39,7 @@ export function clickSplitCredentials() {
 }
 
 export function clickMarketplaceAvailable() {
-  return Boolean(clickSplitCredentials() && process.env.CLICK_SPLIT_ENABLED === "true"
-    && process.env.CLICK_SPLIT_PRODUCTION_APPROVED === "true");
+  return false;
 }
 
 export function clickCheckoutUrl(config: Pick<ClickCredentials, "merchantId" | "serviceId">, reference: string, amountMinor: number, returnUrl: string) {

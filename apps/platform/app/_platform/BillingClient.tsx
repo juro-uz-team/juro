@@ -14,7 +14,12 @@ import type { AccountType, PlatformLocale } from "../../lib/platform/routing";
 import { usePlatformBasePath, usePlatformWorkspaceId } from "./PlatformRouteContext";
 import { Select } from "../_components/Select";
 
+import {CheckoutClient} from "./CheckoutClient";
+import {PaymentControls,PaymentDialog,Downgrade} from "./PaymentControls";
+import type {Settings} from "../../lib/billing/click-cards";
+
 type BillingData = {
+  paymentSettings?:Settings;
   workspace: { name: string; type: string; role: string };
   entitlements: WorkspaceEntitlements;
   usage: Awaited<ReturnType<typeof workspaceUsage>>;
@@ -37,11 +42,13 @@ const legacyPlanNames = {
   legal_team: { ru: "Юридическая команда", uz: "Yuridik jamoa", en: "Legal team" },
 } as const;
 
-export function BillingClient({ locale }: { locale: PlatformLocale; accountType: AccountType; workspaceId?: string }) {
+export function BillingClient({ locale, accountType }: { locale: PlatformLocale; accountType: AccountType; workspaceId?: string }) {
   const workspaceId = usePlatformWorkspaceId();
   const base = usePlatformBasePath();
   const [result, setResult] = useState<{ workspaceId: string; data: BillingData | null }>();
   const [attempt, setAttempt] = useState(0);
+  const [checkout,setCheckout]=useState("");
+  const refresh=()=>setAttempt(n=>n+1);
   const [quoting, setQuoting] = useState(false);
   const [quoteError, setQuoteError] = useState("");
   const [refundPayment, setRefundPayment] = useState<string | null>(null);
@@ -87,7 +94,8 @@ export function BillingClient({ locale }: { locale: PlatformLocale; accountType:
       });
       const result = await response.json();
       if (!response.ok || !result.order?.id) throw new Error();
-      window.location.assign(`${base}/checkout/${encodeURIComponent(result.order.id)}`);
+      setCheckout(result.order.id);
+      setQuoting(false);
     } catch {
       setQuoting(false);
       setQuoteError(text("Не удалось открыть оплату.", "To‘lovni ochib bo‘lmadi.", "Checkout could not be opened."));
@@ -161,7 +169,6 @@ export function BillingClient({ locale }: { locale: PlatformLocale; accountType:
     ["answers", MessagesSquare, answers],
     ["drafts", FileCheck2, drafts],
     ["pages", FileChartColumn, pages],
-    ["handoff", BriefcaseBusiness, text("Передача дела юристу", "Ishni yuristga topshirish", "Case handoff to a lawyer")],
   ] as const;
 
   return <div className="workspace-page subscription-page">
@@ -172,6 +179,10 @@ export function BillingClient({ locale }: { locale: PlatformLocale; accountType:
       <span>{text("Не удалось загрузить использование.", "Foydalanish ma’lumotlari yuklanmadi.", "We could not load workspace usage.")}</span>
       <button type="button" onClick={() => { setResult(undefined); setAttempt(value => value + 1); }}>{text("Повторить", "Qayta urinish", "Retry")}</button>
     </div>}
+    {checkout && checkout!=="downgrade" && <PaymentDialog locale={locale} close={()=>setCheckout("")}>
+      <CheckoutClient locale={locale} accountType={accountType} workspaceId={workspaceId} orderId={checkout}/>
+    </PaymentDialog>}
+    {checkout==="downgrade" && data?.paymentSettings && <Downgrade settings={data.paymentSettings} locale={locale} workspaceId={workspaceId} refresh={refresh} close={()=>setCheckout("")}/>}
     {data && terms && <section className="subscription-summary" aria-labelledby="active-plan">
       <div className="subscription-summary-heading">
         <div className="subscription-current">
@@ -211,6 +222,8 @@ export function BillingClient({ locale }: { locale: PlatformLocale; accountType:
         ? text("Профиль опубликован", "Profil e’lon qilingan", "Professional profile published")
         : text("Профиль ещё не опубликован", "Profil hali e’lon qilinmagan", "Professional profile awaiting publication")}</p>}
     </section>}
+    {data?.paymentSettings && (data.paymentSettings.available||data.paymentSettings.enabled||data.paymentSettings.cards.length>0||data.paymentSettings.pending)&&
+      <PaymentControls settings={data.paymentSettings} locale={locale} workspaceId={workspaceId} refresh={refresh}/>}
     <section aria-labelledby="plan-catalogue" className="subscription-catalogue">
       <div className="subscription-section-heading">
         <h2 id="plan-catalogue">{text("Сравнить тарифы", "Tariflarni solishtirish", "Compare plans")}</h2>
@@ -229,7 +242,7 @@ export function BillingClient({ locale }: { locale: PlatformLocale; accountType:
           const planVersionId = data?.paymentOptions?.[plan.code];
           const upgrading = terms?.planCode === "starter" && plan.code === "advanced";
           const downgrading = terms?.planCode === "advanced" && plan.code === "starter";
-          const purchaseAllowed = planVersionId && (terms?.planCode === "free" || selected || terms?.readOnly || upgrading || downgrading);
+          const purchaseAllowed = planVersionId && !(selected && data?.paymentSettings?.prepaid) && !(downgrading && data?.paymentSettings?.pending) && (terms?.planCode === "free" || selected || terms?.readOnly || upgrading || downgrading);
           const templates = data?.templateCounts[plan.code];
           const labels = [answers, drafts, pages, text("Страниц за запуск", "Bir tahlilda sahifalar", "Pages per run"), cases, storage, text("Размер файла", "Fayl hajmi", "Per file")];
           const quantities = [plan.limits.answers, plan.limits.drafts, plan.limits.pages, plan.limits.pagesPerRun,
@@ -252,7 +265,7 @@ export function BillingClient({ locale }: { locale: PlatformLocale; accountType:
                 <dt><PanelsTopLeft aria-hidden="true" />{text("Шаблоны", "Andozalar", "Templates")}</dt>
                 <dd>{number.format(templates.total)}</dd>
               </div></dl>}
-              {purchaseAllowed && <button type="button" disabled={quoting} onClick={() => void openCheckout(planVersionId, upgrading ? "upgrade" : undefined)}>
+              {purchaseAllowed && <button type="button" disabled={quoting} onClick={() => downgrading ? setCheckout("downgrade") : void openCheckout(planVersionId, upgrading ? "upgrade" : undefined)}>
                 {selected ? text("Продлить", "Uzaytirish", "Renew")
                   : upgrading ? text("Повысить тариф", "Tarifni oshirish", "Upgrade")
                   : downgrading ? text("На следующий месяц", "Keyingi oy uchun", "Choose for next month")
@@ -270,8 +283,8 @@ export function BillingClient({ locale }: { locale: PlatformLocale; accountType:
       </div>
       <dl className="subscription-extra-grid">{extras.map(([key, Icon, label]) => <div key={key} data-tone={key}>
         <dt><span className="subscription-extra-icon"><Icon aria-hidden="true" /></span><span>{label}</span></dt>
-        <dd><strong>{money(subscriptionExtras[key].priceMinor)}</strong>{key !== "handoff" && <span>+{number.format(subscriptionExtras[key].units)}</span>}
-          {key !== "handoff" && terms && !terms.readOnly && data?.clickExtrasAvailable && data.paymentOptions?.[terms.planCode] && <button type="button" disabled={quoting}
+        <dd><strong>{money(subscriptionExtras[key].priceMinor)}</strong>{<span>+{number.format(subscriptionExtras[key].units)}</span>}
+          {terms && !terms.readOnly && data?.clickExtrasAvailable && data.paymentOptions?.[terms.planCode] && <button type="button" disabled={quoting}
             onClick={() => void openCheckout(data.paymentOptions[terms.planCode]!, key)}>
             {text("Купить", "Sotib olish", "Buy")}
           </button>}</dd>

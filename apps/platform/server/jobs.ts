@@ -9,6 +9,7 @@ import { JOB_KINDS, expectedQueueName, handleQueue } from "../worker/platform-jo
 import { dispatchOutbox } from "../worker/platform-outbox";
 import { handleScheduled } from "../worker/platform-scheduled";
 import { consumeNativeHealth, nativeHealthEnabled, nativeHealthQueueName } from "../worker/native-dependency-health";
+import { runClickJobs } from "../lib/billing/click-schedule";
 import { runPracticeJobs } from "../lib/practice/jobs";
 import { syncCorpusPublicationFeed } from "../lib/legal/corpus-publication-feed";
 
@@ -30,6 +31,8 @@ while (!stopping) {
       await reclaimObjects(pool, resolve(process.env.OBJECT_STORAGE_PATH ?? "../../.data/objects"), undefined, {wait:false});
       try { await handleScheduled({ cron: "*/5 * * * *", scheduledTime: Date.now(), noRetry() {} }, env); }
       catch (error) { console.error("Scheduled housekeeping failed", error instanceof Error ? error.message : "Unknown error"); }
+      try { await runClickJobs(); }
+      catch { console.error("CLICK billing jobs failed"); }
       try { await runPracticeJobs(); }
       catch { console.error("Practice housekeeping failed"); }
       if (process.env.LEGAL_CORPUS_MAINTENANCE_JOURNAL) {

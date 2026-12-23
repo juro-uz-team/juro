@@ -16,7 +16,7 @@ import { executeAccountDeletionPurge } from "../auth/account-deletion-purge";
 import { z } from "zod";
 import { database } from "../storage/connection";
 import { adminEmail, controlPrincipal, controlAudit } from "../auth/control-admin-auth";
-import { clickRefundReviews, decideClickRefund, recordConfirmedClickRefund } from "../billing/click-refunds";
+import { recordFinanceReturn, clickRefundReviews, decideClickRefund, recordConfirmedClickRefund } from "../billing/click-refunds";
 import { clickPaymentStatus, clickReversalCredentials } from "../billing/click-merchant";
 import { isPlatformStaffRole, platformStaffRoleAllows, type PlatformStaffCapability } from "../auth/staff-access";
 import { clickSettlementSchema, recordClickSettlement } from "../billing/click-settlement";
@@ -354,6 +354,13 @@ export async function handleControlCenter(request: Request): Promise<Response|nu
    const authority=await financeReviewAuthority(principal,"billing.refunds.approve");
    if(!principal.userId || authority==="denied") return reply({code:"REFUND_APPROVAL_DENIED"},403);
    if(authority==="reauth") return reply({code:"RECENT_ADMIN_VERIFICATION_REQUIRED"},403);
+   if(typeof data==="object" && data!==null && "amountMinor" in data) {
+    const proof=z.object({paymentId:z.uuid(),amountMinor:z.number().int().positive(),evidence:z.string().trim().regex(/^[a-zA-Z0-9_-]{4,96}$/),
+      receipt:z.url().max(2048),reason:z.string().trim().min(4).max(2000)}).strict().parse(data);
+    const outcome=await recordFinanceReturn({...proof,reviewer:principal.userId});
+    await controlAudit(principal.email,"click_proportional_return","payment",proof.paymentId,{amountMinor:proof.amountMinor});
+    return reply({status:outcome});
+   }
    if(typeof data==="object" && data!==null && "providerEvidence" in data) {
     const proof=z.object({paymentId:z.uuid(),providerEvidence:z.string().trim().regex(/^[a-zA-Z0-9_-]{4,96}$/),reason:z.string().trim().min(4).max(2000)}).strict().parse(data);
     const outcome=await recordConfirmedClickRefund({...proof,reviewer:principal.userId});

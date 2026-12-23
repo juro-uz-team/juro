@@ -13,6 +13,7 @@ import { processClickFiscalDocument } from "../lib/billing/click-fiscal";
 import { acceptClickReassignment, contactClickContinuityClient, withdrawClickHandoff } from "../lib/billing/click-continuity";
 import { hasActiveLawyerDocumentGrant } from "../lib/platform/lawyer-workspace-access";
 import { createMarketplaceServiceCheckout } from "../lib/billing/marketplace-service";
+import {paymentSettings,manageCards,renewalConsent} from "../lib/billing/click-cards";
 import { publishClickSubscriptionTerms } from "../lib/billing/subscription-catalog";
 
 test("CLICK captures each paid month once, retains the anniversary and permits a single staff-approved refund", async () => {
@@ -85,7 +86,39 @@ test("CLICK captures each paid month once, retains the anniversary and permits a
       const subscription = await db.prepare("SELECT current_period_ends_at FROM subscriptions WHERE workspace_id=?").bind(workspaceId).first("current_period_ends_at");
       assert.equal(subscription, expiry);
     }
+    await assert.rejects(createSubscriptionCheckout(db,actor,{requestId: randomUUID(),planVersionId,provider:"click"},
+      new Date("2027-02-21T10:00:00Z")), {code:"ORDER_NOT_CONFIRMABLE"});
     const paymentId = settledPayments[1]!;
+    await client.query("SAVEPOINT renewal_cycle");
+    const cardId=randomUUID();
+    const env={CLICK_CARD_KEY:Buffer.alloc(32,3).toString("base64"),CLICK_MERCHANT_ID:"7",CLICK_SERVICE_ID:"11",
+      CLICK_SHOP_SECRET:"fixture",CLICK_MERCHANT_USER_ID:"2",CLICK_CHECKOUT_ENABLED:"true",CLICK_PRODUCTION_APPROVED:"true",
+      CLICK_CARD_TOKEN_APPROVED:"true",CLICK_RENEWAL_ENROLLMENT:"true"};
+    const before={...process.env};
+    try{
+      Object.assign(process.env,env);
+      await client.query(`INSERT INTO click_cards(id,workspace_id,payer_id,service_id,label,preferred)
+        VALUES($1,$2,$3,'11','•••• 1234',true)`,[cardId,workspaceId,userId]);
+      await manageCards(actor,{action:"enable",id:cardId,consent:{terms:renewalConsent,accepted:true,plan:"starter",amountMinor:4990000}},run);
+      assert.equal((await paymentSettings(actor,run)).enabled,true);
+      await manageCards(actor,{action:"disable"},run);
+      const disabled=await paymentSettings(actor,run);
+      assert.equal(disabled.enabled,false);
+      assert.equal(disabled.cards.length,1);
+      await manageCards(actor,{action:"remove",id:cardId},run);
+      assert.equal((await paymentSettings(actor,run)).cards.length,0);
+    }finally{
+      for(const key of Object.keys(env)) if(before[key]===undefined) delete process.env[key];else process.env[key]=before[key];
+    }
+    await client.query("UPDATE click_renewals SET grace_until=due_at+interval '72 hours' WHERE workspace_id=$1",[workspaceId]);
+    const recovery=new Date("2027-04-02T07:00:00Z");
+    const grace=await workspaceEntitlements(db,workspaceId,recovery);
+    assert.equal(grace.planCode,"starter");
+    assert.equal(grace.periodStart,"2027-02-28T07:00:00.000Z");
+    const recoveryOrder=await createSubscriptionCheckout(db,actor,{provider:"click",planVersionId,requestId:randomUUID()},recovery);
+    assert.equal(recoveryOrder.delivery?.through,"2027-04-30T07:00:00.000Z");
+    assert.equal((await workspaceEntitlements(db,workspaceId,new Date("2027-04-03T07:00:00Z"))).planCode,"free");
+    await client.query("ROLLBACK TO SAVEPOINT renewal_cycle");
     const statement = {serviceId:"11",reference:"row-101",batchReference:"batch-7",documentId:"8001002",
       movement:"payout" as const,beneficiary:"juro" as const,counterpartyId:null,currency:"UZS" as const,
       gross:4_990_000,fee:74_850,net:4_915_150,occurredAt:"2027-02-21T10:00:00.000Z"};

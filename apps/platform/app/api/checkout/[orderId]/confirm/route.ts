@@ -9,6 +9,8 @@ import { workspaceForUser, workspaceForUserById } from "../../../../../lib/platf
 import { clickCheckoutScope, clickCredentials } from "../../../../../lib/billing/click-shop";
 import { startClickSubscription } from "../../../../../lib/billing/click-subscriptions";
 
+import { dispatchCard } from "../../../../../lib/billing/click-dispatch";
+
 type Context = { params: Promise<{ orderId: string }> };
 function response(body: unknown, status = 200) {
   return Response.json(body, { status, headers: { "cache-control": "private, no-store", pragma: "no-cache" } });
@@ -39,9 +41,19 @@ export const POST = withApiErrors(async function POST(request: Request, context:
       const credentials = clickCredentials();
       const appUrl = runtimeEnv().APP_URL;
       if (!credentials || !appUrl || !scope) return response({ code: "PAYMENT_METHOD_UNAVAILABLE" }, 503);
-      if (parsed.data.renewalMode !== "ONE_TIME") return response({ code: "INVALID_INPUT" }, 400);
+      if(workspace.role!=="owner") return response({code:"ORDER_UNAVAILABLE"},404);
+      const {cardId,consent,renewalMode}=parsed.data;
+      if((renewalMode==="AUTO_RENEW")!==Boolean(consent) || (consent && !cardId) || (cardId && scope!=="public")) {
+        return response({code:"INVALID_INPUT"},400);
+      }
       const returnUrl = new URL(checkoutUrl, appUrl);
       returnUrl.searchParams.set("workspaceId", workspace.id);
+      if(cardId){
+        const attempt=await startClickSubscription({orderId,...actor,returnUrl:returnUrl.href,
+          card:{id:cardId,mode:consent?"enroll":"single",plan:consent?.plan,amountMinor:consent?.amountMinor}},credentials);
+        if(attempt) await dispatchCard(actor,attempt);
+        return response({ redirectUrl:returnUrl.href });
+      }
       const redirectUrl = await startClickSubscription({orderId, ...actor, returnUrl: returnUrl.href, acceptance: scope === "acceptance"}, credentials);
       return response({ redirectUrl });
     }

@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { QueryResultRow } from "pg";
 import { transaction } from "../practice/access";
-import { clickReversalCredentials, reverseClickPayment } from "./click-merchant";
+import { clickReceiptUrl, clickReversalCredentials, reverseClickPayment } from "./click-merchant";
 import { BillingDomainError } from "./checkout-service";
 import { database } from "../storage/connection";
 import { queueClickFiscalDocuments } from "./click-fiscal";
@@ -10,7 +10,8 @@ export async function clickRefundReviews(query: (sql:string) => Promise<{rows:Qu
   return (await query(`WITH recent AS (
       SELECT r.*,t.subject,t.created_at AS ticket_created_at FROM click_refund_requests r JOIN support_tickets t ON t.id=r.ticket_id
       ORDER BY CASE r.status WHEN 'requested' THEN 0 WHEN 'review' THEN 1 ELSE 2 END,t.created_at DESC LIMIT 100
-    ) SELECT p.id,p.amount_minor,p.currency,p.status AS payment_status,r.status,r.ticket_id,
+    ) SELECT p.id,p.amount_minor,p.currency,p.status AS payment_status,
+      (SELECT coalesce(sum(amount_minor),0) FROM click_finance_returns WHERE payment_id=p.id) AS returned_minor,r.status,r.ticket_id,
       o.order_type,o.id AS order_id,c.service_id,c.click_payment_document_id,r.decision_reason,r.decided_at,
       (SELECT title_ru FROM order_items WHERE order_id=o.id ORDER BY created_at LIMIT 1) AS product,
       r.subject,(SELECT body FROM support_messages m WHERE m.ticket_id=r.ticket_id AND m.author_type='requester'
@@ -80,6 +81,27 @@ export async function requestClickRefund(input: {
   });
 }
 
+export async function recordFinanceReturn(input:{paymentId:string;reviewer:string;amountMinor:number;receipt:string;evidence:string;reason:string},run=transaction){
+  const receipt=clickReceiptUrl(input.receipt);
+  if(!receipt || !Number.isSafeInteger(input.amountMinor) || input.amountMinor<=0)
+    throw new BillingDomainError("INVALID_INPUT",400,"Check return amount and fiscal receipt.");
+  return run(async client=>{
+    const row=(await client.query(`SELECT p.amount_minor,p.workspace_id,r.ticket_id FROM payments p
+      JOIN click_refund_requests r ON p.id=r.payment_id JOIN payment_attempts a ON a.payment_id=p.id
+      JOIN marketplace_orders o ON o.id=a.order_id WHERE p.id=$1 AND p.status='settled' AND a.provider='click'
+      AND o.order_type='SUBSCRIPTION' AND r.status IN ('requested','review') FOR UPDATE OF p,r`,[input.paymentId])).rows[0];
+    const returned=(await client.query("SELECT coalesce(sum(amount_minor),0) AS total FROM click_finance_returns WHERE payment_id=$1",[input.paymentId])).rows[0];
+    if(!row || Number(returned.total)+input.amountMinor>=row.amount_minor)
+      throw new BillingDomainError("INVALID_INPUT",409,"Only a confirmed proportional return is allowed.");
+    await client.query(`INSERT INTO click_finance_returns(id,payment_id,reviewer,amount_minor,evidence,receipt)
+      VALUES($1,$2,$3,$4,$5,$6)`,[randomUUID(),input.paymentId,input.reviewer,input.amountMinor,input.evidence,receipt]);
+    await client.query(`UPDATE click_refund_requests SET status='review',decision_by=$2,decision_reason=$3,decided_at=now()
+      WHERE payment_id=$1`,[input.paymentId,input.reviewer,input.reason]);
+    await recordOutcome(client,row.ticket_id,input.reviewer,input.reason);
+    return "review";
+  });
+}
+
 export async function decideClickRefund(input: { paymentId: string; reviewer: string; approve: boolean; reason: string },
   run = transaction, reverse = reverseClickPayment, merchantCredentials = clickReversalCredentials,
 ) {
@@ -90,7 +112,7 @@ export async function decideClickRefund(input: { paymentId: string; reviewer: st
       JOIN payment_attempts a ON a.payment_id=p.id AND a.provider='click'
       JOIN click_shop_payments c ON c.payment_attempt_id=a.id
       WHERE p.id=$1 FOR UPDATE OF p,r`, [input.paymentId])).rows[0];
-    if (!payment || payment.request_status !== "requested" || payment.status !== "settled") {
+    if (!payment || (await client.query("SELECT 1 FROM click_finance_returns WHERE payment_id=$1",[input.paymentId])).rowCount || payment.request_status !== "requested" || payment.status !== "settled") {
       throw new BillingDomainError("ORDER_NOT_CONFIRMABLE",409,"Refund has already been reviewed.");
     }
     const credentials = merchantCredentials(payment.service_id);
@@ -118,6 +140,8 @@ export async function recordConfirmedClickRefund(input: {paymentId:string;review
     const request = (await client.query(`SELECT ticket_id,status FROM click_refund_requests
       WHERE payment_id=$1 FOR UPDATE`,[input.paymentId])).rows[0];
     if (request?.status === "refunded") return "refunded";
+    if((await client.query("SELECT 1 FROM click_finance_returns WHERE payment_id=$1",[input.paymentId])).rowCount)
+      throw new BillingDomainError("ORDER_NOT_CONFIRMABLE",409,"Reconcile the prior proportional return.");
     if (!request || !(request.status === "processing" || (input.providerEvidence && request.status === "review"))) {
       throw new BillingDomainError("ORDER_NOT_CONFIRMABLE",409,"Refund has not been approved.");
     }
@@ -128,7 +152,10 @@ export async function recordConfirmedClickRefund(input: {paymentId:string;review
     const {rows:[{split}]} = await client.query(`SELECT EXISTS(SELECT 1 FROM payment_attempts a
       JOIN click_split_orders o ON o.order_id=a.order_id WHERE a.payment_id=$1) AS split`,[input.paymentId]);
     await queueClickFiscalDocuments(client,input.paymentId,"refund",split);
-    await client.query("UPDATE paid_subscription_months SET refunded_at=$2 WHERE payment_id=$1", [input.paymentId,at]);
+    if ((await client.query("UPDATE paid_subscription_months SET refunded_at=$2 WHERE payment_id=$1", [input.paymentId,at])).rowCount) {
+      await client.query(`UPDATE click_renewals SET authorized_at=NULL,card_id=NULL,disabled_at=$2,revision=revision+1,
+        retry_at=NULL,grace_until=NULL,pending_plan=NULL WHERE workspace_id=$1`,[workspace.workspace_id,at]);
+    }
     const original = (await client.query("SELECT id,order_id,workspace_id FROM ledger_transactions WHERE payment_id=$1 AND transaction_type='payment_capture' AND status='posted'", [input.paymentId])).rows[0];
     const ledgerId = `click:refund:${input.paymentId}`;
     await client.query(`INSERT INTO ledger_transactions(id,external_id,workspace_id,order_id,payment_id,transaction_type,status,idempotency_key,occurred_at,created_at,updated_at)

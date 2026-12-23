@@ -16,6 +16,7 @@ import { canManageTeam } from "../../../../lib/platform/permissions";
 import { companyMemberUsage, workspaceUsage } from "../../../../lib/billing/usage";
 import { publishedDefinitions } from "../../../../lib/document-builder/registry/published";
 import { templatesOnPlan } from "../../../../lib/document-builder/template-access";
+import { paymentSettings } from "../../../../lib/billing/click-cards";
 import { clickCheckoutScope, isClickAcceptancePlan } from "../../../../lib/billing/click-shop";
 
 function response(body: unknown, status = 200) {
@@ -71,7 +72,7 @@ export const GET = withApiErrors(async function GET(request: Request) {
       : null,
     db.prepare(`SELECT o.id,o.total_amount_minor AS amountMinor FROM marketplace_orders o
       WHERE o.workspace_id=? AND o.customer_user_id=? AND o.provider='click' AND o.status='AWAITING_PAYMENT'
-        AND ((o.expires_at>?) OR EXISTS(SELECT 1 FROM payment_attempts a WHERE a.order_id=o.id AND a.internal_status='prepared'))
+        AND ((o.expires_at>?) OR EXISTS(SELECT 1 FROM payment_attempts a WHERE a.order_id=o.id AND (a.internal_status='prepared' OR (a.internal_status='client_action_required' AND a.checkout_url IS NULL))))
       ORDER BY o.created_at DESC LIMIT 10`).bind(workspace.id,user.id,new Date().toISOString()).all(),
     publishedDefinitions(),
     db.prepare(aiAnswerCeilingQuery).first<{ value: string }>(),
@@ -108,6 +109,7 @@ export const GET = withApiErrors(async function GET(request: Request) {
     paymentOptions: Object.fromEntries(paymentOptions?.results
       .filter(plan => clickScope === "public" || isClickAcceptancePlan(plan.code,plan.priceMinor))
       .map(({code,id}) => [code,id]) ?? []),
+    paymentSettings: workspace.role==="owner" ? await paymentSettings({workspaceId:workspace.id,userId:user.id}) : null,
     clickExtrasAvailable: clickScope === "public",
     openOrders: openOrders.results,
     entitlements,

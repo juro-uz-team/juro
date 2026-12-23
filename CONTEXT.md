@@ -252,6 +252,23 @@ A plan that gives one selected JURO workspace its feature rights, usage allowanc
 **Paid Month**:
 A month of Workspace Subscription access measured from the activation anniversary in Asia/Tashkent. Early renewal extends the term and preserves the current month's usage. For a shorter month the anniversary falls on its last day and retains the original day for subsequent months.
 
+**Manual Renewal**:
+The workspace owner's explicit purchase of another Paid Month for the same Workspace Subscription. It authorizes that purchase alone. At most one future Paid Month may be prepaid.
+
+**Automatic Renewal**:
+The purchase of another Paid Month under the owner's continuing authorization for a specific Workspace Subscription. Turning it off preserves access through the paid-through date.
+_Avoid_: saved card, automatic top-up
+
+**Saved Card**:
+A payment method the owner has linked for use in one workspace. Keeping a Saved Card is independent of permission to charge it for Automatic Renewal.
+
+**Renewal Grace Period**:
+The three days after a declined Automatic Renewal when the workspace retains its plan and remaining allowance. Payment during this time preserves the original monthly anniversary.
+
+**Payment Attempt**:
+One attempt to pay a specific JURO order at its agreed price. Resuming the same attempt or checking its outcome does not create another purchase.
+_Avoid_: paid order, subscription, receipt
+
 ### Professional access
 
 **Professional Verification**:
