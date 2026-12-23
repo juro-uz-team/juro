@@ -242,7 +242,7 @@ export function BillingClient({ locale, accountType }: { locale: PlatformLocale;
           const planVersionId = data?.paymentOptions?.[plan.code];
           const upgrading = terms?.planCode === "starter" && plan.code === "advanced";
           const downgrading = terms?.planCode === "advanced" && plan.code === "starter";
-          const purchaseAllowed = planVersionId && !(selected && data?.paymentSettings?.prepaid) && !(downgrading && data?.paymentSettings?.pending) && (terms?.planCode === "free" || selected || terms?.readOnly || upgrading || downgrading);
+          const purchaseAllowed = planVersionId && !((selected || downgrading) && data?.paymentSettings?.prepaid && (!downgrading || data.paymentSettings.pending)) && !(selected && data?.paymentSettings?.pending) && (terms?.planCode === "free" || selected || terms?.readOnly || upgrading || downgrading);
           const templates = data?.templateCounts[plan.code];
           const labels = [answers, drafts, pages, text("Страниц за запуск", "Bir tahlilda sahifalar", "Pages per run"), cases, storage, text("Размер файла", "Fayl hajmi", "Per file")];
           const quantities = [plan.limits.answers, plan.limits.drafts, plan.limits.pages, plan.limits.pagesPerRun,
@@ -265,8 +265,8 @@ export function BillingClient({ locale, accountType }: { locale: PlatformLocale;
                 <dt><PanelsTopLeft aria-hidden="true" />{text("Шаблоны", "Andozalar", "Templates")}</dt>
                 <dd>{number.format(templates.total)}</dd>
               </div></dl>}
-              {purchaseAllowed && <button type="button" disabled={quoting} onClick={() => downgrading ? setCheckout("downgrade") : void openCheckout(planVersionId, upgrading ? "upgrade" : undefined)}>
-                {selected ? text("Продлить", "Uzaytirish", "Renew")
+              {purchaseAllowed && <button type="button" disabled={quoting} onClick={() => downgrading && !data?.paymentSettings?.pending ? setCheckout("downgrade") : void openCheckout(planVersionId, upgrading ? "upgrade" : undefined)}>
+                {selected || (downgrading && data?.paymentSettings?.pending) ? text("Продлить", "Uzaytirish", "Renew")
                   : upgrading ? text("Повысить тариф", "Tarifni oshirish", "Upgrade")
                   : downgrading ? text("На следующий месяц", "Keyingi oy uchun", "Choose for next month")
                   : text("Выбрать", "Tanlash", "Choose plan")}
@@ -283,7 +283,7 @@ export function BillingClient({ locale, accountType }: { locale: PlatformLocale;
       </div>
       <dl className="subscription-extra-grid">{extras.map(([key, Icon, label]) => <div key={key} data-tone={key}>
         <dt><span className="subscription-extra-icon"><Icon aria-hidden="true" /></span><span>{label}</span></dt>
-        <dd><strong>{money(subscriptionExtras[key].priceMinor)}</strong>{<span>+{number.format(subscriptionExtras[key].units)}</span>}
+        <dd><strong>{money(subscriptionExtras[key].priceMinor)}</strong><span>+{number.format(subscriptionExtras[key].units)}</span>
           {terms && !terms.readOnly && data?.clickExtrasAvailable && data.paymentOptions?.[terms.planCode] && <button type="button" disabled={quoting}
             onClick={() => void openCheckout(data.paymentOptions[terms.planCode]!, key)}>
             {text("Купить", "Sotib olish", "Buy")}

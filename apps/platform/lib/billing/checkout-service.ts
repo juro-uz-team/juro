@@ -217,13 +217,15 @@ export async function createSubscriptionCheckout(
     candidate.code === plan.planCode && candidate.priceMinor > 0 && candidate.priceMinor === plan.priceMinor,
   )) throw new BillingDomainError("PLAN_UNAVAILABLE", 404, "This plan is unavailable for online purchases.");
   const prior = input.provider === "click" && !input.handoff ? await db.prepare(`SELECT m.payment_id AS paymentId,m.starts_at AS startsAt,
-    m.ends_at AS endsAt,p.code,v.price_minor AS price,r.grace_until AS graceUntil
+    m.ends_at AS endsAt,p.code,v.price_minor AS price,r.grace_until AS graceUntil,r.pending_plan AS pendingPlan
     FROM paid_subscription_months m JOIN subscription_plan_versions v ON v.id=m.plan_version_id
     JOIN subscription_plans p ON p.id=v.plan_id
     LEFT JOIN click_renewals r ON r.workspace_id=m.workspace_id AND r.due_at=m.ends_at
     WHERE m.workspace_id=? AND m.refunded_at IS NULL ORDER BY m.ends_at DESC LIMIT 1`).bind(actor.workspaceId)
-    .first<{paymentId:string;startsAt:Date;endsAt:Date;code:string;price:number;graceUntil:Date|null}>() : null;
+    .first<{paymentId:string;startsAt:Date;endsAt:Date;code:string;price:number;graceUntil:Date|null;pendingPlan:string|null}>() : null;
   const prepaid = prior && new Date(prior.startsAt) > now ? prior : null;
+  if (!input.adjustment && prior?.pendingPlan && prior.pendingPlan!==plan.planCode && new Date(prior.endsAt)>now)
+    throw new BillingDomainError("ORDER_NOT_CONFIRMABLE",409,"Cancel the scheduled plan change before renewing this plan.");
   if (!input.adjustment && prepaid) throw new BillingDomainError("ORDER_NOT_CONFIRMABLE",409,"Next month is already paid.");
   const boundary = prior && (new Date(prior.endsAt)>now || (prior.graceUntil && new Date(prior.graceUntil)>now))
     ? new Date(prior.endsAt).toISOString() : null;

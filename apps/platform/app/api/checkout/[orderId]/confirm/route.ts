@@ -36,6 +36,10 @@ export const POST = withApiErrors(async function POST(request: Request, context:
   const checkoutUrl = `${base}/orders/${orderId}/payment`;
   try {
     if (parsed.data.paymentMethod === "CLICK") {
+      const order = await requireDatabase().prepare(`SELECT 1 AS eligible FROM marketplace_orders
+        WHERE id=? AND workspace_id=? AND customer_user_id=? AND order_type='SUBSCRIPTION' AND provider='click'`)
+        .bind(orderId,workspace.id,user.id).first();
+      if (!order) return response({code:"ORDER_UNAVAILABLE"},404);
       const actor = {userId: user.id, workspaceId: workspace.id};
       const scope = clickCheckoutScope(actor);
       const credentials = clickCredentials();

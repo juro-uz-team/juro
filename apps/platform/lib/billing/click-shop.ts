@@ -5,9 +5,10 @@ type ClickCredentials = { merchantId: string; serviceId: string; secret: string 
 type CallbackAction = "0" | "1";
 
 export function clickCredentials() {
-  const merchantId = process.env.CLICK_MERCHANT_ID ?? process.env.MERCHANT_ID;
-  const serviceId = process.env.CLICK_SERVICE_ID ?? process.env.SERVICE_ID;
-  const secret = process.env.CLICK_SHOP_SECRET ?? process.env.SECRET_KEY;
+  const explicit = process.env.CLICK_MERCHANT_ID || process.env.CLICK_SERVICE_ID || process.env.CLICK_SHOP_SECRET;
+  const merchantId = explicit ? process.env.CLICK_MERCHANT_ID : process.env.MERCHANT_ID;
+  const serviceId = explicit ? process.env.CLICK_SERVICE_ID : process.env.SERVICE_ID;
+  const secret = explicit ? process.env.CLICK_SHOP_SECRET : process.env.SECRET_KEY;
   if (!merchantId || !/^\d+$/.test(merchantId) || !serviceId || !/^\d+$/.test(serviceId) || !secret) return null;
   return { merchantId, serviceId, secret };
 }
@@ -34,7 +35,7 @@ export function clickCheckoutScope(actor: { userId: string; workspaceId: string 
 export function clickSplitCredentials() {
   const {CLICK_SPLIT_MERCHANT_ID:merchantId,CLICK_SPLIT_SERVICE_ID:serviceId,CLICK_SPLIT_SHOP_SECRET:secret} = process.env;
   if (!merchantId || !/^\d+$/.test(merchantId) || !serviceId || !/^\d+$/.test(serviceId) || !secret
-    || serviceId === process.env.CLICK_SERVICE_ID) return null;
+    || serviceId === clickCredentials()?.serviceId) return null;
   return {merchantId,serviceId,secret};
 }
 

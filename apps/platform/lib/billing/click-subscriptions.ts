@@ -133,7 +133,10 @@ async function eligibleAdjustment(client: PoolClient, sale: Sale, now: Date) {
 
 async function eligiblePlanPurchase(client: PoolClient, sale: Sale, now: Date) {
   if (sale.item_type === "LAWYER_HANDOFF" || sale.item_type === "LEGAL_SERVICE") return true;
-  return sale.item_type === "SUBSCRIPTION_PERIOD" ? Boolean(await paidMonth(client,sale,now)) : eligibleAdjustment(client,sale,now);
+  if (sale.item_type !== "SUBSCRIPTION_PERIOD") return eligibleAdjustment(client,sale,now);
+  const change = await client.query(`SELECT 1 FROM click_renewals WHERE workspace_id=$1 AND pending_plan<>$2
+    AND (due_at>$3 OR grace_until>$3)`,[sale.workspace_id,sale.plan_code,now]);
+  return !change.rowCount && Boolean(await paidMonth(client,sale,now));
 }
 
 function isAcceptanceSale(sale: Sale) {

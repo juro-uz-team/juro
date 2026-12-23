@@ -1,6 +1,7 @@
 import type {PoolClient} from "pg";
 import {cardPaymentsEnabled,enrollmentEnabled,lockPayer,readCard,recordChoice,unavailable,type Payer} from "./click-cards";
 import {clickMerchantCredentials} from "./click-merchant";
+import {renewalConsent} from "./click-consent";
 import {subscriptionPlans} from "../../config/pricing";
 
 export type CardChoice = {
@@ -34,7 +35,7 @@ export async function reserveCharge(client:PoolClient,actor:Payer,choice:CardCho
   if(choice.mode==="enroll"){
     if(!enrollmentEnabled() || !["SUBSCRIPTION_PERIOD","upgrade"].includes(sale.item_type)
       || choice.amountMinor!==monthlyPrice(sale.plan_code) || choice.plan!==sale.plan_code) unavailable();
-    await recordChoice(client,actor,{...choice,orderId:sale.id,attempt,at:now.toISOString()},attempt);
+    await recordChoice(client,actor,{...choice,terms:renewalConsent,accepted:true,orderId:sale.id,attempt,at:now.toISOString()},attempt);
   }
   await client.query(`INSERT INTO click_card_charges(attempt_id,card_id,revision,mode,due_at)
     VALUES($1,$2,$3,$4,$5)`,[attempt,choice.id,r?.revision??0,choice.mode,scheduled?r.due_at:null]);

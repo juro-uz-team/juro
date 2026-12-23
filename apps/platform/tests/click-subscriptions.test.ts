@@ -101,6 +101,13 @@ test("CLICK captures each paid month once, retains the anniversary and permits a
         VALUES($1,$2,$3,'11','•••• 1234',true)`,[cardId,workspaceId,userId]);
       await manageCards(actor,{action:"enable",id:cardId,consent:{terms:renewalConsent,accepted:true,plan:"starter",amountMinor:4990000}},run);
       assert.equal((await paymentSettings(actor,run)).enabled,true);
+      await client.query("SAVEPOINT ownership_transfer");
+      await client.query("UPDATE workspace_members SET role='member' WHERE workspace_id=$1 AND user_id=$2",[workspaceId,userId]);
+      await client.query("UPDATE workspace_members SET role='owner' WHERE workspace_id=$1 AND user_id=$2",[workspaceId,userId]);
+      const restored=await paymentSettings(actor,run);
+      assert.equal(restored.enabled,false);
+      assert.equal(restored.cards.length,0);
+      await client.query("ROLLBACK TO SAVEPOINT ownership_transfer");
       await manageCards(actor,{action:"disable"},run);
       const disabled=await paymentSettings(actor,run);
       assert.equal(disabled.enabled,false);

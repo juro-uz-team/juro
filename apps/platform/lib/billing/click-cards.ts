@@ -7,9 +7,9 @@ import {BillingDomainError} from "./checkout-service";
 import {cardRequest,clickMerchantCredentials} from "./click-merchant";
 import {clickSalesAvailable} from "./click-shop";
 
-export type Payer = {workspaceId:string;userId:string};
 import {consentSchema,renewalConsent} from "./click-consent";
 export {renewalConsent};
+export type Payer = {workspaceId:string;userId:string};
 export const cardCommand=z.discriminatedUnion("action",[
   z.object({action:z.literal("request"),number:z.string().regex(/^\d{16}$/),expiry:z.string().regex(/^(0[1-9]|1[0-2])\d{2}$/)}).strict(),
   z.object({action:z.literal("verify"),id:z.uuid(),code:z.string().regex(/^\d{4,8}$/)}).strict(),
@@ -87,36 +87,55 @@ export async function manageCards(actor:Payer,input:z.infer<typeof cardCommand>,
   const {workspaceId,userId}=actor;
   const credentials=clickMerchantCredentials();
   const ids=[workspaceId,userId];
-  return run(async client=>{
-    await lockPayer(client,actor);
-    const scope=(id:string)=>[...ids,credentials!.serviceId,id];
+  if(input.action==="request" || input.action==="verify"){
+    if(!credentials || !cardPaymentsEnabled() || process.env.CLICK_CARD_COLLECTION_APPROVED!=="true") unavailable();
+    const id=input.action==="request"?randomUUID():input.id;
+    const scope=[...ids,credentials.serviceId,id];
+    const token=await run(async client=>{
+      await lockPayer(client,actor);
+      if(input.action==="request"){
+        const {rows:[limits]}=await client.query(`SELECT count(*) FILTER (WHERE created_at>now()-interval '1 hour') AS recent,
+          count(*) FILTER (WHERE label IS NOT NULL AND removed_at IS NULL) AS saved
+          FROM click_cards WHERE workspace_id=$1 AND payer_id=$2`,ids);
+        if(Number(limits.recent)>=5 || (Number(limits.saved)>0 && process.env.CLICK_MULTIPLE_CARDS!=="true")) unavailable();
+        await client.query("INSERT INTO click_cards(workspace_id,payer_id,service_id,id) VALUES($1,$2,$3,$4)",scope);
+        return;
+      }
+      const {rows:[card]}=await client.query(`UPDATE click_cards SET verification_attempts=verification_attempts+1
+        WHERE workspace_id=$1 AND payer_id=$2 AND service_id=$3 AND id=$4 AND removed_at IS NULL AND label IS NULL
+          AND sealed_token IS NOT NULL AND created_at>now()-interval '10 minutes' AND verification_attempts<5
+        RETURNING sealed_token`,scope);
+      if(!card) unavailable();
+      return readCard(card.sealed_token,scope);
+    });
+    // Commit attempt limits before contacting CLICK. No database lock spans the provider request.
     if(input.action==="request"){
-      if(!credentials || !cardPaymentsEnabled() || process.env.CLICK_CARD_COLLECTION_APPROVED!=="true") unavailable();
-      const {rows:[limits]}=await client.query(`SELECT count(*) FILTER (WHERE created_at>now()-interval '1 hour') AS recent,
-        count(*) FILTER (WHERE label IS NOT NULL AND removed_at IS NULL) AS saved
-        FROM click_cards WHERE workspace_id=$1 AND payer_id=$2`,ids);
-      if(Number(limits.recent)>=5 || (Number(limits.saved)>0 && process.env.CLICK_MULTIPLE_CARDS!=="true")) unavailable();
       const result=await cardRequest(credentials,"request",undefined,{card_number:input.number,expire_date:input.expiry,temporary:0});
       if(result?.error_code!==0 || !result.card_token || result.temporary) unavailable();
-      const id=randomUUID();
-      await client.query("INSERT INTO click_cards(id,workspace_id,payer_id,service_id,sealed_token) VALUES($1,$2,$3,$4,$5)",
-        [id,...ids,credentials.serviceId,sealCard(result.card_token,scope(id))]);
+      const sealed=sealCard(result.card_token,scope);
+      const active=await run(async client=>(await client.query("UPDATE click_cards SET sealed_token=$2 WHERE id=$1 RETURNING removed_at",[id,sealed])).rows[0]);
+      if(!active || active.removed_at) unavailable();
       return {id};
     }
+    const result=await cardRequest(credentials,"verify",token,{sms_code:input.code});
+    const last=result?.card_number?.match(/\d{4}$/)?.[0];
+    if(result?.error_code!==0 || !last) unavailable();
+    return run(async client=>{
+      await lockPayer(client,actor);
+      const exists=(await client.query("SELECT 1 FROM click_cards WHERE workspace_id=$1 AND payer_id=$2 AND preferred",ids)).rowCount;
+      if(exists && process.env.CLICK_MULTIPLE_CARDS!=="true") unavailable();
+      const saved=await client.query(`UPDATE click_cards SET label=$2,preferred=$3
+        WHERE id=$1 AND label IS NULL AND removed_at IS NULL AND created_at>now()-interval '10 minutes'`,[id,"•••• "+last,!exists]);
+      if(!saved.rowCount) unavailable();
+      return {};
+    });
+  }
+  return run(async client=>{
+    await lockPayer(client,actor);
     if("id" in input){
       const {rows:[card]}=await client.query(`SELECT * FROM click_cards WHERE workspace_id=$1 AND payer_id=$2 AND id=$3
         AND removed_at IS NULL AND service_id=$4 FOR UPDATE`,[...ids,input.id,credentials?.serviceId]);
       if(!card || !credentials) unavailable();
-      if(input.action==="verify"){
-        if(!cardPaymentsEnabled() || card.label || Date.now()-card.created_at.getTime()>600000) unavailable();
-        const result=await cardRequest(credentials,"verify",readCard(card.sealed_token,scope(card.id)),{sms_code:input.code});
-        const last=result?.card_number?.match(/\d{4}$/)?.[0];
-        if(result?.error_code!==0 || !last) unavailable();
-        const exists=(await client.query("SELECT 1 FROM click_cards WHERE workspace_id=$1 AND payer_id=$2 AND preferred",ids)).rowCount;
-        if(exists && process.env.CLICK_MULTIPLE_CARDS!=="true") unavailable();
-        await client.query("UPDATE click_cards SET label=$2,preferred=$3 WHERE id=$1",[card.id,"•••• "+last,!exists]);
-        return {};
-      }
       if(!card.label) unavailable();
       if(input.action==="default"){
         await client.query("UPDATE click_cards SET preferred=false WHERE workspace_id=$1 AND payer_id=$2 AND preferred",ids);
@@ -139,6 +158,13 @@ export async function manageCards(actor:Payer,input:z.infer<typeof cardCommand>,
         revision=revision+1 WHERE workspace_id=$1 AND payer_id=$2`,ids);
     }else{
       if(!settings.due || Date.parse(settings.due)<=Date.now() || !clickSalesAvailable()) unavailable();
+      if(input.action!=="enable"){
+        const pending=await client.query(`SELECT 1 FROM marketplace_orders o JOIN payment_attempts a ON a.order_id=o.id
+          WHERE o.workspace_id=$1 AND a.provider='click' AND (a.internal_status='prepared' OR
+            (a.internal_status='client_action_required' AND (a.expires_at>$2 OR a.checkout_url IS NULL))) LIMIT 1`,
+          [workspaceId,new Date().toISOString()]);
+        if(pending.rowCount) unavailable();
+      }
       const plan=input.action==="downgrade"?"starter":input.action==="cancel_change"?"advanced":settings.plan;
       const amount=subscriptionPlans.find(p=>p.code===plan)?.priceMinor;
       if(!amount || (input.action==="downgrade" && settings.plan!=="advanced") ||

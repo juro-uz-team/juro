@@ -20,7 +20,7 @@ export function nextRenewalAction(r:Pick<Schedule,"due_at"|"grace_until"|"retry_
   if(remaining<=-72*hour) return "expired";
   if(remaining>72*hour) return "wait";
   if(remaining>0) return remaining<=24*hour ? "day" : "three_days";
-  if(r.retry_at && r.retry_at<=now && r.last_mode==="renew") return "retry";
+  if(r.failed && r.retry_at && r.retry_at<=now && r.last_mode==="renew") return "retry";
   if(r.last_mode) return r.failed?"declined":"pending";
   return "renew";
 }
@@ -109,7 +109,7 @@ export async function runClickJobs(now=new Date()){
       WHERE p.code=r.plan AND p.status='active' AND v.approval_status='approved' AND v.currency='UZS' AND v.billing_period='monthly'
         AND v.effective_from<=$1 AND (v.effective_to IS NULL OR v.effective_to>$1) ORDER BY v.version DESC LIMIT 1) v ON true
     LEFT JOIN LATERAL (SELECT c.mode,a.internal_status FROM click_card_charges c JOIN payment_attempts a ON a.id=c.attempt_id
-      WHERE c.card_id=r.card_id AND c.due_at=r.due_at ORDER BY a.created_at DESC LIMIT 1) c ON true
+      JOIN click_cards b ON b.id=c.card_id WHERE b.workspace_id=r.workspace_id AND c.due_at=r.due_at ORDER BY a.created_at DESC LIMIT 1) c ON true
     WHERE r.authorized_at IS NOT NULL AND r.due_at<=$2 ORDER BY r.due_at`,[now.toISOString(),new Date(now.getTime()+72*hour)]);
   for(const row of rows) await processSchedule(row,now).catch(()=>console.warn("CLICK renewal needs reconciliation",row.workspace_id));
 }

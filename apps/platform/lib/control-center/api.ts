@@ -25,7 +25,7 @@ import { clickRecoverySchema, recoverClickPayment } from "../billing/click-recov
 import { clickSubscriptionTermsSchema, publishClickSubscriptionTerms } from "../billing/subscription-catalog";
 import { contactClickContinuityClient } from "../billing/click-continuity";
 import { BillingDomainError } from "../billing/checkout-service";
-import { createIdentityProtectionContext, prepareUserIdentityWrite, userIdentityWriteBindings, userIdentityById, resolveUserIdentity } from "../auth/identity-protection";
+import { createIdentityProtectionContext, prepareUserIdentityWrite, userIdentityWriteBindings, userIdentityById } from "../auth/identity-protection";
 import { getSelfHostedRuntime } from "../runtime/self-hosted";
 import { listAiRuntimeSettingsHistory } from "../ai/runtime-settings";
 import { createCostGuardPolicyVersion, setProviderCircuitState, costGuardPolicyMutationSchema, providerCircuitMutationSchema, readProviderCostControlDashboard } from "../ai/provider-cost-control";

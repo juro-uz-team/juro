@@ -12,6 +12,7 @@ test("a failed March renewal has one retry, an uncertain renewal has none",()=>{
   assert.equal(nextRenewalAction(schedule,at(10)),"renew");
   const pending={...schedule,last_mode:"renew",grace_until:at(13)};
   assert.equal(nextRenewalAction(pending,at(12)),"pending");
+  assert.equal(nextRenewalAction({...pending,retry_at:at(12)},at(12)),"pending");
   const declined={...pending,failed:true,retry_at:at(12)};
   assert.equal(nextRenewalAction(declined,at(11)),"declined");
   assert.equal(nextRenewalAction(declined,at(12)),"retry");

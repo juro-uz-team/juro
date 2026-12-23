@@ -84,7 +84,7 @@ export function CheckoutPayment({locale,workspaceId,settings,refresh,total,throu
   const t=words(locale);
   const subscription=kind==="SUBSCRIPTION_PERIOD";
   const renewDate=subscription?through:settings.due;
-  const canEnroll=settings.enrollment && (subscription || kind==="upgrade") && !!renewDate && !!price(plan);
+  const canEnroll=settings.enrollment && (settings.canAdd||settings.cards.length>0) && (subscription || kind==="upgrade") && !!renewDate && !!price(plan);
   const [auto,setAuto]=useState(canEnroll && (kind==="upgrade"?settings.enabled:!settings.due&&!settings.optOut));
   const [accepted,setAccepted]=useState(false);
   const [selected,setSelected]=useState(settings.available?settings.cards[0]?.id??"":"");
@@ -108,7 +108,7 @@ export function CheckoutPayment({locale,workspaceId,settings,refresh,total,throu
         <input type="radio" name="method" checked={selected===card.id} onChange={()=>{setSelected(card.id);setAccepted(false);}}/></label>)}
       <label className="pay-option"><span className="pay-click">CLICK</span><span>{t("Перейти в CLICK","CLICK orqali","Open CLICK")}</span>
         <input name="method" type="radio" checked={!selected&&!auto} onChange={()=>{setSelected("");setAuto(false);setAccepted(false);}}/></label>
-      {settings.canAdd&&<button type="button" onClick={()=>setAdding(true)}><Plus size={17}/>{t("Добавить карту","Karta qo‘shish","Add card")}</button>}
+      {settings.canAdd&&!needsCard&&<button type="button" onClick={()=>setAdding(true)}><Plus size={17}/>{t("Добавить карту","Karta qo‘shish","Add card")}</button>}
     </fieldset>
     {canEnroll&&!preserved&&<div className="pay-renew">
       <button type="button" className="pay-switch" role="switch" aria-checked={auto} onClick={()=>{setAuto(!auto);setAccepted(false);if(!auto&&!selected)setSelected(choices[0]?.id??"");}}>

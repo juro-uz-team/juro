@@ -5,7 +5,7 @@ export function clickMerchantCredentials(serviceId?: string) {
   const standard = clickCredentials();
   const split = serviceId && serviceId !== standard?.serviceId;
   const shop = split ? clickSplitCredentials() : standard;
-  const userId = split ? process.env.CLICK_SPLIT_MERCHANT_USER_ID : process.env.CLICK_MERCHANT_USER_ID ?? process.env.MERCHANT_USER_ID;
+  const userId = split ? process.env.CLICK_SPLIT_MERCHANT_USER_ID : process.env.CLICK_SERVICE_ID ? process.env.CLICK_MERCHANT_USER_ID : process.env.MERCHANT_USER_ID;
   return shop && userId && /^\d+$/.test(userId) ? { ...shop, userId } : null;
 }
 
