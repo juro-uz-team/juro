@@ -32,5 +32,5 @@ export const GET = withApiErrors(async function GET(request: Request, context: C
     return Response.json({ code: "CHECKOUT_UNAVAILABLE", reason: availability.reason }, { status: 503 });
   }
   const settings=checkout.order.provider==="click" && workspace.role==="owner" ? await paymentSettings(actor) : null;
-  return Response.json({ ...checkout, settings, availability: { ...availability, clickAvailable } }, { headers: { "cache-control": "private, no-store", pragma: "no-cache" } });
+  return Response.json({ ...checkout, workspaceId:workspace.id, settings, availability: { ...availability, clickAvailable } }, { headers: { "cache-control": "private, no-store", pragma: "no-cache" } });
 });

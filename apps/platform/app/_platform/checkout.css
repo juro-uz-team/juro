@@ -5,3 +5,7 @@
 @media(max-width:800px){.checkout-grid{grid-template-columns:1fr}.sandbox-panel{align-items:flex-start;flex-direction:column}.sandbox-actions{width:100%}.sandbox-actions button{flex:1}.payment-card{grid-template-columns:1fr}.payment-card>div{padding-bottom:10px;border-bottom:1px solid var(--line)}}
 @media(max-width:520px){.checkout-workspace{padding:16px 13px}.checkout-workspace>header>svg{display:none}.checkout-workspace header h1{font-size:30px}.sandbox-actions{flex-direction:column}.payment-primary{width:100%}}
 @media(prefers-reduced-motion:reduce){.checkout-back,.checkout-confirm>button,.sandbox-actions button,.payment-primary{transition-duration:.01ms!important}.checkout-confirm>button:hover,.sandbox-actions button:hover,.payment-primary:hover{transform:none!important}}
+
+.payment-card.payment-delivery { grid-template-columns:repeat(2,minmax(0,1fr)); gap:20px; }
+.payment-delivery a { color:var(--interactive); text-decoration:underline; text-underline-offset:3px; }
+@media(max-width:640px) { .payment-card.payment-delivery { grid-template-columns:1fr; gap:12px; } }

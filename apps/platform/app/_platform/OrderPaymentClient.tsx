@@ -11,6 +11,8 @@ import { platformBasePath, type AccountType, type PlatformLocale } from "../../l
 
 type PaymentView = {
   availability?: { sandboxEnabled?: boolean };
+  delivery?: { workspaceName: string; paidThrough?: string; receiptAvailable?: boolean };
+  settings?: { enabled: boolean; retry?: string; grace?: string };
   order: { expiresAt?:string; id: string; orderType: string; status: string; totalAmountMinor: number; provider: string | null; providerStatus: string | null; settledAt: string | null };
   invoice: { invoiceNumber: string; status: string; paidAt: string | null } | null;
   paymentAttempt: { internalStatus: string; providerStatus: string | null; amountMinor: number; checkoutUrl?: string } | null;
@@ -29,6 +31,10 @@ function money(value: number, locale: PlatformLocale) {
 
 export function OrderPaymentClient({ locale, accountType, orderId, workspaceId }: { locale: PlatformLocale; accountType: AccountType; orderId: string; workspaceId?: string }) {
   const copy = paymentCopy[locale];
+  const text = (ru:string,uz:string,en:string) => ({ru,uz,en})[locale];
+  const date = (value:string) => new Intl.DateTimeFormat(locale, {
+    timeZone:"Asia/Tashkent",dateStyle:"medium",timeStyle:"short",
+  }).format(new Date(value)) + " (UTC+5)";
   const [checkedAt,setCheckedAt]=useState(0);
   const [view, setView] = useState<PaymentView | null>(null);
   const [loading, setLoading] = useState(true);
@@ -109,9 +115,24 @@ export function OrderPaymentClient({ locale, accountType, orderId, workspaceId }
     <Link className="checkout-back" href={`${basePath}/billing`}><ArrowLeft/>{copy.back}</Link>
   {expired?<p role="status">{{ru:"Срок оплаты истёк. Выберите тариф заново.",uz:"Muddat tugadi. Tarifni qayta tanlang.",en:"This quote expired. Return to Billing for a new price."}[locale]}</p>:<WorkspaceTitle icon={active ? <CheckCircle2 /> : <ShieldCheck />} title={active ? copy.confirmed : failed ? copy.declined : copy.confirmation} description={view.order.provider === "click" ? (active ? undefined : failed ? copy.providerRejected : copy.awaitingDescription) : active ? (service ? copy.serviceActive : copy.subscriptionActive) : copy.stagingDescription} />}
     {hosted && <a className="payment-primary" href={view.paymentAttempt?.checkoutUrl}>CLICK</a>}
-    {failed && view.order.provider === "click" && !service && <Link href={`${basePath}/checkout/${encodeURIComponent(orderId)}`}>{copy.checkAgain}</Link>}
+    {failed && view.order.provider === "click" && !service && (view.settings?.grace
+      ? <section className="payment-card" aria-live="polite">
+        <div><span>{text("Доступ до","Amal qiladi","Access until")}</span><strong>{date(view.settings.grace)}</strong></div>
+        {view.settings.retry && <div><span>{text("Повторная попытка","Qayta urinish","Next attempt")}</span><strong>{date(view.settings.retry)}</strong></div>}
+        <Link href={`${basePath}/billing`}>{text("Оплатить сейчас","Hozir to‘lash","Pay now")}</Link>
+      </section>
+      : <Link href={view.order.expiresAt && Date.parse(view.order.expiresAt)<=checkedAt ? `${basePath}/billing` : `${basePath}/checkout/${encodeURIComponent(orderId)}`}>{text("Повторить оплату","Qayta to‘lash","Try payment again")}</Link>)}
     {error && <p className="billing-error" role="alert"><CircleAlert/>{error}</p>}
     <article className="payment-card" role="status"><div><span>{copy.amount}</span><strong>{money(view.order.totalAmountMinor, locale)}</strong></div><div><span>{copy.invoice}</span><strong>{view.invoice?.invoiceNumber ?? "—"}</strong></div><div><span>{copy.status}</span><strong>{active ? copy.paid : failed ? copy.rejected : copy.pending}</strong></div></article>
+    {active && view.delivery?.paidThrough && <section className="payment-card payment-delivery">
+      <div><span>{text("Рабочее пространство","Ish maydoni","Workspace")}</span><strong>{view.delivery.workspaceName}</strong></div>
+      <div><span>{text("Оплачено до","Amal qiladi","Paid through")}</span><strong>{date(view.delivery.paidThrough)}</strong></div>
+      {view.settings && <div><span>{text("Автопродление","Avtomatik uzaytirish","Auto-renewal")}</span>
+        <strong>{view.settings.enabled ? text("Включено","Yoqilgan","On") : text("Отключено","O‘chirilgan","Off")}</strong></div>}
+      <div><span>{text("Фискальный чек","Fiskal chek","Fiscal receipt")}</span>
+        {view.delivery.receiptAvailable ? <Link href={`${basePath}/billing`}>{text("Открыть в истории","Tarixda ochish","View in billing history")}</Link>
+          : <strong>{text("Ожидается","Kutilmoqda","Pending")}</strong>}</div>
+    </section>}
     {active ? <div className="payment-actions"><Link className="payment-primary" href={`${basePath}/billing`}><CheckCircle2/>{copy.returnToBilling}</Link></div> : view.order.provider !== "click" && view.availability?.sandboxEnabled ? <div className="sandbox-panel"><div><small>STAGING SANDBOX</small><h2>{failed ? copy.repeatTest : copy.chooseProvider}</h2><p>{copy.sandboxDescription}</p></div><div className="sandbox-actions"><button type="button" disabled={Boolean(processing)} onClick={() => void authorize("FUNDED")}>{processing === "FUNDED" ? <LoaderCircle className="spin"/> : <CreditCard/>}{copy.testPay}</button><button type="button" className="secondary" disabled={Boolean(processing)} onClick={() => void authorize("DECLINED")}>{processing === "DECLINED" ? <LoaderCircle className="spin"/> : <CircleAlert/>}{copy.testDecline}</button></div></div> : failed||expired ? null : <div className="billing-empty"><ShieldCheck/><div><h2>{copy.awaitingProvider}</h2><p>{copy.awaitingDescription}</p><button type="button" onClick={() => { setLoading(true); void load(); }}><RotateCcw/>{copy.checkAgain}</button></div></div>}
   </section>;
 }

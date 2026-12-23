@@ -79,7 +79,10 @@ test("CLICK captures each paid month once, retains the anniversary and permits a
       const completed = { ...event, prepareId: Number(prepared.merchant_prepare_id) };
       assert.equal((await applyClickSubscriptionCallback("11", completed, "complete", now, run)).error, 0);
       assert.equal((await applyClickSubscriptionCallback("11", completed, "complete", now, run)).error, -4);
-      assert.equal((await readCheckoutOrder(db, actor, orderId))?.order.status, "ACTIVE");
+      const fulfilled = await readCheckoutOrder(db, actor, orderId);
+      assert.equal(fulfilled?.order.status, "ACTIVE");
+      assert.equal(fulfilled?.delivery?.paidThrough, expiry);
+      assert.equal(fulfilled?.delivery?.receiptAvailable, false);
       const payment = await db.prepare("SELECT payment_id FROM payment_attempts WHERE order_id=?").bind(orderId).first<string>("payment_id");
       assert.ok(payment);
       settledPayments.push(payment);

@@ -49,7 +49,7 @@ export type CheckoutOrderView = Readonly<{
   pricingSnapshot: Record<string, unknown> | null;
   invoice: Record<string, unknown> | null;
   paymentAttempt: Record<string, unknown> | null;
-  delivery?: {workspaceName:string; through:string|null};
+  delivery?: {workspaceName:string; through:string|null; paidThrough?:string; receiptAvailable?:boolean};
 }>;
 
 type Adjustment = "upgrade" | "answers" | "drafts" | "pages";
@@ -126,6 +126,21 @@ export async function readCheckoutOrder(
         : (itemsResult.results[0] as {itemType:string} | undefined)?.itemType === "SUBSCRIPTION_PERIOD"
           ? subscriptionPeriod(startsAt,startsAt === quotedAt ? quotedAt.toISOString() : new Date(row.anniversary!).toISOString()).periodEnd
           : null};
+      if (order.status === "ACTIVE" && order.orderType === "SUBSCRIPTION") {
+        const settled = await db.prepare(`SELECT COALESCE(prepaid.ends_at,term.ends_at) AS paidThrough,
+          EXISTS (SELECT 1 FROM click_fiscal_documents f WHERE f.payment_id=t.payment_id
+            AND f.kind='sale' AND f.status='available') AS receiptAvailable
+          FROM payment_attempts t
+          LEFT JOIN click_subscription_adjustments a ON a.payment_id=t.payment_id
+          LEFT JOIN paid_subscription_months term ON term.payment_id=COALESCE(a.month_payment_id,t.payment_id)
+          LEFT JOIN paid_subscription_months prepaid ON prepaid.payment_id=a.prepaid_payment_id AND prepaid.refunded_at IS NULL
+          WHERE t.order_id=? AND t.provider='click' AND t.payment_id IS NOT NULL AND term.refunded_at IS NULL
+          LIMIT 1`).bind(order.id).first<{paidThrough:Date|null;receiptAvailable:boolean}>();
+        if (settled?.paidThrough) {
+          delivery.paidThrough = new Date(settled.paidThrough).toISOString();
+          delivery.receiptAvailable = Boolean(settled.receiptAvailable);
+        }
+      }
     }
   }
   return Object.freeze({

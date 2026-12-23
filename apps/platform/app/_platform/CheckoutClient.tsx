@@ -13,6 +13,7 @@ import { platformBasePath, type AccountType, type PlatformLocale } from "../../l
 import {CheckoutPayment} from "./PaymentControls";
 import type {Settings} from "../../lib/billing/click-cards";
 type CheckoutView = {
+  workspaceId?:string;
   settings?:Settings;
   order: { plan:string;prepaidDifference:number;id: string; status: string; totalAmountMinor: number; currency: string; expiresAt: string | null; provider: string | null };
   items: Array<{ itemType:string;id: string; titleRu: string; titleUz: string; titleEn?: string | null; baseAmountMinor: number; taxAmountMinor: number; totalAmountMinor: number }>;
@@ -93,8 +94,9 @@ export function CheckoutClient({ locale, accountType, orderId, workspaceId }: { 
     return <div className="billing-loading" role="status"><LoaderCircle className="spin"/><span>{copy.opening}</span></div>;
   }
   const item = view.items[0];
-  if(view.settings && item && view.order.provider==="click" && workspaceId){
-    return <CheckoutPayment locale={locale} workspaceId={workspaceId} settings={view.settings} refresh={()=>void load()}
+  const checkoutWorkspace = view.workspaceId ?? workspaceId;
+  if(view.settings && item && view.order.provider==="click" && checkoutWorkspace){
+    return <CheckoutPayment locale={locale} workspaceId={checkoutWorkspace} settings={view.settings} refresh={()=>void load()}
       total={view.order.totalAmountMinor} through={view.delivery?.through??null} kind={item.itemType} plan={view.order.plan}
       prepaid={view.order.prepaidDifference} workspace={view.delivery?.workspaceName??""}
       title={(locale==="ru"?item.titleRu:locale==="uz"?item.titleUz:item.titleEn)||copy.subscription}
