@@ -5,9 +5,9 @@ import {transaction} from "../practice/access";
 import {subscriptionPlans} from "../../config/pricing";
 import {BillingDomainError} from "./checkout-service";
 import {cardRequest,clickMerchantCredentials} from "./click-merchant";
-import {clickSalesAvailable} from "./click-shop";
+import {clickAcceptanceAvailable,clickCheckoutScope} from "./click-shop";
 
-import {consentSchema,renewalConsent} from "./click-consent";
+import {consentSchema,renewalConsent,renewalTerms} from "./click-consent";
 export {renewalConsent};
 export type Payer = {workspaceId:string;userId:string};
 export const cardCommand=z.discriminatedUnion("action",[
@@ -38,12 +38,14 @@ export function readCard(encoded:string,scope:string[]) {
   return Buffer.concat([cipher.update(bytes.subarray(28)),cipher.final()]).toString("utf8");
 }
 
-export function cardPaymentsEnabled(){
-  return clickSalesAvailable() && !!clickMerchantCredentials() && process.env.CLICK_CARD_TOKEN_APPROVED==="true"
+export function cardPaymentsEnabled(actor:Payer){
+  const scope=clickCheckoutScope(actor);
+  return (scope==="public" || (scope==="acceptance" && process.env.CLICK_RENEWAL_ACCEPTANCE==="true"))
+    && !!clickMerchantCredentials() && process.env.CLICK_CARD_TOKEN_APPROVED==="true"
     && Buffer.from(process.env.CLICK_CARD_KEY??"","base64").length===32;
 }
-export function enrollmentEnabled(){
-  return cardPaymentsEnabled() && process.env.CLICK_RENEWAL_ENROLLMENT==="true";
+export function enrollmentEnabled(actor:Payer){
+  return cardPaymentsEnabled(actor) && process.env.CLICK_RENEWAL_ENROLLMENT==="true";
 }
 export function unavailable():never {throw new BillingDomainError("ORDER_NOT_CONFIRMABLE",409,"Review your payment settings.");}
 
@@ -55,7 +57,8 @@ export async function lockPayer(client:PoolClient,actor:Payer){
 
 export async function recordChoice(client:PoolClient,actor:Payer,details:object,id:string=randomUUID()){
   await client.query(`INSERT INTO consents(id,user_id,workspace_id,type,version,scope_json,granted_at)
-    VALUES($1,$2,$3,'subscription_checkout',$4,$5,$6)`,[id,actor.userId,actor.workspaceId,renewalConsent,JSON.stringify(details),new Date().toISOString()]);
+    VALUES($1,$2,$3,'subscription_checkout',$4,$5,$6)`,[id,actor.userId,actor.workspaceId,
+    renewalTerms(clickCheckoutScope(actor)==="acceptance"),JSON.stringify(details),new Date().toISOString()]);
 }
 
 export async function paymentSettings(actor:Payer,run=transaction){
@@ -71,9 +74,10 @@ export async function paymentSettings(actor:Payer,run=transaction){
       FROM paid_subscription_months m JOIN subscription_plan_versions v ON v.id=m.plan_version_id
       JOIN subscription_plans p ON p.id=v.plan_id WHERE m.workspace_id=$1 AND m.refunded_at IS NULL
       ORDER BY ends_at DESC LIMIT 1`,[actor.workspaceId]);
-    const available=cardPaymentsEnabled();
+    const acceptance=clickCheckoutScope(actor)==="acceptance";
+    const available=cardPaymentsEnabled(actor) && (!acceptance || await clickAcceptanceAvailable(client,actor,!!term));
     const due=term?.ends_at as Date|undefined;
-    return {cards,available,active:!!due && due>new Date(),agreedAmount:r?.amount_minor as number|undefined,enrollment:enrollmentEnabled(),canAdd:available && process.env.CLICK_CARD_COLLECTION_APPROVED==="true"
+    return {cards,available,acceptance:acceptance && available,active:!!due && due>new Date(),agreedAmount:r?.amount_minor as number|undefined,enrollment:available && enrollmentEnabled(actor),canAdd:available && process.env.CLICK_CARD_COLLECTION_APPROVED==="true"
       && (!cards.length || process.env.CLICK_MULTIPLE_CARDS==="true"),
       enabled:!!r?.authorized_at, optOut:!!r?.disabled_at,cardId:r?.card_id as string|null,
       plan:(r?.pending_plan??term?.plan) as string|undefined, pending:r?.pending_plan as string|null,
@@ -88,11 +92,12 @@ export async function manageCards(actor:Payer,input:z.infer<typeof cardCommand>,
   const credentials=clickMerchantCredentials();
   const ids=[workspaceId,userId];
   if(input.action==="request" || input.action==="verify"){
-    if(!credentials || !cardPaymentsEnabled() || process.env.CLICK_CARD_COLLECTION_APPROVED!=="true") unavailable();
+    if(!credentials || !cardPaymentsEnabled(actor) || process.env.CLICK_CARD_COLLECTION_APPROVED!=="true") unavailable();
     const id=input.action==="request"?randomUUID():input.id;
     const scope=[...ids,credentials.serviceId,id];
     const token=await run(async client=>{
       await lockPayer(client,actor);
+      if(clickCheckoutScope(actor)==="acceptance" && !(await paymentSettings(actor,async execute=>execute(client))).available) unavailable();
       if(input.action==="request"){
         const {rows:[limits]}=await client.query(`SELECT count(*) FILTER (WHERE created_at>now()-interval '1 hour') AS recent,
           count(*) FILTER (WHERE label IS NOT NULL AND removed_at IS NULL) AS saved
@@ -111,7 +116,8 @@ export async function manageCards(actor:Payer,input:z.infer<typeof cardCommand>,
     // Commit attempt limits before contacting CLICK. No database lock spans the provider request.
     if(input.action==="request"){
       const result=await cardRequest(credentials,"request",undefined,{card_number:input.number,expire_date:input.expiry,temporary:0});
-      if(result?.error_code!==0 || !result.card_token || result.temporary) unavailable();
+      if(result?.error_code!==0 || typeof result.card_token!=="string" || !result.card_token ||
+        (result.temporary!==false && result.temporary!==0)) unavailable();
       const sealed=sealCard(result.card_token,scope);
       const active=await run(async client=>(await client.query("UPDATE click_cards SET sealed_token=$2 WHERE id=$1 RETURNING removed_at",[id,sealed])).rows[0]);
       if(!active || active.removed_at) unavailable();
@@ -157,7 +163,9 @@ export async function manageCards(actor:Payer,input:z.infer<typeof cardCommand>,
       await client.query(`UPDATE click_renewals SET authorized_at=NULL,disabled_at=now(),retry_at=NULL,
         revision=revision+1 WHERE workspace_id=$1 AND payer_id=$2`,ids);
     }else{
-      if(!settings.due || Date.parse(settings.due)<=Date.now() || !clickSalesAvailable()) unavailable();
+      const scope=clickCheckoutScope(actor);
+      if(!settings.due || Date.parse(settings.due)<=Date.now() || !scope ||
+        (scope==="acceptance" && (input.action!=="enable" || settings.plan!=="starter"))) unavailable();
       if(input.action!=="enable"){
         const pending=await client.query(`SELECT 1 FROM marketplace_orders o JOIN payment_attempts a ON a.order_id=o.id
           WHERE o.workspace_id=$1 AND a.provider='click' AND (a.internal_status='prepared' OR
@@ -170,17 +178,19 @@ export async function manageCards(actor:Payer,input:z.infer<typeof cardCommand>,
       if(!amount || (input.action==="downgrade" && settings.plan!=="advanced") ||
          (input.action==="cancel_change" && !settings.pending)) unavailable();
       const enable=input.action==="enable";
-      if(enable && (!enrollmentEnabled() || input.consent.plan!==plan || input.consent.amountMinor!==amount)) unavailable();
-      await client.query(`INSERT INTO click_renewals(workspace_id,payer_id,plan,amount_minor,due_at,pending_plan,card_id,authorized_at,revision)
-        VALUES($1,$2,$3,$4,$5,$6,$7,CASE WHEN $8 THEN now() END,1)
+      if(enable && (!settings.enrollment || input.consent.terms!==renewalTerms(settings.acceptance)
+        || input.consent.plan!==plan || input.consent.amountMinor!==amount)) unavailable();
+      await client.query(`INSERT INTO click_renewals(workspace_id,payer_id,plan,amount_minor,due_at,pending_plan,card_id,authorized_at,revision,acceptance)
+        VALUES($1,$2,$3,$4,$5,$6,$7,CASE WHEN $8 THEN now() END,1,$9)
         ON CONFLICT(workspace_id) DO UPDATE SET payer_id=$2,plan=$3,amount_minor=$4,due_at=$5,pending_plan=$6,
+        acceptance=CASE WHEN $8 THEN $9 ELSE click_renewals.acceptance END,
         card_id=CASE WHEN $8 THEN $7 WHEN click_renewals.payer_id=$2 THEN click_renewals.card_id END,
         authorized_at=CASE WHEN $8 THEN now() WHEN $4<=click_renewals.amount_minor THEN click_renewals.authorized_at END,
         disabled_at=CASE WHEN NOT $8 THEN click_renewals.disabled_at END,revision=click_renewals.revision+1
         WHERE click_renewals.payer_id=$2 OR click_renewals.authorized_at IS NULL RETURNING workspace_id`,[...ids,plan,amount,settings.due,
-          enable?settings.pending:input.action==="downgrade"?"starter":null,enable?input.id:null,enable]).then(r=>{if(!r.rowCount) unavailable();});
+          enable?settings.pending:input.action==="downgrade"?"starter":null,enable?input.id:null,enable,settings.acceptance]).then(r=>{if(!r.rowCount) unavailable();});
     }
-    await recordChoice(client,actor,{...input,due:settings.due});
+    await recordChoice(client,actor,{...input,due:settings.due,acceptance:settings.acceptance});
     return {};
   });
 }

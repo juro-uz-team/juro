@@ -93,12 +93,16 @@ export function BillingClient({ locale, accountType }: { locale: PlatformLocale;
         body: JSON.stringify({ requestId: crypto.randomUUID(), locale, workspaceId, planVersionId, adjustment }),
       });
       const result = await response.json();
+      if (!response.ok && typeof result.error === "string") {
+        setQuoteError(result.error);
+        return;
+      }
       if (!response.ok || !result.order?.id) throw new Error();
       setCheckout(result.order.id);
-      setQuoting(false);
     } catch {
-      setQuoting(false);
       setQuoteError(text("Не удалось открыть оплату.", "To‘lovni ochib bo‘lmadi.", "Checkout could not be opened."));
+    } finally {
+      setQuoting(false);
     }
   }
 

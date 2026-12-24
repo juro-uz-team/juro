@@ -17,7 +17,7 @@ export function clickReversalCredentials(serviceId?: string) {
 }
 
 type MerchantCredentials = NonNullable<ReturnType<typeof clickMerchantCredentials>>;
-type MerchantResult = { merchant_trans_id?:string; card_token?:string; card_number?:string; temporary?:boolean; error_code?: number; payment_id?: string; payment_status?: number; paymentId?: string; qrCodeURL?: string };
+type MerchantResult = { merchant_trans_id?:string; card_token?:string; card_number?:string; temporary?:boolean|0|1; error_code?: number; payment_id?: string; payment_status?: number; paymentId?: string; qrCodeURL?: string };
 
 async function merchantRequest(credentials: MerchantCredentials, path: string, method: "DELETE" | "GET" | "POST", body?: string, group = "payment") {
   const timestamp = String(Math.floor(Date.now() / 1000));

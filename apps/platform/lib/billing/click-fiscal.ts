@@ -3,7 +3,7 @@ import type { PoolClient } from "pg";
 import { z } from "zod";
 import { transaction } from "../practice/access";
 import { BillingDomainError } from "./checkout-service";
-import { clickFiscalDocumentUnissued, clickFiscalReceipt, clickReceiptUrl, clickReversalCredentials, submitClickFiscalItems } from "./click-merchant";
+import { clickFiscalDocumentUnissued, clickFiscalReceipt, clickMerchantCredentials, clickReceiptUrl, clickReversalCredentials, submitClickFiscalItems } from "./click-merchant";
 
 type Seller = "juro" | "lawyer" | "combined";
 type FiscalKind = "sale" | "refund";
@@ -48,7 +48,7 @@ export const clickFiscalSchema = z.discriminatedUnion("action",[
 type FiscalInput = z.infer<typeof clickFiscalSchema>;
 
 type FiscalPayment = {
-  service_id: string; original_document_id: string; payment_status: string; split: boolean;
+  service_id: string; original_document_id: string; payment_status: string; split: boolean; order_type: string;
   juro_gross_amount_minor: number; juro_vat_amount_minor: number;
   lawyer_gross_amount_minor: number; lawyer_vat_amount_minor: number;
 };
@@ -58,7 +58,7 @@ async function fiscalPayment(client: PoolClient, input: FiscalInput) {
     c.click_payment_document_id AS original_document_id,
     snapshot.juro_gross_amount_minor,snapshot.juro_vat_amount_minor,
     snapshot.lawyer_gross_amount_minor,snapshot.lawyer_vat_amount_minor,
-    o.order_type='LEGAL_SERVICE' AS split
+    o.order_type, o.order_type='LEGAL_SERVICE' AS split
     FROM payments p JOIN payment_attempts a ON a.payment_id=p.id AND a.provider='click'
     JOIN click_shop_payments c ON c.payment_attempt_id=a.id JOIN marketplace_orders o ON o.id=a.order_id
     JOIN pricing_snapshots snapshot ON snapshot.id=o.accepted_pricing_snapshot_id
@@ -67,7 +67,8 @@ async function fiscalPayment(client: PoolClient, input: FiscalInput) {
     || (input.kind === "refund" && payment.payment_status !== "refunded")) {
     throw new BillingDomainError("FISCAL_RECEIPT_UNAVAILABLE",404,"Payment or receipt unavailable.");
   }
-  const credentials = clickReversalCredentials(payment.service_id);
+  const credentials = input.action === "fiscal_lookup" && input.kind === "sale" && payment.order_type === "SUBSCRIPTION"
+    ? clickMerchantCredentials() : clickReversalCredentials(payment.service_id);
   if (!credentials || credentials.serviceId !== payment.service_id) {
     throw new BillingDomainError("FISCAL_RECEIPT_UNAVAILABLE",503,"Fiscal receipt access has not been enabled for this service.");
   }

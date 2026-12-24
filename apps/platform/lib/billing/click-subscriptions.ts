@@ -3,7 +3,8 @@ import { reserveCharge,declinedCharge,applyRenewalChoice,type CardChoice } from 
 import type { PoolClient } from "pg";
 import { transaction } from "../practice/access";
 import { BillingDomainError } from "./checkout-service";
-import { clickCheckoutScope, clickCheckoutUrl, clickMarketplaceAvailable, isClickAcceptancePlan, type ClickCallback } from "./click-shop";
+import { clickAcceptanceAvailable, clickCheckoutScope, clickCheckoutUrl, isClickAcceptancePlan, type ClickCallback } from "./click-shop";
+import { cardPaymentsEnabled } from "./click-cards";
 import { subscriptionPeriod } from "./entitlements";
 import { postClickLedger, type ClickLedgerLine } from "./click-ledger";
 import { queueClickFiscalDocuments } from "./click-fiscal";
@@ -144,12 +145,6 @@ function isAcceptanceSale(sale: Sale) {
     isClickAcceptancePlan(sale.plan_code,sale.total_amount_minor);
 }
 
-async function hasCapturedClickPayment(client: PoolClient, workspaceId: string) {
-  const result = await client.query(`SELECT 1 FROM payment_attempts a JOIN marketplace_orders o ON o.id=a.order_id
-    WHERE o.workspace_id=$1 AND a.provider='click' AND a.payment_id IS NOT NULL LIMIT 1`,[workspaceId]);
-  return Boolean(result.rowCount);
-}
-
 export async function startClickSubscription(
   input: { orderId: string; workspaceId: string; userId: string; returnUrl: string; card?:CardChoice; split?: boolean; acceptance?: boolean },
   config: { merchantId: string; serviceId: string },
@@ -163,12 +158,12 @@ export async function startClickSubscription(
       || sale.workspace_id !== input.workspaceId || sale.customer_user_id !== input.userId || !await ownerCanPurchase(client, sale)) {
       throw new BillingDomainError("ORDER_UNAVAILABLE", 404, "Order unavailable.");
     }
-    if (input.acceptance) {
+    if (input.acceptance || clickCheckoutScope(input)==="acceptance") {
       if (!isAcceptanceSale(sale)) {
         throw new BillingDomainError("PLAN_UNAVAILABLE",404,"Only one Starter month is available for CLICK acceptance.");
       }
-      if (await hasCapturedClickPayment(client,input.workspaceId)) {
-        throw new BillingDomainError("ORDER_NOT_CONFIRMABLE",409,"The CLICK acceptance payment has already been captured.");
+      if (!await clickAcceptanceAvailable(client,input,input.card?.mode==="renew")) {
+        throw new BillingDomainError("ORDER_NOT_CONFIRMABLE",409,"The CLICK acceptance limit has been reached.");
       }
     }
     const last = (await client.query<{ id:string; checkout_url: string; internal_status: string }>(`SELECT id,checkout_url,internal_status FROM payment_attempts
@@ -235,7 +230,7 @@ export async function applyClickSubscriptionCallback(service: string, event: Cli
         {cntrg_id:splitOffer.juro_counterparty_id,amount:sale.juro_gross_amount_minor/100},
       ]} : {}),
     });
-    const card = (await client.query("SELECT dispatched_at,document_id FROM click_card_charges WHERE attempt_id=$1",[attempt.id])).rows[0];
+    const card = (await client.query("SELECT dispatched_at,document_id,acceptance,due_at FROM click_card_charges WHERE attempt_id=$1",[attempt.id])).rows[0];
     if (card && (!card.dispatched_at || (card.document_id && card.document_id!==event.paymentDocumentId))) return clickReply(-6,event);
     const recorded = (await client.query<ProviderAttempt>("SELECT * FROM click_shop_payments WHERE payment_attempt_id=$1", [attempt.id])).rows[0];
     const match = recorded && recorded.service_id === service &&
@@ -259,9 +254,11 @@ export async function applyClickSubscriptionCallback(service: string, event: Cli
         || Date.parse(sale.expires_at) <= now.getTime() || !await ownerCanPurchase(client, sale) || !await eligiblePlanPurchase(client, sale, now)) return clickReply(-9, event);
       if (enforceAvailability) {
         if (split || sale.item_type === "LAWYER_HANDOFF") return clickReply(-9,event);
-        const scope = split ? (clickMarketplaceAvailable() ? "public" : null)
-          : clickCheckoutScope({userId:sale.customer_user_id,workspaceId:sale.workspace_id});
-        if (!scope || (scope === "acceptance" && (!isAcceptanceSale(sale) || await hasCapturedClickPayment(client,sale.workspace_id)))) {
+        const actor={userId:sale.customer_user_id,workspaceId:sale.workspace_id};
+        const scope=clickCheckoutScope(actor);
+        if (!scope || (card && (card.acceptance!==(scope==="acceptance") || !cardPaymentsEnabled(actor))) ||
+          (scope === "acceptance" && (!isAcceptanceSale(sale) ||
+            !await clickAcceptanceAvailable(client,actor,!!card?.due_at,attempt.id)))) {
           return clickReply(-9,event);
         }
       }

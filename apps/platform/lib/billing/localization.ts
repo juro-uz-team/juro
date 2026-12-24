@@ -31,6 +31,11 @@ const billingErrors: Record<string, Record<PlatformLocale, string>> = {
     uz: "Tanlangan tarif hozir mavjud emas.",
     en: "The selected plan is currently unavailable.",
   },
+  CLICK_BELOW_MINIMUM: {
+    ru: "Доплата меньше 1 000 сум — минимальной суммы CLICK. Выберите новый тариф при следующем продлении.",
+    uz: "Qo‘shimcha to‘lov CLICK uchun eng kam miqdor — 1 000 so‘mdan kam. Keyingi uzaytirishda yangi tarifni tanlang.",
+    en: "The upgrade costs less than CLICK’s 1,000 UZS minimum. Choose the new plan at your next renewal.",
+  },
   PRICING_POLICY_UNAVAILABLE: {
     ru: "Утверждённый расчёт оплаты временно недоступен.",
     uz: "Tasdiqlangan to‘lov hisobi vaqtincha mavjud emas.",

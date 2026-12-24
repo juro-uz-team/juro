@@ -282,6 +282,7 @@ export async function createSubscriptionCheckout(
       adjustment = {month:month.paymentId,units:subscriptionExtras[kind].units,limits:null};
     }
     if (gross <= 0) throw new BillingDomainError("PLAN_UNAVAILABLE",409,"Quote a new paid month.");
+    if (gross < 1_000 * 100) throw new BillingDomainError("CLICK_BELOW_MINIMUM",409,"The quote is below CLICK's minimum payment.");
   }
   const net = input.provider === "click" ? Math.round(gross * BASIS_POINTS_SCALE / (BASIS_POINTS_SCALE + vatRate)) : gross;
   const pricing = calculatePricing({

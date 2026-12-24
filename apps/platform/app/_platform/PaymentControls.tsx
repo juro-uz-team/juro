@@ -2,7 +2,7 @@
 
 import {Check,ChevronRight,CreditCard,LoaderCircle,LockKeyhole,Plus,RefreshCw,ShieldCheck,Trash2,X} from "lucide-react";
 import {useEffect,useRef,useState,type ReactNode} from "react";
-import {renewalConsent} from "../../lib/billing/click-consent";
+import {renewalTerms} from "../../lib/billing/click-consent";
 import type {Settings} from "../../lib/billing/click-cards";
 import type {PlatformLocale} from "../../lib/platform/routing";
 import {subscriptionPlans} from "../../config/pricing";
@@ -13,7 +13,7 @@ const words=(locale:PlatformLocale)=>(ru:string,uz:string,en:string)=>({ru,uz,en
 const format=(value:number,locale:PlatformLocale)=>new Intl.NumberFormat(locale,{maximumFractionDigits:2}).format(value/100)+" UZS";
 const date=(value:string,locale:PlatformLocale)=>new Intl.DateTimeFormat(locale,{dateStyle:"medium",timeStyle:"short",timeZone:"Asia/Tashkent"}).format(new Date(value));
 const price=(plan?:string)=>subscriptionPlans.find(p=>p.code===plan)?.priceMinor??0;
-const agreement=(plan?:string)=>({plan,amountMinor:price(plan),terms:renewalConsent,accepted:true});
+const agreement=(plan:string|undefined,acceptance:boolean)=>({plan,amountMinor:price(plan),terms:renewalTerms(acceptance),accepted:true});
 
 export function PaymentDialog({locale,close,children}:{locale:PlatformLocale;close:()=>void;children:ReactNode}){
   const ref=useRef<HTMLDialogElement>(null);
@@ -70,9 +70,11 @@ function LinkCard({locale,workspaceId,done,cancel}:{locale:PlatformLocale;worksp
   </form>;
 }
 
-function Consent({locale,plan,through,accepted,onChange}:{locale:PlatformLocale;plan?:string;through:string;accepted:boolean;onChange:(v:boolean)=>void}){
+function Consent({locale,plan,through,accepted,onChange,acceptance}:{locale:PlatformLocale;plan?:string;through:string;accepted:boolean;onChange:(v:boolean)=>void;acceptance:boolean}){
+  const t=words(locale);
   return <label className="pay-agree"><input type="checkbox" checked={accepted} onChange={e=>onChange(e.target.checked)}/>
-    <span>{words(locale)("Разрешаю ежемесячное списание","Har oy yechib olishga roziman","I authorize a monthly charge of")} <strong>{format(price(plan),locale)}</strong>
+    <span>{acceptance?t("Разрешаю одно автоматическое продление за","Bir marta avtomatik uzaytirishga roziman","I authorize one automatic renewal for")
+      :t("Разрешаю ежемесячное списание","Har oy yechib olishga roziman","I authorize a monthly charge of")} <strong>{format(price(plan),locale)}</strong>
     {" · "}{date(through,locale)} (UTC+5). {words(locale)("Отключить можно в разделе оплаты.","To‘lovlar bo‘limida o‘chirish mumkin.","Turn off anytime in Billing.")}</span>
   </label>;
 }
@@ -112,13 +114,13 @@ export function CheckoutPayment({locale,workspaceId,settings,refresh,total,throu
     </fieldset>
     {canEnroll&&!preserved&&<div className="pay-renew">
       <button type="button" className="pay-switch" role="switch" aria-checked={auto} onClick={()=>{setAuto(!auto);setAccepted(false);if(!auto&&!selected)setSelected(choices[0]?.id??"");}}>
-        <RefreshCw size={17}/>{t("Автопродление","Avtomatik uzaytirish","Auto-renew monthly")}<i/></button>
-      {auto&&renewDate&&<Consent locale={locale} plan={plan} through={renewDate} accepted={accepted} onChange={setAccepted}/>}
+        <RefreshCw size={17}/>{settings.acceptance?t("Продлить один раз","Bir marta uzaytirish","Auto-renew once"):t("Автопродление","Avtomatik uzaytirish","Auto-renew monthly")}<i/></button>
+      {auto&&renewDate&&<Consent locale={locale} plan={plan} through={renewDate} accepted={accepted} onChange={setAccepted} acceptance={settings.acceptance}/>}
     </div>}
     {preserved&&through&&<p>{t("Следующее автосписание","Keyingi avtomatik to‘lov","Next automatic payment")} · {date(through,locale)}</p>}
     {error&&<div role="alert">{error}</div>}
     {needsCard?<button type="button" className="pay-main" disabled={!settings.canAdd} onClick={()=>setAdding(true)}><Plus/>{t("Привязать карту","Kartani ulash","Link a card")}</button>:
-      <button type="button" className="pay-main" disabled={busy||auto&&!accepted} onClick={()=>pay(selected||undefined,auto?agreement(plan):undefined)}>
+      <button type="button" className="pay-main" disabled={busy||auto&&!accepted} onClick={()=>pay(selected||undefined,auto?agreement(plan,settings.acceptance):undefined)}>
         {busy?<LoaderCircle className="spin"/>:<LockKeyhole size={17}/>}{t("Оплатить","To‘lash","Pay")} {format(total,locale)}<ChevronRight size={17}/></button>}
   </div>;
 }
@@ -135,7 +137,7 @@ export function PaymentControls({locale,workspaceId,settings,refresh}:Props){
   async function submit(){
     setBusy(true);setError(false);
     try{
-      await change(workspaceId,{action:mode,...(["default","remove","enable"].includes(mode)?{id}:{}),...(mode==="enable"?{consent:agreement(settings.plan)}:{})});
+      await change(workspaceId,{action:mode,...(["default","remove","enable"].includes(mode)?{id}:{}),...(mode==="enable"?{consent:agreement(settings.plan,settings.acceptance)}:{})});
       done();
     }catch{setError(true);}finally{setBusy(false);}
   }
@@ -168,7 +170,7 @@ export function PaymentControls({locale,workspaceId,settings,refresh}:Props){
       <h2 id="pay-title">{mode==="remove"?remove:mode==="default"?primary:mode==="cancel_change"?t("Оставить Advanced","Advanced tarifini saqlash","Keep Advanced"):renewal}</h2>
       {mode==="enable"&&settings.due&&<>
         <label>{t("Карта","Karta","Card")}<select value={id} onChange={e=>{setId(e.target.value);setAccepted(false);}}>{settings.cards.map(card=><option key={card.id} value={card.id}>{card.label}</option>)}</select></label>
-        <Consent locale={locale} plan={settings.plan} through={settings.due} accepted={accepted} onChange={setAccepted}/>
+        <Consent locale={locale} plan={settings.plan} through={settings.due} accepted={accepted} onChange={setAccepted} acceptance={settings.acceptance}/>
       </>}
       {(mode==="disable"||mode==="remove"&&settings.enabled&&id===settings.cardId)&&<p>{t("Автопродление отключится. Оплаченный период сохранится.","Avtomatik to‘lov o‘chadi. To‘langan muddat saqlanadi.","Auto-renewal will stop. You keep your paid access.")}</p>}
       {mode==="remove"&&<strong>{settings.cards.find(c=>c.id===id)?.label}</strong>}

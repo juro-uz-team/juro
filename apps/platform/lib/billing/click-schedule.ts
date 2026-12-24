@@ -11,7 +11,7 @@ import {readCard} from "./click-cards";
 import {scheduledEnabled,monthlyPrice} from "./click-charges";
 import {dispatchCard,reconcileCard} from "./click-dispatch";
 
-type Schedule={workspace_id:string;payer_id:string;card_id:string;revision:number;due_at:Date;
+type Schedule={workspace_id:string;payer_id:string;card_id:string;revision:number;due_at:Date;acceptance:boolean;
   grace_until:Date|null;retry_at:Date|null;plan:string;amount_minor:number;version_id:string;price_minor:number;
   name:string;locale:"ru"|"uz"|"en";account_type:Parameters<typeof platformBasePath>[1];email:string;last_mode:string|null;failed:boolean};
 const hour=3600000;
@@ -53,6 +53,8 @@ async function notify(r:Schedule,kind:string,now:Date){
 }
 
 async function processSchedule(r:Schedule,now:Date){
+  const actor={workspaceId:r.workspace_id,userId:r.payer_id};
+  if(!scheduledEnabled(actor,r.acceptance)) return;
   const db=database();
   const action=nextRenewalAction(r,now);
   if(action==="expired"){
@@ -65,11 +67,10 @@ async function processSchedule(r:Schedule,now:Date){
   if(action!=="renew" && action!=="retry") return notify(r,action,now);
   const creds=clickMerchantCredentials();
   if(!creds || !r.version_id) return;
-  const actor={workspaceId:r.workspace_id,userId:r.payer_id};
   await db.pool.query(`UPDATE click_renewals SET grace_until=due_at+interval '72 hours'
     WHERE workspace_id=$1 AND revision=$2 AND authorized_at IS NOT NULL`,[r.workspace_id,r.revision]);
   const quote=await createSubscriptionCheckout(db,actor,{requestId:"renew-"+r.workspace_id+"-"+r.due_at.getTime()+"-"+r.revision+"-"+action,
-    planVersionId:r.version_id,provider:"click"},now);
+    planVersionId:r.version_id,provider:"click",acceptance:r.acceptance},now);
   const attempt=await startClickSubscription({...actor,orderId:String(quote.order.id),returnUrl:"",
     card:{id:r.card_id,mode:action,revision:r.revision}},creds,now);
   if(attempt) await dispatchCard(actor,attempt);
@@ -100,7 +101,7 @@ export async function runClickJobs(now=new Date()){
     WHERE attempt_id IN (SELECT attempt_id FROM click_card_charges WHERE resolved_at IS NULL AND dispatched_at IS NOT NULL
       ORDER BY checked_at NULLS FIRST,dispatched_at LIMIT 50 FOR UPDATE SKIP LOCKED) RETURNING attempt_id`);
   for(const row of pending.rows) await reconcileCard(row.attempt_id).catch(()=>console.warn("CLICK status pending"));
-  if(!scheduledEnabled()) return;
+  if(process.env.CLICK_RENEWAL_DISPATCH!=="true") return;
   const {rows}=await db.pool.query<Schedule>(`SELECT r.*,w.name,u.locale,u.account_type,u.email,v.id AS version_id,v.price_minor,
     c.mode AS last_mode,c.internal_status='failed' AS failed
     FROM click_renewals r JOIN workspaces w ON w.id=r.workspace_id JOIN user_profiles u ON u.id=r.payer_id

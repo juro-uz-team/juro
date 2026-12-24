@@ -84,7 +84,8 @@ export const GET = withApiErrors(async function GET(request: Request) {
             AND ((?='business' AND p.code='company') OR (?='individual' AND p.code IN ('starter','advanced')))
             AND (?::boolean OR (p.code='starter' AND NOT EXISTS(
               SELECT 1 FROM payment_attempts a JOIN marketplace_orders o ON o.id=a.order_id
-              WHERE o.workspace_id=? AND a.provider='click' AND a.payment_id IS NOT NULL)))
+              LEFT JOIN click_card_charges c ON c.attempt_id=a.id
+              WHERE o.workspace_id=? AND a.provider='click' AND (a.payment_id IS NOT NULL OR c.dispatched_at IS NOT NULL))))
           ORDER BY p.code,v.version DESC`).bind(new Date().toISOString(), new Date().toISOString(), workspace.type, workspace.type,
             clickScope === "public", workspace.id).all<{code:string; id:string; priceMinor:number}>()
       : null,

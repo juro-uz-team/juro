@@ -10,6 +10,8 @@ import { clickCheckoutScope, clickCredentials } from "../../../../../lib/billing
 import { startClickSubscription } from "../../../../../lib/billing/click-subscriptions";
 
 import { dispatchCard } from "../../../../../lib/billing/click-dispatch";
+import { cardPaymentsEnabled } from "../../../../../lib/billing/click-cards";
+import { renewalTerms } from "../../../../../lib/billing/click-consent";
 
 type Context = { params: Promise<{ orderId: string }> };
 function response(body: unknown, status = 200) {
@@ -47,7 +49,8 @@ export const POST = withApiErrors(async function POST(request: Request, context:
       if (!credentials || !appUrl || !scope) return response({ code: "PAYMENT_METHOD_UNAVAILABLE" }, 503);
       if(workspace.role!=="owner") return response({code:"ORDER_UNAVAILABLE"},404);
       const {cardId,consent,renewalMode}=parsed.data;
-      if((renewalMode==="AUTO_RENEW")!==Boolean(consent) || (consent && !cardId) || (cardId && scope!=="public")) {
+      if((renewalMode==="AUTO_RENEW")!==Boolean(consent) ||
+        (consent && (!cardId || consent.terms!==renewalTerms(scope==="acceptance"))) || (cardId && !cardPaymentsEnabled(actor))) {
         return response({code:"INVALID_INPUT"},400);
       }
       const returnUrl = new URL(checkoutUrl, appUrl);

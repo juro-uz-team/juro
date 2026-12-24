@@ -1,4 +1,5 @@
 import { createHash, timingSafeEqual } from "node:crypto";
+import type { PoolClient } from "pg";
 import { subscriptionPlans } from "../../config/pricing";
 
 type ClickCredentials = { merchantId: string; serviceId: string; secret: string };
@@ -14,7 +15,7 @@ export function clickCredentials() {
 }
 
 export function clickSalesAvailable() {
-  return Boolean(clickCredentials() && process.env.CLICK_CHECKOUT_ENABLED === "true"
+  return Boolean(clickCredentials() && process.env.CLICK_RENEWAL_ACCEPTANCE !== "true" && process.env.CLICK_CHECKOUT_ENABLED === "true"
     && process.env.CLICK_PRODUCTION_APPROVED === "true");
 }
 
@@ -30,6 +31,22 @@ export function clickCheckoutScope(actor: { userId: string; workspaceId: string 
   return userId && workspaceId && actor.userId === userId && actor.workspaceId === workspaceId && clickCredentials()
     ? "acceptance" as const
     : null;
+}
+
+// A dispatched card request consumes its allowance even if the provider response was lost.
+export async function clickAcceptanceAvailable(client: PoolClient, actor: { userId: string; workspaceId: string },
+  renewal: boolean, currentAttempt: string | null = null) {
+  const { rows: [limits] } = await client.query(`SELECT count(a.payment_id)::int AS captures,
+    count(m.payment_id) FILTER (WHERE o.customer_user_id=$2 AND m.refunded_at IS NULL
+      AND p.code='starter' AND a.amount_minor=$5)::int AS starter,
+    count(c.dispatched_at) FILTER (WHERE (c.due_at IS NOT NULL)=$3 AND a.id IS DISTINCT FROM $4)::int AS dispatched
+    FROM payment_attempts a JOIN marketplace_orders o ON o.id=a.order_id
+    LEFT JOIN click_card_charges c ON c.attempt_id=a.id
+    LEFT JOIN paid_subscription_months m ON m.payment_id=a.payment_id
+    LEFT JOIN subscription_plan_versions v ON v.id=m.plan_version_id LEFT JOIN subscription_plans p ON p.id=v.plan_id
+    WHERE o.workspace_id=$1 AND a.provider='click'`,
+  [actor.workspaceId, actor.userId, renewal, currentAttempt, starterPriceMinor]);
+  return limits.dispatched === 0 && (renewal ? limits.captures === 1 && limits.starter === 1 : limits.captures === 0);
 }
 
 export function clickSplitCredentials() {
