@@ -2,12 +2,39 @@ import { createHash } from "node:crypto";
 import type { PoolClient } from "pg";
 import { z } from "zod";
 import { transaction } from "../practice/access";
+import type { SqlDatabase } from "../storage/database";
 import { BillingDomainError } from "./checkout-service";
 import { clickAdvanceReceipt } from "./click-website";
 import { clickFiscalDocumentUnissued, clickFiscalReceipt, clickMerchantCredentials, clickReceiptUrl, clickReversalCredentials, submitClickFiscalItems } from "./click-merchant";
 
 type Seller = "juro" | "lawyer" | "combined";
 type FiscalKind = "sale" | "refund";
+
+/** Viewing a CLICK-issued advance never creates a sale or submits fiscal items. */
+export async function payerClickReceipt(db: SqlDatabase, userId: string, paymentId: string,
+  kind: FiscalKind | "advance", seller: Seller, lookup = clickFiscalReceipt) {
+  const payment = await db.prepare(`SELECT c.service_id AS serviceId,c.click_payment_document_id AS documentId,
+    f.receipt_url AS receiptUrl,o.order_type AS orderType,p.status
+    FROM payments p JOIN payment_attempts a ON a.payment_id=p.id AND a.provider='click'
+    JOIN click_shop_payments c ON c.payment_attempt_id=a.id JOIN marketplace_orders o ON o.id=a.order_id
+    JOIN workspace_members m ON m.workspace_id=o.workspace_id AND m.user_id=o.customer_user_id AND m.status='active'
+    LEFT JOIN click_fiscal_documents f ON f.payment_id=p.id AND f.kind=? AND f.seller=? AND f.status='available'
+    WHERE p.id=? AND o.customer_user_id=? AND p.workspace_id=o.workspace_id AND p.status IN ('settled','refunded')`)
+    .bind(kind,seller,paymentId,userId)
+    .first<{serviceId:string;documentId:string;receiptUrl:string|null;orderType:string;status:string}>();
+  if (!payment) return null;
+  const advance = clickAdvanceReceipt(payment.serviceId,payment.orderType);
+  if (kind === "advance" && (!advance || seller !== "juro")) return null;
+  const saved = kind !== "advance" && payment.receiptUrl && clickReceiptUrl(payment.receiptUrl);
+  if (saved) return {url:saved};
+  if (kind === "sale" && (advance || payment.status !== "settled")) return null;
+  if (kind === "refund" || seller !== "juro" || payment.orderType === "LEGAL_SERVICE") return null;
+  const credentials = clickMerchantCredentials(payment.serviceId);
+  if (credentials?.serviceId !== payment.serviceId) return null;
+  const url = await lookup(credentials,payment.documentId).catch(() => null);
+  return {url:url && clickReceiptUrl(url)};
+}
+
 export function clickFiscalSellers(split: boolean): Seller[] {
   if (!split) return ["juro"];
   if (process.env.CLICK_SPLIT_RECEIPT_MODE === "combined") return ["combined"];

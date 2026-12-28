@@ -1,139 +1,209 @@
 "use client";
 
-import { WorkspaceTitle } from "./WorkspaceTitle";
-
-/* eslint-disable react-hooks/set-state-in-effect -- provider-confirmed order state is read after every action */
-
-import { ArrowLeft, CheckCircle2, CircleAlert, CreditCard, LoaderCircle, RotateCcw, ShieldCheck } from "lucide-react";
+import {
+  ArrowLeft, ArrowRight, ArrowUpRight, Check, CircleAlert, Clock3, CreditCard,
+  Hourglass, LoaderCircle, RefreshCw, RotateCcw, ShieldCheck, TimerOff, Undo2,
+} from "lucide-react";
 import Link from "next/link";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { platformBasePath, type AccountType, type PlatformLocale } from "../../lib/platform/routing";
+import { InvoiceNumber, paymentDate, paymentMoney, paymentWords, ReceiptLink } from "./PaymentDetails";
 
 type PaymentView = {
-  availability?: { sandboxEnabled?: boolean };
-  delivery?: { workspaceName: string; paidThrough?: string; receiptAvailable?: boolean; advanceReceipt?: boolean };
-  settings?: { enabled: boolean; retry?: string; grace?: string };
-  order: { expiresAt?:string; id: string; orderType: string; status: string; totalAmountMinor: number; provider: string | null; providerStatus: string | null; settledAt: string | null };
-  invoice: { invoiceNumber: string; status: string; paidAt: string | null } | null;
-  paymentAttempt: { internalStatus: string; providerStatus: string | null; amountMinor: number; checkoutUrl?: string } | null;
+  availability?: { sandboxEnabled?: boolean; clickAvailable?: boolean };
+  delivery?: {workspaceName:string;paidThrough?:string;receiptAvailable?:boolean;advanceReceipt?:boolean;
+    paymentId?:string;refundedAt?:string;partialRefundMinor?:number;refundReceiptAvailable?:boolean};
+  settings?: {enabled:boolean;retry?:string;grace?:string};
+  order: {expiresAt?:string;id:string;orderType:string;status:string;totalAmountMinor:number;provider:string|null;providerStatus:string|null;settledAt:string|null};
+  invoice: {invoiceNumber:string;status:string;paidAt:string|null}|null;
+  items?: {titleRu:string;titleUz:string;titleEn?:string|null;itemType:string}[];
+  paymentAttempt: {internalStatus:string;providerStatus:string|null;amountMinor:number;checkoutUrl?:string}|null;
 };
 
 const paymentCopy = {
-  ru: { currency: "сум", missing: "Заказ не найден.", providerRejected: "Провайдер отклонил запрос.", loading: "Проверяем статус оплаты…", back: "Тариф и платежи", confirmed: "Оплата подтверждена", declined: "Оплата отклонена", confirmation: "Подтверждение оплаты", serviceActive: "Услуга активирована после проверенного серверного события. Создано обязательство перед юристом; выплата остаётся на безопасном hold до settlement.", subscriptionActive: "Подписка активирована только после проверенного серверного события. Платёж и проводки сохранены.", stagingDescription: "В staging можно проверить успешный и отклонённый сценарии без списания реальных денег.", amount: "Сумма", invoice: "Счёт", status: "Статус", paid: "Оплачен", rejected: "Отклонён", pending: "Ожидает подтверждения", returnToBilling: "Вернуться к тарифу", repeatTest: "Повторить тест", chooseProvider: "Выберите ответ провайдера", sandboxDescription: "Кнопка отправляет подписанное серверное событие через тот же обработчик, который активирует подписку.", testPay: "Тест: оплатить", testDecline: "Тест: отклонить", awaitingProvider: "Ожидаем платёжного провайдера", awaitingDescription: "Статус обновится только после проверенного webhook. Перезагрузите страницу позже.", checkAgain: "Проверить снова" },
-  uz: { currency: "so‘m", missing: "Buyurtma topilmadi.", providerRejected: "Provayder so‘rovni rad etdi.", loading: "To‘lov holati tekshirilmoqda…", back: "Tarif va to‘lovlar", confirmed: "To‘lov tasdiqlandi", declined: "To‘lov rad etildi", confirmation: "To‘lovni tasdiqlash", serviceActive: "Xizmat tekshirilgan server hodisasidan keyin faollashdi. Yurist oldidagi majburiyat yaratildi; to‘lov settlementgacha xavfsiz hold’da.", subscriptionActive: "Obuna faqat tekshirilgan server hodisasidan keyin faollashtirildi. To‘lov va yozuvlar saqlandi.", stagingDescription: "Stagingda haqiqiy pul yechmasdan muvaffaqiyatli va rad etilgan ssenariylarni tekshirish mumkin.", amount: "Summa", invoice: "Hisob", status: "Holat", paid: "To‘langan", rejected: "Rad etilgan", pending: "Tasdiqlash kutilmoqda", returnToBilling: "Tarifga qaytish", repeatTest: "Sinovni takrorlash", chooseProvider: "Provayder javobini tanlang", sandboxDescription: "Tugma obunani faollashtiradigan ayni ishlovchi orqali imzolangan server hodisasini yuboradi.", testPay: "Sinov: to‘lash", testDecline: "Sinov: rad etish", awaitingProvider: "To‘lov provayderi kutilmoqda", awaitingDescription: "Holat faqat tekshirilgan webhookdan keyin yangilanadi. Sahifani keyinroq yangilang.", checkAgain: "Qayta tekshirish" },
-  en: { currency: "UZS", missing: "Order not found.", providerRejected: "The payment provider declined the request.", loading: "Checking payment status…", back: "Billing and payments", confirmed: "Payment confirmed", declined: "Payment declined", confirmation: "Payment confirmation", serviceActive: "The service was activated only after a verified server event. The lawyer obligation has been recorded and the payout remains safely on hold until settlement.", subscriptionActive: "The subscription was activated only after a verified server event. The payment and ledger entries have been recorded.", stagingDescription: "In staging, you can test approved and declined outcomes without charging real money.", amount: "Amount", invoice: "Invoice", status: "Status", paid: "Paid", rejected: "Declined", pending: "Awaiting confirmation", returnToBilling: "Back to billing", repeatTest: "Run another test", chooseProvider: "Choose the provider response", sandboxDescription: "This sends a signed server event through the same handler used to activate a subscription.", testPay: "Test: approve", testDecline: "Test: decline", awaitingProvider: "Waiting for the payment provider", awaitingDescription: "The status changes only after a verified webhook. Check again later.", checkAgain: "Check again" },
+  ru: {currency:"сум",back:"Тариф и платежи",loading:"Проверяем платёж…",missing:"Не удалось загрузить платёж",again:"Проверить статус",billing:"Вернуться к тарифу"},
+  uz: {currency:"so‘m",back:"Tarif va to‘lovlar",loading:"To‘lov tekshirilmoqda…",missing:"To‘lovni yuklab bo‘lmadi",again:"Holatni tekshirish",billing:"Tarifga qaytish"},
+  en: {currency:"UZS",back:"Plan and billing",loading:"Checking payment…",missing:"We couldn’t load this payment",again:"Check status",billing:"Back to my plan"},
 } as const;
 
-function money(value: number, locale: PlatformLocale) {
-  const numberLocale = { ru: "ru-RU", uz: "uz-UZ", en: "en-GB" }[locale];
-  return `${new Intl.NumberFormat(numberLocale, { maximumFractionDigits: 2 }).format(value / 100)} ${paymentCopy[locale].currency}`;
+function paymentState(view:PaymentView,now:number){
+  const {order,paymentAttempt:attempt,invoice,availability}=view;
+  if (order.providerStatus==="refunded" || attempt?.providerStatus==="refunded") return "refunded";
+  if (order.providerStatus==="fulfilment_review" || attempt?.providerStatus==="reversal_review") return "review";
+  if (order.status==="ACTIVE" && (order.orderType==="LEGAL_SERVICE" || invoice?.status==="paid")) return "paid";
+  if (attempt?.internalStatus==="failed") return "failed";
+  if (order.status==="EXPIRED" || ((order.status==="PRICED" || (attempt?.internalStatus==="client_action_required" && attempt.checkoutUrl)) &&
+      order.expiresAt && Date.parse(order.expiresAt)<=now)) return "expired";
+  if (availability?.clickAvailable && order.provider==="click" && attempt?.internalStatus==="client_action_required" &&
+     attempt.checkoutUrl?.startsWith("https://my.click.uz/services/pay?")) return "hosted";
+  return "pending";
 }
 
-export function OrderPaymentClient({ locale, accountType, orderId, workspaceId }: { locale: PlatformLocale; accountType: AccountType; orderId: string; workspaceId?: string }) {
-  const copy = paymentCopy[locale];
-  const text = (ru:string,uz:string,en:string) => ({ru,uz,en})[locale];
-  const date = (value:string) => new Intl.DateTimeFormat(locale, {
-    timeZone:"Asia/Tashkent",dateStyle:"medium",timeStyle:"short",
-  }).format(new Date(value)) + " (UTC+5)";
-  const [checkedAt,setCheckedAt]=useState(0);
-  const [view, setView] = useState<PaymentView | null>(null);
-  const [loading, setLoading] = useState(true);
-  const [processing, setProcessing] = useState<"FUNDED" | "DECLINED" | "">("");
-  const [error, setError] = useState("");
+type OrderPaymentProps={locale:PlatformLocale;accountType:AccountType;orderId:string;workspaceId?:string};
 
-  const load = useCallback(async () => {
-    setError("");
-    try {
-      const workspaceQuery = workspaceId ? `?workspaceId=${encodeURIComponent(workspaceId)}` : "";
-      const response = await fetch(`/api/checkout/${encodeURIComponent(orderId)}${workspaceQuery}`, { cache: "no-store" });
-      const body = await response.json() as PaymentView & { code?: string; error?: string };
-      if (!response.ok || !body.order) throw new Error(body.error || copy.missing);
-      setCheckedAt(Date.now());
-      setView(body);
-    } catch (value) { setError(value instanceof Error ? value.message : String(value)); }
-    finally { setLoading(false); }
-  }, [copy.missing, orderId, workspaceId]);
-  useEffect(() => { void load(); }, [load]);
+export function OrderPaymentClient(props:OrderPaymentProps){
+  return <PaymentResult key={[props.orderId,props.workspaceId,props.locale].join("/")} {...props}/>;
+}
 
-  const pending=view?.order.provider==="click" && view.order.status==="AWAITING_PAYMENT"
-    && !["failed","settled"].includes(view.paymentAttempt?.internalStatus??"")
-    && view.paymentAttempt?.providerStatus!=="reversal_review";
+function PaymentResult({locale,accountType,orderId,workspaceId}:OrderPaymentProps) {
+  const t=paymentWords(locale),copy=paymentCopy[locale];
+  const base=platformBasePath(locale,accountType,workspaceId);
+  const billing=base+"/billing";
+  const [result,setResult]=useState<{view:PaymentView;checked:number}>();
+  const [processing,setProcessing]=useState<"FUNDED"|"DECLINED">();
+  const [problem,setProblem]=useState(false);
+  const [refreshing,setRefreshing]=useState(false);
+  const current=useRef<AbortController|null>(null);
+  const load=useCallback(()=>{
+    current.current?.abort();
+    const controller=new AbortController();
+    current.current=controller;
+    const search=workspaceId?"?workspaceId="+encodeURIComponent(workspaceId):"";
+    return fetch("/api/checkout/"+encodeURIComponent(orderId)+search,{cache:"no-store",signal:controller.signal}).then(async res=>{
+      if(!res.ok) throw Error();
+      const view=await res.json() as PaymentView;
+      if(view.order?.id!==orderId) throw Error();
+      if(!controller.signal.aborted){
+        setResult({view,checked:Date.now()});
+        setProblem(false);
+      }
+    }).catch(()=>{
+      if(!controller.signal.aborted) setProblem(true);
+    }).finally(()=>{
+      if(!controller.signal.aborted) setRefreshing(false);
+    });
+  },[orderId,workspaceId]);
   useEffect(()=>{
-    if(!pending) return;
-    let count=0,stop=false;
-    let timer:ReturnType<typeof setTimeout>;
-    const poll=async()=>{
-      if(stop||document.hidden) return;
-      clearTimeout(timer);
-      await load();
-      if(!stop && ++count<12) timer=setTimeout(poll,Math.min(15000,1500*2**count));
+    void load();
+    const refresh=()=>{if(!document.hidden) void load();};
+    document.addEventListener("visibilitychange",refresh);
+    window.addEventListener("pageshow",refresh);
+    return ()=>{
+      current.current?.abort();
+      document.removeEventListener("visibilitychange",refresh);
+      window.removeEventListener("pageshow",refresh);
     };
-    timer=setTimeout(poll,1500);
-    document.addEventListener("visibilitychange",poll);
-    window.addEventListener("pageshow",poll);
-    return ()=>{stop=true;clearTimeout(timer);document.removeEventListener("visibilitychange",poll);window.removeEventListener("pageshow",poll);};
-  },[pending,load]);
+  },[load]);
+  const view=result?.view;
+  const state=result && paymentState(result.view,result.checked);
+  const waiting=state==="pending" || state==="hosted";
+  const poll=waiting && view?.order.provider==="click" && view.order.status==="AWAITING_PAYMENT";
+  useEffect(()=>{
+    if(!poll) return;
+    let count=0,stop=false;
+    const tick=async()=>{
+      if(stop) return;
+      if(!document.hidden) await load();
+      if(!stop && ++count<12) timer=setTimeout(tick,Math.min(15000,1500*2**count));
+    };
+    let timer=setTimeout(tick,1500);
+    return ()=>{stop=true;clearTimeout(timer);};
+  },[poll,load]);
+  // A hosted link may expire after polling has slowed down.
+  const expiresAt=view?.order.expiresAt;
+  useEffect(()=>{
+    if(state!=="hosted" || !expiresAt) return;
+    const expires=Date.parse(expiresAt);
+    if(!Number.isFinite(expires)) return;
+    const timer=setTimeout(()=>{
+      setResult(old=>old&&{...old,checked:Date.now()});
+      void load();
+    },Math.min(2147483647,Math.max(0,expires-Date.now()+50)));
+    return ()=>clearTimeout(timer);
+  },[state,expiresAt,load]);
 
-  async function authorize(outcome: "FUNDED" | "DECLINED") {
+  async function authorize(outcome:"FUNDED"|"DECLINED"){
+    if(processing || !view?.availability?.sandboxEnabled || view.order.provider==="click") return;
     setProcessing(outcome);
-    setError("");
-    try {
-      const response = await fetch(`/api/checkout/${encodeURIComponent(orderId)}/sandbox-authorize`, {
-        method: "POST",
-        headers: { "content-type": "application/json", "x-juro-csrf": "1" },
-        body: JSON.stringify({ requestId: crypto.randomUUID(), locale, outcome, ...(workspaceId ? { workspaceId } : {}) }),
+    try{
+      const response=await fetch("/api/checkout/"+encodeURIComponent(orderId)+"/sandbox-authorize",{
+        method:"POST",headers:{"content-type":"application/json","x-juro-csrf":"1"},
+        body:JSON.stringify({requestId:crypto.randomUUID(),locale,outcome,...(workspaceId?{workspaceId}:{})}),
       });
-      const body = await response.json() as { code?: string; error?: string };
-      if (!response.ok) throw new Error(body.error || copy.providerRejected);
+      if(!response.ok) throw Error();
       await load();
-    } catch (value) { setError(value instanceof Error ? value.message : String(value)); }
-    finally { setProcessing(""); }
+    }catch{setProblem(true);}finally{setProcessing(undefined);}
   }
 
-  if (loading) return <div className="billing-loading" role="status"><LoaderCircle className="spin"/><span>{copy.loading}</span></div>;
-  if (!view) return <section className="checkout-workspace"><p className="billing-error" role="alert"><CircleAlert/>{error}</p></section>;
-  const refunded = view.order.providerStatus === "refunded";
-  const review = view.order.providerStatus === "fulfilment_review" || view.paymentAttempt?.providerStatus === "reversal_review";
-  if (refunded || review) {
-    const label = refunded ? {ru:"Оплата возвращена",uz:"To‘lov qaytarildi",en:"Payment refunded"}[locale]
-      : {ru:"Оплата на сверке",uz:"To‘lov tekshirilmoqda",en:"Payment under review"}[locale];
-    return <section className="checkout-workspace workspace-page">
-      <WorkspaceTitle icon={<ShieldCheck />} title={label} />
-      <p>{money(view.order.totalAmountMinor,locale)} · {view.invoice?.invoiceNumber ?? view.order.id}</p>
-      <Link href={`${platformBasePath(locale,accountType,workspaceId)}/billing`}>{copy.returnToBilling}</Link>
-    </section>;
-  }
-  const active = view.order.status === "ACTIVE" && (view.order.orderType === "LEGAL_SERVICE" || view.invoice?.status === "paid");
-  const failed = view.paymentAttempt?.internalStatus === "failed";
-  const basePath = platformBasePath(locale, accountType, workspaceId);
-  const service = view.order.orderType === "LEGAL_SERVICE";
-  const expired=!!view.paymentAttempt?.checkoutUrl && view.paymentAttempt.internalStatus==="client_action_required" &&
-    !!view.order.expiresAt && Date.parse(view.order.expiresAt)<=checkedAt;
-  const hosted = !expired && view.order.provider === "click" && view.paymentAttempt?.internalStatus === "client_action_required"
-    && view.paymentAttempt.checkoutUrl?.startsWith("https://my.click.uz/services/pay?");
-  return <section className="checkout-workspace payment-status-workspace workspace-page">
-    <Link className="checkout-back" href={`${basePath}/billing`}><ArrowLeft/>{copy.back}</Link>
-  {expired?<p role="status">{{ru:"Срок оплаты истёк. Выберите тариф заново.",uz:"Muddat tugadi. Tarifni qayta tanlang.",en:"This quote expired. Return to Billing for a new price."}[locale]}</p>:<WorkspaceTitle icon={active ? <CheckCircle2 /> : <ShieldCheck />} title={active ? copy.confirmed : failed ? copy.declined : copy.confirmation} description={view.order.provider === "click" ? (active ? undefined : failed ? copy.providerRejected : copy.awaitingDescription) : active ? (service ? copy.serviceActive : copy.subscriptionActive) : copy.stagingDescription} />}
-    {hosted && <a className="payment-primary" href={view.paymentAttempt?.checkoutUrl}>CLICK</a>}
-    {failed && view.order.provider === "click" && !service && (view.settings?.grace
-      ? <section className="payment-card" aria-live="polite">
-        <div><span>{text("Доступ до","Amal qiladi","Access until")}</span><strong>{date(view.settings.grace)}</strong></div>
-        {view.settings.retry && <div><span>{text("Повторная попытка","Qayta urinish","Next attempt")}</span><strong>{date(view.settings.retry)}</strong></div>}
-        <Link href={`${basePath}/billing`}>{text("Оплатить сейчас","Hozir to‘lash","Pay now")}</Link>
-      </section>
-      : <Link href={view.order.expiresAt && Date.parse(view.order.expiresAt)<=checkedAt ? `${basePath}/billing` : `${basePath}/checkout/${encodeURIComponent(orderId)}`}>{text("Повторить оплату","Qayta to‘lash","Try payment again")}</Link>)}
-    {error && <p className="billing-error" role="alert"><CircleAlert/>{error}</p>}
-    <article className="payment-card" role="status"><div><span>{copy.amount}</span><strong>{money(view.order.totalAmountMinor, locale)}</strong></div><div><span>{copy.invoice}</span><strong>{view.invoice?.invoiceNumber ?? "—"}</strong></div><div><span>{copy.status}</span><strong>{active ? copy.paid : failed ? copy.rejected : copy.pending}</strong></div></article>
-    {active && view.delivery?.paidThrough && <section className="payment-card payment-delivery">
-      <div><span>{text("Рабочее пространство","Ish maydoni","Workspace")}</span><strong>{view.delivery.workspaceName}</strong></div>
-      <div><span>{text("Оплачено до","Amal qiladi","Paid through")}</span><strong>{date(view.delivery.paidThrough)}</strong></div>
-      {view.settings && <div><span>{text("Автопродление","Avtomatik uzaytirish","Auto-renewal")}</span>
-        <strong>{view.settings.enabled ? text("Включено","Yoqilgan","On") : text("Отключено","O‘chirilgan","Off")}</strong></div>}
-      <div><span>{text("Фискальный чек","Fiskal chek","Fiscal receipt")}</span>
-        {view.delivery.receiptAvailable ? <Link href={`${basePath}/billing`}>{text("Открыть в истории","Tarixda ochish","View in billing history")}</Link>
-          : view.delivery.advanceReceipt ? <strong>{text("Авансовый чек оформляет CLICK","Avans chekini CLICK beradi","CLICK issues the advance receipt")}</strong>
-          : <strong>{text("Ожидается","Kutilmoqda","Pending")}</strong>}</div>
-    </section>}
-    {active ? <div className="payment-actions"><Link className="payment-primary" href={`${basePath}/billing`}><CheckCircle2/>{copy.returnToBilling}</Link></div> : view.order.provider !== "click" && view.availability?.sandboxEnabled ? <div className="sandbox-panel"><div><small>STAGING SANDBOX</small><h2>{failed ? copy.repeatTest : copy.chooseProvider}</h2><p>{copy.sandboxDescription}</p></div><div className="sandbox-actions"><button type="button" disabled={Boolean(processing)} onClick={() => void authorize("FUNDED")}>{processing === "FUNDED" ? <LoaderCircle className="spin"/> : <CreditCard/>}{copy.testPay}</button><button type="button" className="secondary" disabled={Boolean(processing)} onClick={() => void authorize("DECLINED")}>{processing === "DECLINED" ? <LoaderCircle className="spin"/> : <CircleAlert/>}{copy.testDecline}</button></div></div> : failed||expired ? null : <div className="billing-empty"><ShieldCheck/><div><h2>{copy.awaitingProvider}</h2><p>{copy.awaitingDescription}</p><button type="button" onClick={() => { setLoading(true); void load(); }}><RotateCcw/>{copy.checkAgain}</button></div></div>}
+  const back=<Link className="payment-back" href={billing}><ArrowLeft size={18}/>{copy.back}</Link>;
+  const refresh=<button className="payment-link" type="button" onClick={()=>{setRefreshing(true);void load();}} disabled={refreshing}>
+    <RefreshCw className={refreshing?"spin":""} size={17}/>{refreshing?copy.loading:copy.again}
+  </button>;
+  if(!view || !state) return <section className="payment-result">{back}
+    <div className="payment-wait" role={problem?"alert":"status"}>
+      {problem?<><CircleAlert/><h1>{copy.missing}</h1>{refresh}</>:<><LoaderCircle className="spin"/>{copy.loading}</>}
+    </div></section>;
+
+  const {order,delivery,invoice,settings}=view;
+  const click=order.provider==="click";
+  const isSandbox=!click && view.availability?.sandboxEnabled;
+  const active=state==="paid",refunded=state==="refunded";
+  const item=view.items?.[0];
+  const itemName=locale==="ru"?item?.titleRu:locale==="uz"?item?.titleUz:item?.titleEn;
+  const amount=new Intl.NumberFormat(locale==="en"?"en-GB":"ru-UZ",{maximumFractionDigits:2}).format(order.totalAmountMinor/100);
+  const titles={
+    paid:delivery?.partialRefundMinor?t("Частичный возврат","Qisman qaytarildi","Partially refunded")
+      :t("Оплата подтверждена","To‘lov tasdiqlandi","Payment confirmed"),
+    refunded:t("Деньги возвращены","Pul qaytarildi","Payment refunded"),
+    failed:t("Оплата отклонена","To‘lov rad etildi","Payment declined"),
+    expired:t("Срок оплаты истёк","To‘lov muddati tugadi","Payment link expired"),
+    review:t("Платёж на проверке","To‘lov tekshirilmoqda","Payment under review"),
+    hosted:t("Завершите оплату","To‘lovni yakunlang","Complete your payment"),
+    pending:t("Ожидаем подтверждения","Tasdiq kutilmoqda","Awaiting confirmation"),
+  };
+  const note=refunded?t("Вся сумма возвращена на исходный способ оплаты.","To‘liq summa dastlabki to‘lov vositasiga qaytarildi.","The full amount was returned to your original payment method.")
+    :active&&delivery?.partialRefundMinor?t("Возвращено","Qaytarildi","Refunded")+" "+paymentMoney(delivery.partialRefundMinor,locale)
+    :state==="expired"?t("Для оплаты выберите тариф заново.","To‘lash uchun tarifni qayta tanlang.","Choose a plan again to get a new link.")
+    :state==="failed"?t("Проверьте способ оплаты или выберите другой.","To‘lov usulini tekshiring yoki boshqasini tanlang.","Check your payment method or choose a different one.")
+    :state==="review"?t("Проверяем платёж. Повторно платить не нужно.","To‘lov tekshirilmoqda. Qayta to‘lamang.","We’re checking the payment. No need to pay again.")
+    :state==="hosted"?t("Если вы уже оплатили, проверьте статус.","Agar to‘lagan bo‘lsangiz, holatini tekshiring.","Already paid? Check the status below.")
+    :!active&&click?t("Ждём ответ от CLICK. Не повторяйте платёж.","CLICK javobini kutyapmiz. Qayta to‘lamang.","Waiting for CLICK. Please don’t pay again.") : null;
+  const Mark={paid:Check,refunded:Undo2,failed:CircleAlert,expired:TimerOff,review:ShieldCheck,hosted:CreditCard,pending:Hourglass}[state];
+  const retry=state==="failed"&&click&&view.availability?.clickAvailable&&order.orderType==="SUBSCRIPTION";
+  const paidAt=invoice?.paidAt??order.settledAt;
+  const receiptId=delivery?.paymentId;
+  const receiptKind=delivery?.advanceReceipt?"advance":delivery?.receiptAvailable?"sale":null;
+  const date=(iso:string)=><time dateTime={iso}>{paymentDate(iso,locale)} <small>UTC+5</small></time>;
+  return <section className="payment-result" data-state={state} aria-labelledby="payment-heading">
+    {back}
+    <article className="payment-paper">
+      <header className="payment-outcome" role="status">
+        <div className="payment-seal" aria-hidden="true"><Mark size={32} strokeWidth={2.4}/></div>
+        <h1 id="payment-heading">{titles[state]}</h1>
+        <p className="payment-total">{amount} <span>{copy.currency}</span></p>
+        {note&&<p className="payment-outcome-note">{note}</p>}
+      </header>
+      <div className="payment-tear" aria-hidden="true"/>
+      <dl className="payment-facts">
+        {itemName && <div><dt>{item?.itemType==="SUBSCRIPTION_PERIOD"?t("Тариф","Tarif","Plan"):t("Покупка","Xarid","Purchase")}</dt><dd>{itemName}</dd></div>}
+        {click&&<div><dt>{t("Способ оплаты","To‘lov usuli","Payment method")}</dt><dd className="payment-provider"><CreditCard size={17}/>CLICK</dd></div>}
+        {invoice?.invoiceNumber&&<div><dt>{t("Счёт","Hisob","Invoice")}</dt><dd><InvoiceNumber value={invoice.invoiceNumber} locale={locale}/></dd></div>}
+        {delivery?.workspaceName&&<div><dt>{t("Рабочее пространство","Ish maydoni","Workspace")}</dt><dd>{delivery.workspaceName}</dd></div>}
+        {(active||refunded)&&paidAt&&<div><dt>{t("Дата оплаты","To‘lov sanasi","Paid on")}</dt><dd>{date(paidAt)}</dd></div>}
+        {refunded&&delivery?.refundedAt&&<div><dt>{t("Дата возврата","Qaytarilgan sana","Refunded on")}</dt><dd>{date(delivery.refundedAt)}</dd></div>}
+        {active&&delivery?.paidThrough&&<div><dt>{t("Оплачено до","Amal qiladi","Paid through")}</dt><dd>{date(delivery.paidThrough)}</dd></div>}
+        {active&&delivery?.paidThrough&&settings&&<div><dt>{t("Автопродление","Avtomatik uzaytirish","Auto-renewal")}</dt>
+          <dd>{settings.enabled?t("Включено","Yoqilgan","On"):t("Отключено","O‘chirilgan","Off")}</dd></div>}
+        {state==="failed"&&settings?.grace&&<div><dt>{t("Доступ до","Amal qiladi","Access until")}</dt><dd>{date(settings.grace)}</dd></div>}
+        {state==="failed"&&settings?.retry&&<div><dt>{t("Повторная попытка","Qayta urinish","Next attempt")}</dt><dd>{date(settings.retry)}</dd></div>}
+      </dl>
+      {problem && <p role="alert" className="payment-notice">{t("Не удалось обновить статус. Попробуйте ещё раз.","Holat yangilanmadi. Qayta urining.","Couldn’t refresh the status. Try again.")}</p>}
+      <footer className="payment-next">
+        {isSandbox&&!active&&!refunded&&<div className="payment-sandbox">
+          <strong>{t("Тест без списания","Sinov to‘lovi","Test without a charge")}</strong>
+          <button disabled={!!processing} onClick={()=>void authorize("FUNDED")}>{t("Подтвердить","Tasdiqlash","Approve")}</button>
+          <button disabled={!!processing} onClick={()=>void authorize("DECLINED")}>{t("Отклонить","Rad etish","Decline")}</button>
+        </div>}
+        {state==="hosted"?<a className="payment-cta" href={view.paymentAttempt?.checkoutUrl}>
+          {t("Перейти в CLICK","CLICK orqali","Open CLICK")}<ArrowUpRight size={18}/></a>
+          :retry?<Link className="payment-cta" href={settings?.grace || (order.expiresAt && Date.parse(order.expiresAt)<=result.checked)
+            ?billing:base+"/checkout/"+encodeURIComponent(orderId)}>{t("Повторить оплату","Qayta to‘lash","Try again")}<RotateCcw size={17}/></Link>
+          :<Link className="payment-cta" href={billing}>{copy.billing}<ArrowRight size={18}/></Link>}
+        {(active||refunded||state==="review")&&receiptId&&receiptKind&&<ReceiptLink kind={receiptKind} paymentId={receiptId} locale={locale} refunded={refunded}/>}
+        {refunded&&receiptId&&delivery?.refundReceiptAvailable&&<ReceiptLink kind="refund" paymentId={receiptId} locale={locale}/>}
+        {(waiting||state==="review"||problem)&&refresh}
+      </footer>
+    </article>
+    {(waiting || state==="review")&&click&&<p className="payment-check"><Clock3 size={15}/>{t("Последняя проверка","Oxirgi tekshiruv","Last checked")} {new Intl.DateTimeFormat(locale,{timeZone:"Asia/Tashkent",timeStyle:"medium"}).format(result.checked)}</p>}
   </section>;
 }

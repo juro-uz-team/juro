@@ -1,5 +1,6 @@
 import { createHash } from "node:crypto";
 import { clickCredentials, clickSplitCredentials } from "./click-shop";
+import { clickWebsite } from "./click-website";
 
 export function clickMerchantCredentials(serviceId?: string) {
   const standard = clickCredentials();
@@ -60,18 +61,25 @@ export async function clickPaymentStatus(serviceId: string, paymentDocumentId: s
   return result.payment_status;
 }
 
-export async function clickStatusByMerchantReference(serviceId: string, reference: string, businessDate: string) {
+export async function clickStatusByMerchantReference(serviceId: string, reference: string, businessDate: string,
+  preparedDocumentId?: string) {
   const credentials = clickMerchantCredentials(serviceId);
   if (credentials?.serviceId !== serviceId || !/^[a-z0-9_-]{1,80}$/i.test(reference)
     || !/^\d{4}-\d{2}-\d{2}$/.test(businessDate)) return null;
   const result = await merchantRequest(credentials,`status_by_mti/${serviceId}/${reference}/${businessDate}`,"GET");
-  if (result?.error_code !== 0 || !result.payment_id || !/^[1-9]\d{0,18}$/.test(result.payment_id)
-    || result.merchant_trans_id!==reference) return null;
+  if (result?.error_code !== 0 || typeof result.payment_id !== "string" || !/^[1-9]\d{0,18}$/.test(result.payment_id)) return null;
+  if (preparedDocumentId !== undefined && result.payment_id !== preparedDocumentId) return null;
+  // The website service can omit the echo. In that case only the document from
+  // the original signed Prepare can bind this response to the requested order.
+  if (Object.hasOwn(result, "merchant_trans_id")) {
+    if (result.merchant_trans_id !== reference) return null;
+  } else if (serviceId !== clickWebsite.serviceId || !preparedDocumentId) return null;
   const status=result.payment_status ?? await clickPaymentStatus(serviceId,result.payment_id);
   return typeof status==="number" && Number.isInteger(status) ? {documentId:result.payment_id,status}:null;
 }
 
 export function clickReceiptUrl(value: string) {
+  if (typeof value !== "string") return null;
   try {
     const url = new URL(value);
     return url.origin === "https://ofd.soliq.uz" && !url.username && !url.password ? url.href : null;
@@ -80,7 +88,8 @@ export function clickReceiptUrl(value: string) {
 
 export async function clickFiscalReceipt(credentials: MerchantCredentials, paymentDocumentId: string) {
   const result = await clickPaymentRequest(credentials,"ofd_data",paymentDocumentId,"GET");
-  if (result?.paymentId !== paymentDocumentId || !result.qrCodeURL) return null;
+  if (result?.paymentId !== paymentDocumentId || (result.error_code !== undefined && result.error_code !== 0)
+    || !result.qrCodeURL) return null;
   return clickReceiptUrl(result.qrCodeURL);
 }
 

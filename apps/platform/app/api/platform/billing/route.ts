@@ -1,5 +1,5 @@
 import { pricingConfig } from "../../../../config/pricing";
-import { clickWebsite } from "../../../../lib/billing/click-website";
+import { paymentHistoryStatement } from "../../../../lib/billing/payment-history";
 import { parseJsonRequest } from "../../../../lib/auth/input";
 import { aiAnswerCeilingQuery, effectiveAiAnswerLimit, workspaceEntitlements } from "../../../../lib/billing/entitlements";
 import { billingPlanSelectionSchema } from "../../../../lib/billing/input";
@@ -40,28 +40,7 @@ export const GET = withApiErrors(async function GET(request: Request) {
           v.name_ru AS planNameRu,v.name_uz AS planNameUz,v.name_en AS planNameEn
          FROM subscriptions s LEFT JOIN subscription_plan_versions v ON v.id=s.plan_version_id WHERE s.workspace_id=? LIMIT 1`,
       ).bind(workspace.id),
-      db.prepare(
-        `SELECT p.id,p.amount_minor AS amountMinor,p.currency,p.status,p.created_at AS createdAt,
-          r.status AS refundStatus,r.ticket_id AS refundTicketId,
-          (SELECT jsonb_agg(jsonb_build_object('kind',f.kind,'seller',f.seller) ORDER BY f.kind,f.seller)
-           FROM click_fiscal_documents f JOIN payment_attempts a ON a.payment_id=p.id AND a.provider='click'
-           JOIN marketplace_orders o ON o.id=a.order_id AND o.customer_user_id=?
-           WHERE f.payment_id=p.id AND f.status='available') AS fiscalReceipts,
-          EXISTS(SELECT 1 FROM payment_attempts a JOIN marketplace_orders o ON o.id=a.order_id
-            WHERE a.payment_id=p.id AND a.provider='click' AND o.customer_user_id=?) AS clickPurchase,
-          (SELECT CASE WHEN o.order_type='SUBSCRIPTION' AND c.service_id=? THEN 'advance' ELSE 'sale' END
-            FROM payment_attempts a JOIN marketplace_orders o ON o.id=a.order_id
-            JOIN click_shop_payments c ON c.payment_attempt_id=a.id
-            WHERE a.payment_id=p.id AND a.provider='click' AND o.customer_user_id=? AND o.order_type<>'LEGAL_SERVICE' LIMIT 1) AS receiptType
-         FROM payments p LEFT JOIN click_refund_requests r ON r.payment_id=p.id AND EXISTS (
-           SELECT 1 FROM support_tickets t WHERE t.id=r.ticket_id AND t.workspace_id=p.workspace_id AND t.requester_user_id=?
-         )
-         WHERE p.workspace_id=? AND (?::boolean OR EXISTS(
-           SELECT 1 FROM payment_attempts a JOIN marketplace_orders o ON o.id=a.order_id
-           WHERE a.payment_id=p.id AND a.provider='click' AND o.customer_user_id=?
-             AND o.order_type IN ('LEGAL_SERVICE','LAWYER_HANDOFF')
-         )) ORDER BY p.created_at DESC LIMIT 30`,
-      ).bind(user.id, user.id, clickWebsite.serviceId, user.id, user.id, workspace.id, workspace.role === "owner", user.id),
+      paymentHistoryStatement(db,workspace,user.id),
     ]),
     workspaceEntitlements(db, workspace.id),
   ]);

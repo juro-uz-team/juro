@@ -55,7 +55,7 @@ export async function recoverClickPayment(input: z.infer<typeof clickRecoverySch
   const searchDates = new Set([created,occurredAt.getTime()].flatMap(time =>
     [0,-day,day].map(delta => businessDate.format(new Date(time+delta)))));
   for (const date of searchDates) {
-    const match = await byReference(attempt.service_id,attempt.id,date).catch(()=>null);
+    const match = await byReference(attempt.service_id,attempt.id,date,attempt.click_payment_document_id).catch(()=>null);
     if (match?.documentId === input.documentId && match.status === expected) {
       confirmsReference = true;
       break;

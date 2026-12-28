@@ -3,7 +3,7 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import {nextRenewalAction} from "../lib/billing/click-schedule";
 import { sealCard, readCard, renewalConsent, cardCommand } from "../lib/billing/click-cards";
-import { clickStatusByMerchantReference } from "../lib/billing/click-merchant";
+import { clickFiscalReceipt, clickStatusByMerchantReference } from "../lib/billing/click-merchant";
 import { clickDecline, clickRecoveryStatuses } from "../lib/billing/click-outcomes";
 
 test("only configured definitive Merchant API declines can schedule a retry",()=>{
@@ -58,6 +58,54 @@ test("status lookup requires the original merchant reference and preserves long 
   reference="original";
   assert.deepEqual(await lookup(),{documentId,status:31});
   assert.equal(requests.mock.callCount(),4);
+});
+
+test("a website status without a reference echo must match the original signed Prepare document", async t=>{
+  const env={CLICK_SERVICE_ID:"117904",CLICK_MERCHANT_ID:"3",CLICK_MERCHANT_USER_ID:"5",CLICK_SHOP_SECRET:"fixture"};
+  for(const [key,value] of Object.entries(env)){
+    const prior=process.env[key];
+    process.env[key]=value;
+    t.after(()=>{if(prior===undefined)delete process.env[key];else process.env[key]=prior;});
+  }
+  const result:Record<string,unknown>={error_code:0,payment_id:"3456789",payment_status:2};
+  const lookup=(documentId?:string)=>clickStatusByMerchantReference("117904","original","2026-12-28",documentId);
+  t.mock.method(globalThis,"fetch",async (url:string,opts:RequestInit)=>{
+    assert.equal(opts.method,"GET");
+    assert.equal(url,"https://api.click.uz/v2/merchant/payment/status_by_mti/117904/original/2026-12-28");
+    return Response.json(result);
+  });
+  assert.equal(await lookup(),null);
+  assert.equal(await lookup("3456788"),null);
+  result.payment_id=3456789;
+  assert.deepEqual(await lookup("3456789"),{documentId:"3456789",status:2});
+  result.payment_status=-100;
+  assert.deepEqual(await lookup("3456789"),{documentId:"3456789",status:-100});
+  for(const value of [null,"","changed",42]){
+    result.merchant_trans_id=value;
+    assert.equal(await lookup("3456789"),null);
+  }
+  result.merchant_trans_id="original";
+  assert.equal(await lookup("1111"),null);
+  result.error_code=-12;
+  assert.equal(await lookup("3456789"),null);
+});
+
+test("fiscal lookup checks the document and allows only Soliq receipt redirects",async t=>{
+  const creds={merchantId:"3",serviceId:"117904",userId:"5",secret:"fixture"};
+  const valid={paymentId:123,qrCodeURL:"https://ofd.soliq.uz/receipt/example"};
+  let reply:Record<string,unknown>=valid;
+  t.mock.method(globalThis,"fetch",async (url:string,opts:RequestInit)=>{
+    assert.equal(url,"https://api.click.uz/v2/merchant/payment/ofd_data/117904/123");
+    assert.equal(opts.method,"GET");
+    assert.equal(opts.redirect,"error");
+    return Response.json(reply);
+  });
+  assert.equal(await clickFiscalReceipt(creds,"123"),valid.qrCodeURL);
+  for(const patch of [{paymentId:456},{error_code:-12},{qrCodeURL:[valid.qrCodeURL]},{qrCodeURL:"https://ofd.soliq.uz.example.com/"},
+    {qrCodeURL:"https://invalid@ofd.soliq.uz/"},{qrCodeURL:"http://ofd.soliq.uz/"}]){
+    reply={...valid,...patch};
+    assert.equal(await clickFiscalReceipt(creds,"123"),null);
+  }
 });
 
 test("a failed March renewal has one retry, an uncertain renewal has none",()=>{

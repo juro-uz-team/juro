@@ -7,13 +7,15 @@ import { WorkspaceTitle } from "./WorkspaceTitle";
 import { ArrowLeft, Check, CircleAlert, FileCheck2, LoaderCircle, LockKeyhole } from "lucide-react";
 import Link from "next/link";
 import { useRouter } from "next/navigation";
-import { useCallback, useEffect, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { platformBasePath, type AccountType, type PlatformLocale } from "../../lib/platform/routing";
 
-import {CheckoutPayment} from "./PaymentControls";
+import {CheckoutPayment, type LinkedCardChoice} from "./PaymentControls";
+import {paymentWords} from "./PaymentDetails";
 import type {Settings} from "../../lib/billing/click-cards";
 type CheckoutView = {
   workspaceId?:string;
+  availability?:{clickAvailable?:boolean};
   settings?:Settings;
   order: { plan:string;prepaidDifference:number;id: string; status: string; totalAmountMinor: number; currency: string; expiresAt: string | null; provider: string | null };
   items: Array<{ itemType:string;id: string; titleRu: string; titleUz: string; titleEn?: string | null; baseAmountMinor: number; taxAmountMinor: number; totalAmountMinor: number }>;
@@ -34,34 +36,65 @@ function money(value: number, locale: PlatformLocale) {
   return `${new Intl.NumberFormat(numberLocale, { maximumFractionDigits: 2 }).format(value / 100)} ${checkoutCopy[locale].currency}`;
 }
 
-export function CheckoutClient({ locale, accountType, orderId, workspaceId }: { locale: PlatformLocale; accountType: AccountType; orderId: string; workspaceId?: string }) {
+type CheckoutProps={locale:PlatformLocale;accountType:AccountType;orderId:string;workspaceId?:string};
+
+export function CheckoutClient(props:CheckoutProps) {
+  return <CheckoutOrder key={[props.workspaceId,props.orderId,props.locale].join("/")} {...props}/>;
+}
+
+function CheckoutOrder({ locale, accountType, orderId, workspaceId }: CheckoutProps) {
   const copy = checkoutCopy[locale];
+  const t=paymentWords(locale);
   const router = useRouter();
+  const basePath = platformBasePath(locale, accountType, workspaceId);
+  const resultPath=basePath+"/orders/"+encodeURIComponent(orderId)+"/payment";
   const [view, setView] = useState<CheckoutView | null>(null);
+  const [linked,setLinked]=useState<LinkedCardChoice>();
+  const [expired,setExpired]=useState(false);
+  const request=useRef<AbortController|null>(null);
   const [accepted, setAccepted] = useState(false);
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
   const [error, setError] = useState("");
 
-  const load = useCallback(async () => {
+  const load = useCallback(async (notice="") => {
+    request.current?.abort();
+    const controller=new AbortController();
+    request.current=controller;
     setLoading(true);
-    setError("");
+    setError(notice);
     try {
       const workspaceQuery = workspaceId ? `?workspaceId=${encodeURIComponent(workspaceId)}` : "";
-      const response = await fetch(`/api/checkout/${encodeURIComponent(orderId)}${workspaceQuery}`, { cache: "no-store" });
-      const body = await response.json() as CheckoutView & { code?: string; error?: string };
-      if (!response.ok || !body.order) throw new Error(body.error || body.code || copy.missing);
-      setView(body);
-    } catch (value) {
-      setError(value instanceof Error ? value.message : String(value));
+      const response = await fetch(`/api/checkout/${encodeURIComponent(orderId)}${workspaceQuery}`, { cache: "no-store",signal:controller.signal });
+      const body = await response.json() as CheckoutView;
+      if (!response.ok || body.order?.id!==orderId) throw new Error();
+      if(!controller.signal.aborted) {
+        setExpired(Boolean(body.order.expiresAt&&Date.parse(body.order.expiresAt)<=Date.now()));
+        setView(body);
+      }
+    } catch {
+      if(!controller.signal.aborted) {setView(null);setError(copy.missing);}
     } finally {
-      setLoading(false);
+      if(!controller.signal.aborted) setLoading(false);
     }
   }, [copy.missing, orderId, workspaceId]);
-  useEffect(() => { void load(); }, [load]);
+  useEffect(() => { void load();return ()=>request.current?.abort(); }, [load]);
+  const showResult=view && ((view.order.status==="AWAITING_PAYMENT"&&view.paymentAttempt?.internalStatus!=="failed")
+    ||view.order.status==="ACTIVE"||view.order.status==="EXPIRED"||view.order.provider==="click"&&expired);
+  useEffect(()=>{
+    if(showResult) router.replace(resultPath);
+  },[showResult,router,resultPath]);
+  const expiresAt=view?.order.expiresAt;
+  useEffect(()=>{
+    if(!expiresAt||showResult||submitting) return;
+    const remaining=Date.parse(expiresAt)-Date.now();
+    if(!Number.isFinite(remaining)||remaining>2147483600) return;
+    const timer=setTimeout(()=>setExpired(true),Math.max(0,remaining+10));
+    return ()=>clearTimeout(timer);
+  },[expiresAt,showResult,submitting]);
 
   async function confirm(cardId?:string,consent?:object) {
-    if (!view || (!view.settings && !accepted)) return;
+    if (!view || submitting || expired || (!view.settings && !accepted)) return;
     setSubmitting(true);
     setError("");
     try {
@@ -71,7 +104,12 @@ export function CheckoutClient({ locale, accountType, orderId, workspaceId }: { 
         body: JSON.stringify({ requestId: crypto.randomUUID(), locale, accountType, cardId,consent,renewalMode: consent ? "AUTO_RENEW":"ONE_TIME", paymentMethod: view.order.provider === "click" ? "CLICK" : "SANDBOX_CARD", ...(workspaceId ? { workspaceId } : {}) }),
       });
       const body = await response.json() as { error?: string; code?: string; redirectUrl?: string };
-      if (!response.ok) throw new Error(body.error || body.code || copy.confirmFailed);
+      if (!response.ok) {
+        if(response.status>=500) throw new Error();
+        setError(body.error || copy.confirmFailed);
+        setSubmitting(false);
+        return;
+      }
       if (body.redirectUrl) {
         const url = new URL(body.redirectUrl);
         if(url.origin===window.location.origin && url.pathname.endsWith("/orders/"+orderId+"/payment")) {router.push(url.pathname+url.search);return;}
@@ -79,28 +117,39 @@ export function CheckoutClient({ locale, accountType, orderId, workspaceId }: { 
         window.location.assign(url.href);
         return;
       }
-      router.push(`${platformBasePath(locale, accountType, workspaceId)}/orders/${encodeURIComponent(orderId)}/payment`);
-    } catch (value) {
-      setError(value instanceof Error ? value.message : String(value));
+      router.push(resultPath);
+    } catch {
+      // A charge may already be in flight. Re-read the order before offering another action.
+      await load(copy.confirmFailed);
       setSubmitting(false);
     }
   }
 
-  if (loading) return <div className="billing-loading" role="status"><LoaderCircle className="spin"/><span>{copy.loading}</span></div>;
-  const basePath = platformBasePath(locale, accountType, workspaceId);
-  if (!view) return <section className="checkout-workspace"><Link className="checkout-back" href={`${basePath}/billing`}><ArrowLeft/>{copy.back}</Link><p className="billing-error" role="alert"><CircleAlert/>{error}</p></section>;
-  if ((view.order.status === "AWAITING_PAYMENT" && view.paymentAttempt?.internalStatus !== "failed") || view.order.status === "ACTIVE") {
-    router.replace(`${basePath}/orders/${encodeURIComponent(orderId)}/payment`);
-    return <div className="billing-loading" role="status"><LoaderCircle className="spin"/><span>{copy.opening}</span></div>;
+  const back=<Link className="payment-back" href={basePath+"/billing"}><ArrowLeft size={18}/>{copy.back}</Link>;
+  if (loading || showResult) return <div className="pay-loading" role="status" id="pay-title"><LoaderCircle className="spin"/>{showResult?copy.opening:copy.loading}</div>;
+  const item = view?.items[0];
+  const checkoutWorkspace = view?.workspaceId ?? workspaceId;
+  if(!view || (view.order.provider==="click"&&(!view.availability?.clickAvailable||!view.settings||!item||!checkoutWorkspace))){
+    return <section className="pay-checkout">
+      <div className="pay-stack pay-unavailable">
+        <CircleAlert size={28}/><h2 id="pay-title" role="alert">
+          {error||t("Оплата сейчас недоступна","Hozir to‘lov mavjud emas","Checkout is currently unavailable")}
+        </h2>
+        {!view&&<button type="button" className="pay-main" onClick={()=>void load()}>{t("Попробовать снова","Qayta urinish","Try again")}</button>}
+        {back}
+      </div>
+    </section>;
   }
-  const item = view.items[0];
-  const checkoutWorkspace = view.workspaceId ?? workspaceId;
   if(view.settings && item && view.order.provider==="click" && checkoutWorkspace){
-    return <CheckoutPayment locale={locale} workspaceId={checkoutWorkspace} settings={view.settings} refresh={()=>void load()}
+    return <section className="pay-checkout">
+      {back}
+      <CheckoutPayment locale={locale} workspaceId={checkoutWorkspace} settings={view.settings}
+      linked={linked} refresh={choice=>{setLinked(choice);void load();}}
       total={view.order.totalAmountMinor} through={view.delivery?.through??null} kind={item.itemType} plan={view.order.plan}
       prepaid={view.order.prepaidDifference} workspace={view.delivery?.workspaceName??""}
       title={(locale==="ru"?item.titleRu:locale==="uz"?item.titleUz:item.titleEn)||copy.subscription}
-      busy={submitting} error={error} pay={confirm}/>;
+      busy={submitting} error={error} pay={confirm}/>
+    </section>;
   }
   const snapshot = view.pricingSnapshot;
   const date = new Intl.DateTimeFormat(locale, {timeZone:"Asia/Tashkent",dateStyle:"long"});

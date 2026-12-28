@@ -6,10 +6,11 @@ import { createSubscriptionCheckout, readCheckoutOrder } from "../lib/billing/ch
 import { cardPaymentsEnabled, manageCards, paymentSettings } from "../lib/billing/click-cards";
 import { claimCharge, declinedCharge, scheduledEnabled } from "../lib/billing/click-charges";
 import { renewalTerms } from "../lib/billing/click-consent";
-import { processClickFiscalDocument } from "../lib/billing/click-fiscal";
+import { payerClickReceipt, processClickFiscalDocument } from "../lib/billing/click-fiscal";
 import { clickReversalCredentials } from "../lib/billing/click-merchant";
 import { clickMonthlySummary, recordClickSettlement } from "../lib/billing/click-settlement";
-import { recordFinanceReturn, requestClickRefund } from "../lib/billing/click-refunds";
+import { recordConfirmedClickRefund, recordFinanceReturn, requestClickRefund } from "../lib/billing/click-refunds";
+import { paymentHistoryStatement } from "../lib/billing/payment-history";
 import { clickAcceptanceAvailable, clickSalesAvailable } from "../lib/billing/click-shop";
 import { applyClickSubscriptionCallback, startClickSubscription } from "../lib/billing/click-subscriptions";
 import { clickSubscriptionTermsSchema, clickSubscriptionTerms, publishClickSubscriptionTerms } from "../lib/billing/subscription-catalog";
@@ -146,7 +147,36 @@ for (const serviceId of ["11","117904"]) test(`private Starter enrollment allows
           "SELECT payment_id,ends_at FROM paid_subscription_months WHERE workspace_id=$1", [workspaceId])).rows[0];
         assert.equal(clickReversalCredentials(serviceId), null);
         const receipt = { paymentId, documentId: event.paymentDocumentId, kind: "sale", seller: "juro", evidenceReference: "test-sale" } as const;
+        const qr="https://ofd.soliq.uz/receipt/example";
+        const lookup=t.mock.fn(async (_:unknown,id:string)=>id===event.paymentDocumentId?qr:null);
+        assert.equal(await payerClickReceipt(db,randomUUID(),paymentId,"advance","juro",lookup),null);
+        assert.equal(await payerClickReceipt(db,userId,paymentId,"advance","combined",lookup),null);
+        assert.equal(await payerClickReceipt(db,userId,paymentId,"refund","juro",lookup),null);
+        assert.equal(lookup.mock.callCount(),0);
         if (serviceId === "117904") {
+          const history=(payer=userId,workspace=workspaceId)=>paymentHistoryStatement(db,{id:workspace,role:"owner"},payer).first();
+          const purchase=await history();
+          assert.equal(purchase?.id,paymentId);
+          assert.equal(purchase?.orderId,orderId);
+          assert.equal(purchase?.invoiceNumber,quote.invoice?.invoiceNumber);
+          assert.equal(purchase?.titleRu,quote.items[0]?.titleRu);
+          assert.equal(purchase?.titleUz,quote.items[0]?.titleUz);
+          assert.equal(purchase?.titleEn,quote.items[0]?.titleEn);
+          assert.equal(purchase?.receiptType,"advance");
+          assert.equal(purchase?.status,"settled");
+          assert.equal(purchase?.partialRefundMinor,0);
+          const ownerView=await history(randomUUID());
+          assert.equal(ownerView?.orderId,null);
+          assert.equal(ownerView?.invoiceNumber,null);
+          assert.equal(ownerView?.receiptType,null);
+          assert.equal(ownerView?.clickPurchase,false);
+          assert.equal(await history(userId,randomUUID()),null);
+          assert.equal(await paymentHistoryStatement(db,{id:workspaceId,role:"member"},userId).first(),null);
+          assert.equal(await payerClickReceipt(db,userId,paymentId,"sale","juro",lookup),null);
+          assert.deepEqual(await payerClickReceipt(db,userId,paymentId,"advance","juro",lookup),{url:qr});
+          assert.equal(lookup.mock.callCount(),1);
+          assert.deepEqual(await payerClickReceipt(db,userId,paymentId,"advance","juro",async()=>null),{url:null});
+          assert.deepEqual(await payerClickReceipt(db,userId,paymentId,"advance","juro",async()=>{throw Error();}),{url:null});
           await client.query("SAVEPOINT finance");
           const statement={serviceId,reference:"monthly-payout",batchReference:"batch",documentId:event.paymentDocumentId,
             movement:"payout" as const,beneficiary:"juro" as const,counterpartyId:null,currency:"UZS" as const,
@@ -159,6 +189,9 @@ for (const serviceId of ["11","117904"]) test(`private Starter enrollment allows
           await requestClickRefund({...actor,paymentId,subject:"Test return",message:"Test only",severity:"normal"},run);
           await recordFinanceReturn({paymentId,reviewer:userId,receipt:"https://ofd.soliq.uz/receipt/example",
             amountMinor:100000,evidence:"partial",reason:"Test only"},run);
+          assert.equal((await history())?.partialRefundMinor,100000);
+          assert.equal((await history(randomUUID()))?.partialRefundMinor,0);
+          assert.equal((await readCheckoutOrder(db,actor,orderId))?.delivery?.partialRefundMinor,100000);
           const monthly=(await clickMonthlySummary(run))[0];
           assert.equal(Number(monthly.advance_minor),4990000);
           assert.equal(Number(monthly.returned_minor),100000);
@@ -169,6 +202,29 @@ for (const serviceId of ["11","117904"]) test(`private Starter enrollment allows
             WHERE t.payment_id=$1 AND t.status='posted' AND a.code IN ('VAT_PAYABLE','CLICK_COMMISSION_EXPENSE','CLICK_BANK')
             GROUP BY a.code ORDER BY a.code`,[paymentId])).rows;
           assert.deepEqual(ledger,[{code:"CLICK_BANK",amount:4865250},{code:"CLICK_COMMISSION_EXPENSE",amount:124750}]);
+          await client.query("ROLLBACK TO SAVEPOINT finance");
+          await requestClickRefund({...actor,paymentId,subject:"Full return",message:"Return the full amount",severity:"normal"},run);
+          await client.query("UPDATE click_refund_requests SET status='processing' WHERE payment_id=$1",[paymentId]);
+          const fullReturn={paymentId,reviewer:userId,reason:"Confirmed in rollback fixture"};
+          assert.equal(await recordConfirmedClickRefund(fullReturn,run),"refunded");
+          assert.equal(await recordConfirmedClickRefund(fullReturn,run),"refunded");
+          const refunded=await history();
+          assert.equal(refunded?.status,"refunded");
+          assert.equal(refunded?.providerStatus,"refunded");
+          assert.equal(refunded?.refundStatus,"refunded");
+          assert.ok(refunded?.refundedAt);
+          assert.equal(refunded?.receiptType,"advance");
+          assert.equal(refunded?.fiscalReceipts,null);
+          const delivery=(await readCheckoutOrder(db,actor,orderId))?.delivery;
+          assert.equal(delivery?.paymentId,paymentId);
+          assert.equal(delivery?.paidThrough,undefined);
+          assert.ok(delivery?.refundedAt);
+          assert.equal(delivery?.advanceReceipt,true);
+          assert.equal(delivery?.refundReceiptAvailable,false);
+          assert.equal((await paymentSettings(actor,run)).enabled,false);
+          assert.deepEqual(await payerClickReceipt(db,userId,paymentId,"advance","juro",lookup),{url:qr});
+          assert.equal(await payerClickReceipt(db,userId,paymentId,"refund","juro",lookup),null);
+          assert.equal(await payerClickReceipt(db,randomUUID(),paymentId,"advance","juro",lookup),null);
           await client.query("ROLLBACK TO SAVEPOINT finance");
           assert.equal((await readCheckoutOrder(db,actor,orderId))?.delivery?.advanceReceipt,true);
           await assert.rejects(processClickFiscalDocument({...receipt,action:"fiscal_submit",items:[],

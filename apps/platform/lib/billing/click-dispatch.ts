@@ -42,12 +42,13 @@ export async function reconcileCard(attempt:string){
   if(!credentials || statuses?.paid===undefined || statuses.cancelled===undefined) return;
   const {paid,cancelled}=statuses;
   const {serviceId}=credentials;
-  const c=(await database().pool.query(`SELECT a.amount_minor,c.document_id,c.dispatched_at,p.prepare_id,p.click_transaction_id,p.click_payment_document_id
+  const c=(await database().pool.query(`SELECT a.amount_minor,c.document_id,c.dispatched_at,p.prepare_id,p.service_id,p.click_transaction_id,p.click_payment_document_id
     FROM click_card_charges c JOIN payment_attempts a ON a.id=c.attempt_id JOIN click_cards b ON b.id=c.card_id
     LEFT JOIN click_shop_payments p ON p.payment_attempt_id=a.id
     WHERE c.attempt_id=$1 AND c.dispatched_at IS NOT NULL AND c.resolved_at IS NULL AND b.service_id=$2`,[attempt,serviceId])).rows[0];
-  if(!c) return;
-  const match=await clickStatusByMerchantReference(serviceId,attempt,businessDate.format(c.dispatched_at));
+  if(!c || (c.prepare_id && c.service_id!==serviceId)) return;
+  const match=await clickStatusByMerchantReference(serviceId,attempt,businessDate.format(c.dispatched_at),
+    c.prepare_id ? c.click_payment_document_id : undefined);
   if(!match || (c.document_id && c.document_id!==match.documentId) ||
     (c.click_payment_document_id && c.click_payment_document_id!==match.documentId)) return;
   if(match.status!==paid && match.status!==cancelled) return;

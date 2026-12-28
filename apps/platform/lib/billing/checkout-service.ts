@@ -52,7 +52,8 @@ export type CheckoutOrderView = Readonly<{
   pricingSnapshot: Record<string, unknown> | null;
   invoice: Record<string, unknown> | null;
   paymentAttempt: Record<string, unknown> | null;
-  delivery?: {workspaceName:string; through:string|null; paidThrough?:string; receiptAvailable?:boolean; advanceReceipt?:boolean};
+  delivery?: {workspaceName:string; through:string|null; paidThrough?:string; receiptAvailable?:boolean; advanceReceipt?:boolean;
+    paymentId?:string; refundedAt?:string; partialRefundMinor?:number; refundReceiptAvailable?:boolean};
 }>;
 
 type Adjustment = "upgrade" | "answers" | "drafts" | "pages";
@@ -129,20 +130,33 @@ export async function readCheckoutOrder(
         : (itemsResult.results[0] as {itemType:string} | undefined)?.itemType === "SUBSCRIPTION_PERIOD"
           ? subscriptionPeriod(startsAt,startsAt === quotedAt ? quotedAt.toISOString() : new Date(row.anniversary!).toISOString()).periodEnd
           : null};
-      if (order.status === "ACTIVE" && order.orderType === "SUBSCRIPTION") {
-        const settled = await db.prepare(`SELECT COALESCE(prepaid.ends_at,term.ends_at) AS paidThrough,c.service_id AS serviceId,
+      if (order.orderType === "SUBSCRIPTION" &&
+        (order.status === "ACTIVE" || order.providerStatus === "refunded" || order.providerStatus === "fulfilment_review")) {
+        const settled = await db.prepare(`SELECT t.payment_id AS paymentId,COALESCE(prepaid.ends_at,term.ends_at) AS paidThrough,
+          c.service_id AS serviceId,r.refunded_at AS refundedAt,
+          (SELECT COALESCE(sum(amount_minor),0)::int FROM click_finance_returns
+            WHERE payment_id=t.payment_id) AS partialRefundMinor,
           EXISTS (SELECT 1 FROM click_fiscal_documents f WHERE f.payment_id=t.payment_id
-            AND f.kind='sale' AND f.status='available') AS receiptAvailable
+            AND f.kind='refund' AND f.seller='juro' AND f.status='available') AS refundReceiptAvailable,
+          EXISTS (SELECT 1 FROM click_fiscal_documents f WHERE f.payment_id=t.payment_id
+            AND f.kind='sale' AND f.seller='juro' AND f.status='available') AS receiptAvailable
           FROM payment_attempts t
+          LEFT JOIN click_refund_requests r ON r.payment_id=t.payment_id AND r.status='refunded'
           LEFT JOIN click_shop_payments c ON c.payment_attempt_id=t.id
           LEFT JOIN click_subscription_adjustments a ON a.payment_id=t.payment_id
           LEFT JOIN paid_subscription_months term ON term.payment_id=COALESCE(a.month_payment_id,t.payment_id)
           LEFT JOIN paid_subscription_months prepaid ON prepaid.payment_id=a.prepaid_payment_id AND prepaid.refunded_at IS NULL
-          WHERE t.order_id=? AND t.provider='click' AND t.payment_id IS NOT NULL AND term.refunded_at IS NULL
-          LIMIT 1`).bind(order.id).first<{paidThrough:Date|null;receiptAvailable:boolean;serviceId:string}>();
-        if (settled?.paidThrough) {
-          delivery.paidThrough = new Date(settled.paidThrough).toISOString();
+          WHERE t.order_id=? AND t.provider='click' AND t.payment_id IS NOT NULL
+            AND (term.refunded_at IS NULL OR r.refunded_at IS NOT NULL)
+          LIMIT 1`).bind(order.id).first<{paymentId:string;paidThrough:Date|null;receiptAvailable:boolean;serviceId:string;
+            refundedAt:Date|null;partialRefundMinor:number;refundReceiptAvailable:boolean}>();
+        if (settled) {
+          delivery.paymentId = settled.paymentId;
+          if (settled.partialRefundMinor>0) delivery.partialRefundMinor = settled.partialRefundMinor;
+          if (settled.refundedAt) delivery.refundedAt = new Date(settled.refundedAt).toISOString();
+          else if (settled.paidThrough) delivery.paidThrough = new Date(settled.paidThrough).toISOString();
           delivery.receiptAvailable = Boolean(settled.receiptAvailable);
+          delivery.refundReceiptAvailable = Boolean(settled.refundReceiptAvailable);
           delivery.advanceReceipt = clickAdvanceReceipt(settled.serviceId,order.orderType);
         }
       }
