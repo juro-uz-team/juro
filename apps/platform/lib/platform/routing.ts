@@ -9,6 +9,15 @@ export type AccountType = PersonalAccountType | "business";
 
 export const INTERNAL_REQUEST_PATH_HEADER = "x-juro-request-path";
 
+/** Match the document path only. A return URL in a query string must not change its script policy. */
+export function isPaymentPage(requestPath: string): boolean {
+  let path: string;
+  try { path = decodeURIComponent(requestPath.split(/[?#]/u,1)[0]); }
+  catch { return true; }
+  return /^\/billing\/?$/u.test(path) ||
+    /^\/(?:ru|uz|en)\/(?:individual|entrepreneur|lawyer|business(?:\/[^/]+)?)\/(?:billing|checkout|orders)(?:\/|$)/u.test(path);
+}
+
 export const CASE_SECTIONS = [
   "overview",
   "chat",
