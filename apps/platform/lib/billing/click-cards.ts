@@ -10,8 +10,11 @@ import {clickAcceptanceAvailable,clickCheckoutScope} from "./click-shop";
 import {consentSchema,renewalConsent,renewalTerms} from "./click-consent";
 export {renewalConsent};
 export type Payer = {workspaceId:string;userId:string};
+const billingMonth=new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Tashkent",year:"numeric",month:"2-digit"});
+const cardExpiry=z.string().regex(/^(0[1-9]|1[0-2])\d{2}$/).refine(expiry=>
+  "20"+expiry.slice(2)+"-"+expiry.slice(0,2)>=billingMonth.format(new Date()));
 export const cardCommand=z.discriminatedUnion("action",[
-  z.object({action:z.literal("request"),number:z.string().regex(/^\d{16}$/),expiry:z.string().regex(/^(0[1-9]|1[0-2])\d{2}$/)}).strict(),
+  z.object({action:z.literal("request"),number:z.string().regex(/^\d{16}$/),expiry:cardExpiry}).strict(),
   z.object({action:z.literal("verify"),id:z.uuid(),code:z.string().regex(/^\d{4,8}$/)}).strict(),
   z.object({action:z.enum(["remove","default"]),id:z.uuid()}).strict(),
   z.object({action:z.literal("enable"),id:z.uuid(),consent:consentSchema}).strict(),
@@ -124,7 +127,7 @@ export async function manageCards(actor:Payer,input:z.infer<typeof cardCommand>,
       return {id};
     }
     const result=await cardRequest(credentials,"verify",token,{sms_code:input.code});
-    const last=result?.card_number?.match(/\d{4}$/)?.[0];
+    const last=typeof result?.card_number==="string" ? result.card_number.trim().match(/\d{4}$/)?.[0] : null;
     if(result?.error_code!==0 || !last) unavailable();
     return run(async client=>{
       await lockPayer(client,actor);

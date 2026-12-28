@@ -39,4 +39,16 @@ input::file-selector-button{
   select option:is(:hover,:focus-visible){background:var(--hover)}
   select option::checkmark{order:1;margin-inline-start:auto;color:var(--accent)}
 }
+.finance-breakdown{container-type:inline-size}
+.finance-breakdown th:not(:first-child){text-align:right}
+.finance-breakdown td:last-child{font-weight:700}
+@container (max-width:760px){
+ .finance-breakdown :is(table,tbody,tr,td){display:block;max-width:none;min-width:0}
+ .finance-breakdown thead{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(50%)}
+ .finance-breakdown td{border:0;padding:5px 14px}
+ .finance-breakdown td:first-child{background:var(--wash);font-weight:700;padding-block:9px}
+ .finance-breakdown td[data-amount]{display:flex;justify-content:space-between;flex-wrap:wrap;gap:0 10px}
+ .finance-breakdown td[data-amount]::before{content:attr(data-amount);color:var(--muted);font-weight:500;white-space:normal;text-align:left}
+ .finance-breakdown td:last-child{padding-bottom:10px}
+}
 `;

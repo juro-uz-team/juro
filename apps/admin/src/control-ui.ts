@@ -1,6 +1,10 @@
 import { ui, formatLocale, localizedLabels } from "./control-i18n";
 export const escape = (value:unknown) => String(value??"").replace(/[&<>"']/g,c=>({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"})[c]!);
 export const labels:Record<string,string>=localizedLabels({
+ month:"Месяц",advance_minor:"Авансы",returned_minor:"Возвращено",expected_fee_minor:"Ожидаемая комиссия",bank_minor:"По выписке",
+ gross_minor:"Сумма до комиссии",fee_minor:"Комиссия CLICK",net_minor:"К перечислению",product:"Тариф или пакет",
+ payment_document_id:"Документ CLICK",review_reason:"Причина проверки",batch_reference:"Выписка",reference:"Строка",
+ movement:"Операция",beneficiary:"Получатель",occurred_at:"Дата операции",
  seat_count:"Количество мест",assigned_on:"Назначена",debit_net_minor:"Сальдо по дебету",
  dataset:"Набор данных",record_source:"Источник",activity_period:"Период",active_users:"Активные пользователи",interviews:"Интервью с клиентами",
  validated_customers:"Подтвердили проблему",validation_rate:"Доля подтвердивших",solution_tests:"Тесты решения",experiments:"Эксперименты проверки проблемы",
@@ -30,7 +34,9 @@ export function table(rows:Record<string,unknown>[],columns:string[],link?:{key:
   const href=link.path+encodeURIComponent(String(row.id??row.articleId))+(link.suffix??"");
   return `<a href="${escape(href)}">${value(row[key],false)}</a>`;
  }
- return ui`<div class="scroll" tabindex="0" role="region" aria-label="Таблица данных"><table><thead><tr>${columns.map(k=>`<th scope="col">${escape(labels[k]??k)}</th>`).join("")}</tr></thead><tbody>${rows.map(r=>`<tr>${columns.map(k=>`<td class="${typeof r[k]==="number"?"numeric":""}">${contents(r,k)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
+ const cells=columns.map(key=>({key,label:escape(labels[key]??key),money:key.endsWith("_minor")}));
+ return ui`<div class="scroll" tabindex="0" role="region" aria-label="Таблица данных"><table><thead><tr>${cells.map(({label})=>`<th scope="col">${label}</th>`).join("")}</tr></thead>
+  <tbody>${rows.map(r=>`<tr>${cells.map(({key,label,money})=>`<td class="${typeof r[key]==="number"||money?"numeric":""}"${money?` data-amount="${label}"`:""}>${contents(r,key)}</td>`).join("")}</tr>`).join("")}</tbody></table></div>`;
 }
 export { css } from "./control-styles";
 export { themeScript } from "./control-script";

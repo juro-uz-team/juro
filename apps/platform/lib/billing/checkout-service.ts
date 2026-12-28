@@ -4,7 +4,8 @@ import { calculatePricing } from "./pricing";
 import { BASIS_POINTS_SCALE } from "./money";
 import { subscriptionExtras, subscriptionPlans } from "../../config/pricing";
 import { subscriptionPeriod } from "./entitlements";
-import { isClickAcceptancePlan } from "./click-shop";
+import { clickCredentials, isClickAcceptancePlan } from "./click-shop";
+import { clickAdvanceReceipt, clickWebsite } from "./click-website";
 
 export class BillingDomainError extends Error {
   constructor(
@@ -35,12 +36,14 @@ type PricingPolicyRow = {
   id: string;
   providerCommissionRateBasisPoints: number;
   providerFeeBearer: string;
+  vatRateBasisPoints: number;
 };
 
 type TaxProfileRow = {
   id: string;
   vatRateBasisPoints: number;
   taxModel: string;
+  payerStatus: string;
 };
 
 export type CheckoutOrderView = Readonly<{
@@ -49,7 +52,7 @@ export type CheckoutOrderView = Readonly<{
   pricingSnapshot: Record<string, unknown> | null;
   invoice: Record<string, unknown> | null;
   paymentAttempt: Record<string, unknown> | null;
-  delivery?: {workspaceName:string; through:string|null; paidThrough?:string; receiptAvailable?:boolean};
+  delivery?: {workspaceName:string; through:string|null; paidThrough?:string; receiptAvailable?:boolean; advanceReceipt?:boolean};
 }>;
 
 type Adjustment = "upgrade" | "answers" | "drafts" | "pages";
@@ -127,18 +130,20 @@ export async function readCheckoutOrder(
           ? subscriptionPeriod(startsAt,startsAt === quotedAt ? quotedAt.toISOString() : new Date(row.anniversary!).toISOString()).periodEnd
           : null};
       if (order.status === "ACTIVE" && order.orderType === "SUBSCRIPTION") {
-        const settled = await db.prepare(`SELECT COALESCE(prepaid.ends_at,term.ends_at) AS paidThrough,
+        const settled = await db.prepare(`SELECT COALESCE(prepaid.ends_at,term.ends_at) AS paidThrough,c.service_id AS serviceId,
           EXISTS (SELECT 1 FROM click_fiscal_documents f WHERE f.payment_id=t.payment_id
             AND f.kind='sale' AND f.status='available') AS receiptAvailable
           FROM payment_attempts t
+          LEFT JOIN click_shop_payments c ON c.payment_attempt_id=t.id
           LEFT JOIN click_subscription_adjustments a ON a.payment_id=t.payment_id
           LEFT JOIN paid_subscription_months term ON term.payment_id=COALESCE(a.month_payment_id,t.payment_id)
           LEFT JOIN paid_subscription_months prepaid ON prepaid.payment_id=a.prepaid_payment_id AND prepaid.refunded_at IS NULL
           WHERE t.order_id=? AND t.provider='click' AND t.payment_id IS NOT NULL AND term.refunded_at IS NULL
-          LIMIT 1`).bind(order.id).first<{paidThrough:Date|null;receiptAvailable:boolean}>();
+          LIMIT 1`).bind(order.id).first<{paidThrough:Date|null;receiptAvailable:boolean;serviceId:string}>();
         if (settled?.paidThrough) {
           delivery.paidThrough = new Date(settled.paidThrough).toISOString();
           delivery.receiptAvailable = Boolean(settled.receiptAvailable);
+          delivery.advanceReceipt = clickAdvanceReceipt(settled.serviceId,order.orderType);
         }
       }
     }
@@ -204,12 +209,12 @@ export async function createSubscriptionCheckout(
         AND v.effective_from<=? AND (v.effective_to IS NULL OR v.effective_to>?) LIMIT 1`)
       .bind(input.planVersionId, at, at).first<PlanVersionRow>(),
     db.prepare(`SELECT v.id,v.provider_commission_rate_basis_points AS providerCommissionRateBasisPoints,
-      v.provider_fee_bearer AS providerFeeBearer
+      v.provider_fee_bearer AS providerFeeBearer,v.vat_rate_basis_points AS vatRateBasisPoints
       FROM pricing_policy_versions v JOIN pricing_policies p ON p.id=v.policy_id
       WHERE p.code='subscription_standard' AND p.status='approved' AND v.approval_status='approved'
         AND v.effective_from<=? AND (v.effective_to IS NULL OR v.effective_to>?)
       ORDER BY v.version DESC LIMIT 1`).bind(at, at).first<PricingPolicyRow>(),
-    db.prepare(`SELECT id,vat_rate_basis_points AS vatRateBasisPoints,tax_model AS taxModel
+    db.prepare(`SELECT id,vat_rate_basis_points AS vatRateBasisPoints,tax_model AS taxModel,payer_status AS payerStatus
       FROM tax_profiles WHERE subject_type='PLATFORM' AND subject_id='JURO' AND service_type='SUBSCRIPTION'
         AND approval_status='approved' AND effective_from<=? AND (effective_to IS NULL OR effective_to>?)
       ORDER BY version DESC LIMIT 1`).bind(at, at).first<TaxProfileRow>(),
@@ -225,6 +230,18 @@ export async function createSubscriptionCheckout(
   }
   if (input.provider !== "click" && policy.providerCommissionRateBasisPoints !== 0) {
     throw new BillingDomainError("STANDARD_PAYMENT_POLICY_INVALID", 503, "Стандартная оплата ожидает отдельную нулевую provider-комиссию.");
+  }
+  if (input.provider === "click" && !input.handoff) {
+    const website = clickCredentials()?.serviceId === clickWebsite.serviceId;
+    if (policy.providerFeeBearer !== "PLATFORM_ABSORBS" ||
+      (website && policy.providerCommissionRateBasisPoints !== clickWebsite.acquiringRateBps)) {
+      throw new BillingDomainError("PRICING_POLICY_UNAVAILABLE",503,"Review the approved CLICK fee.");
+    }
+    if (policy.vatRateBasisPoints !== taxProfile.vatRateBasisPoints ||
+      (taxProfile.payerStatus === "NOT_VAT_PAYER" && taxProfile.vatRateBasisPoints !== 0) ||
+      (website && (taxProfile.payerStatus !== clickWebsite.payerStatus || taxProfile.vatRateBasisPoints !== clickWebsite.vatRateBps))) {
+      throw new BillingDomainError("TAX_POLICY_UNAVAILABLE",503,"Review the approved VAT treatment.");
+    }
   }
 
   const vatRate = taxProfile.vatRateBasisPoints;

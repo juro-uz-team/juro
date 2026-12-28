@@ -19,10 +19,10 @@ import { adminEmail, controlPrincipal, controlAudit } from "../auth/control-admi
 import { recordFinanceReturn, clickRefundReviews, decideClickRefund, recordConfirmedClickRefund } from "../billing/click-refunds";
 import { clickPaymentStatus, clickReversalCredentials } from "../billing/click-merchant";
 import { isPlatformStaffRole, platformStaffRoleAllows, type PlatformStaffCapability } from "../auth/staff-access";
-import { clickSettlementSchema, recordClickSettlement } from "../billing/click-settlement";
+import { clickMonthlySummary, clickSettlementSchema, recordClickSettlement } from "../billing/click-settlement";
 import { clickFiscalSchema, processClickFiscalDocument } from "../billing/click-fiscal";
 import { clickRecoverySchema, recoverClickPayment } from "../billing/click-recovery";
-import { clickSubscriptionTermsSchema, publishClickSubscriptionTerms } from "../billing/subscription-catalog";
+import { clickSubscriptionTerms, clickSubscriptionTermsSchema, publishClickSubscriptionTerms } from "../billing/subscription-catalog";
 import { contactClickContinuityClient } from "../billing/click-continuity";
 import { BillingDomainError } from "../billing/checkout-service";
 import { createIdentityProtectionContext, prepareUserIdentityWrite, userIdentityWriteBindings, userIdentityById } from "../auth/identity-protection";
@@ -85,10 +85,10 @@ export async function handleControlCenter(request: Request): Promise<Response|nu
  if (section === "finance/refunds" && url.searchParams.has("check")) {
    const reference=z.uuid().parse(url.searchParams.get("check"));
    const [payment]=await q(`SELECT c.service_id,c.click_payment_document_id FROM click_shop_payments c
-     JOIN payment_attempts a ON a.id=c.payment_attempt_id WHERE a.payment_id=$1 OR a.order_id=$1
+     JOIN payment_attempts a ON a.id=c.payment_attempt_id WHERE a.provider='click' AND (a.payment_id=$1 OR a.order_id=$1 OR a.id=$1)
      ORDER BY a.created_at DESC LIMIT 1`,[reference]);
    const providerStatus=payment ? await clickPaymentStatus(payment.service_id,payment.click_payment_document_id).catch(()=>null) : null;
-   return reply({providerStatus});
+   return reply({providerStatus,documentId:payment?.click_payment_document_id ?? null});
  }
  if (section === "finance/refunds") return reply({
    reviewAuthority:await financeReviewAuthority(principal,"billing.refunds.approve"),
@@ -103,8 +103,10 @@ export async function handleControlCenter(request: Request): Promise<Response|nu
       ORDER BY a.updated_at LIMIT 100`),
  });
  if (section === "finance/click") {
-   const [reviewAuthority,settlements,fiscal,recovery,continuity]=await Promise.all([
+   const [reviewAuthority,terms,monthly,settlements,fiscal,recovery,continuity]=await Promise.all([
      financeReviewAuthority(principal,"billing.click.reconcile"),
+     clickSubscriptionTerms(),
+     clickMonthlySummary(),
      q(`SELECT service_id,reference,batch_reference,payment_document_id,payment_id,movement,beneficiary,counterparty_id,
        gross_minor,fee_minor,net_minor,currency,status,review_reason,occurred_at
        FROM click_settlement_evidence ORDER BY (status='review') DESC,recorded_at DESC LIMIT 100`),
@@ -128,7 +130,7 @@ export async function handleControlCenter(request: Request): Promise<Response|nu
        FROM click_lawyer_continuity c JOIN marketplace_orders o ON o.id=c.order_id JOIN payments p ON p.id=c.payment_id
        ORDER BY (c.status='open') DESC,c.updated_at DESC LIMIT 100`),
    ]);
-   return reply({reviewAuthority,settlements,fiscal,recovery,continuity,latest:url.searchParams.get("result")});
+   return reply({reviewAuthority,terms,monthly,settlements,fiscal,recovery,continuity,latest:url.searchParams.get("result")});
  }
  if (section.startsWith("finance/payments/")) {
    const paymentId=z.uuid().parse(section.slice("finance/payments/".length));
@@ -336,7 +338,8 @@ export async function handleControlCenter(request: Request): Promise<Response|nu
     const terms=clickSubscriptionTermsSchema.parse(data);
     await publishClickSubscriptionTerms(terms,principal.userId);
     await controlAudit(principal.email,"click_subscription_terms_published","pricing_policy","subscription_standard",{
-      acquiringRateBps:terms.acquiringRateBps,vatRateBps:terms.vatRateBps,evidenceReference:terms.evidenceReference,
+      acquiringRateBps:terms.acquiringRateBps,vatRateBps:terms.vatRateBps,evidenceReference:terms.evidenceReference || null,
+      payerStatus:terms.vatRateBps ? "VAT_PAYER" : "NOT_VAT_PAYER",providerFeeBearer:"PLATFORM_ABSORBS",
     });
     return reply({status:"published"});
    }

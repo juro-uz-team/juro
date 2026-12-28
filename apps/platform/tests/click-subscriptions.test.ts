@@ -32,6 +32,7 @@ test("CLICK captures each paid month once, retains the anniversary and permits a
     const planVersionId = randomUUID();
     const policyVersion = randomUUID();
     const at = "2027-01-01T00:00:00.000Z";
+    await client.query("SELECT pg_advisory_xact_lock(hashtextextended('subscription_standard',0))");
     const plan = (await client.query(`INSERT INTO subscription_plans(id,code,status,created_at,updated_at)
       VALUES ($1,'starter','active',$2,$2) ON CONFLICT(code) DO UPDATE SET status='active' RETURNING id`, [randomUUID(), at])).rows[0].id;
     const policy = (await client.query(`INSERT INTO pricing_policies(id,code,name,status,created_at,updated_at)
@@ -135,6 +136,9 @@ test("CLICK captures each paid month once, retains the anniversary and permits a
     const reconcileAt = new Date("2027-02-25T00:00:00.000Z");
     assert.deepEqual(await recordClickSettlement({...statement,reference:"unmatched",documentId:"999"},userId,run,reconcileAt),
       {status:"review",reason:"unmatched_payment"});
+    assert.deepEqual(await recordClickSettlement({...statement,reference:"wrong-fee",fee:74_851,net:4_915_149},userId,run,reconcileAt),
+      {status:"review",reason:"commission_mismatch"});
+    assert.equal((await client.query("SELECT 1 FROM ledger_transactions WHERE payment_id=$1 AND transaction_type='provider_settlement'",[paymentId])).rowCount,0);
     assert.deepEqual(await recordClickSettlement(statement,userId,run,reconcileAt),{status:"matched",paymentId});
     assert.deepEqual(await recordClickSettlement(statement,userId,run,reconcileAt),{status:"matched",paymentId});
     assert.deepEqual(await recordClickSettlement({...statement,reference:"duplicate"},userId,run,reconcileAt),

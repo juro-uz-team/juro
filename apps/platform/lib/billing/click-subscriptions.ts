@@ -8,9 +8,11 @@ import { cardPaymentsEnabled } from "./click-cards";
 import { subscriptionPeriod } from "./entitlements";
 import { postClickLedger, type ClickLedgerLine } from "./click-ledger";
 import { queueClickFiscalDocuments } from "./click-fiscal";
+import { clickAdvanceReceipt } from "./click-website";
 
 type Sale = {
   id: string;
+  order_type: string;
   workspace_id: string;
   customer_user_id: string;
   expires_at: string;
@@ -30,7 +32,7 @@ type Sale = {
   item_type: string;
 };
 
-const saleQuery = `SELECT o.id,o.workspace_id,o.customer_user_id,o.expires_at,o.status,o.provider,o.total_amount_minor,
+const saleQuery = `SELECT o.id,o.order_type,o.workspace_id,o.customer_user_id,o.expires_at,o.status,o.provider,o.total_amount_minor,
     s.id AS snapshot_id,s.juro_base_amount_minor,s.juro_vat_amount_minor,s.juro_gross_amount_minor,s.lawyer_gross_amount_minor,
     s.lawyer_expected_payout_minor,
     v.id AS plan_version_id,p.code AS plan_code,v.billing_period,i.item_type,i.reference_id
@@ -277,7 +279,7 @@ export async function applyClickSubscriptionCallback(service: string, event: Cli
     if (event.providerError < 0) {
       await client.query("UPDATE payment_attempts SET internal_status='failed',provider_status='cancelled',failed_at=$2,updated_at=$2 WHERE id=$1", [attempt.id, at]);
       await client.query("UPDATE marketplace_orders SET provider_status='cancelled',failed_at=$2,updated_at=$2,version=version+1 WHERE id=$1", [sale.id, at]);
-      await declinedCharge(client,attempt.id,event.providerError,now);
+      await declinedCharge(client,attempt.id,false,now);
       await notifyClickCustomer(client, sale, "click_payment_declined", at);
       return clickReply(-9, event);
     }
@@ -299,7 +301,7 @@ export async function applyClickSubscriptionCallback(service: string, event: Cli
     await client.query(`INSERT INTO payments(id,workspace_id,subscription_id,provider_payment_id,amount_minor,currency,status,created_at,updated_at)
       VALUES($1,$2,$3,$4,$5,'UZS','settled',$6,$6)`,
     [paymentId, sale.workspace_id, month?.subscriptionId ?? null, service + ":" + event.paymentDocumentId, event.amountMinor, at]);
-    await queueClickFiscalDocuments(client,paymentId,"sale",split);
+    if (!clickAdvanceReceipt(service,sale.order_type)) await queueClickFiscalDocuments(client,paymentId,"sale",split);
     if (month) await client.query(`INSERT INTO paid_subscription_months(payment_id,workspace_id,plan_version_id,anniversary,starts_at,ends_at)
       VALUES($1,$2,$3,$4,$5,$6)`, [paymentId, sale.workspace_id, sale.plan_version_id, month.anniversary, month.startsAt, month.periodEnd]);
     if (adjustment) await client.query("UPDATE click_subscription_adjustments SET payment_id=$2 WHERE order_id=$1 AND payment_id IS NULL",[sale.id,paymentId]);

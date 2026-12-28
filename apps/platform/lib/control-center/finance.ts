@@ -7,8 +7,10 @@ export async function financialMetrics(start:string,end:string,population:number
      FROM control_finance_receipts r LEFT JOIN click_refund_requests c ON c.payment_id=r.id
    UNION ALL SELECT p.workspace_id,p.currency,p.amount_minor,'refunded',c.refunded_at
      FROM click_refund_requests c JOIN payments p ON p.id=c.payment_id WHERE c.refunded_at IS NOT NULL
+   UNION ALL SELECT p.workspace_id,p.currency,r.amount_minor,'refunded',r.created_at
+     FROM click_finance_returns r JOIN payments p ON p.id=r.payment_id
  ) SELECT currency,
-   sum(amount_minor) FILTER (WHERE status IN ('settled','succeeded','paid','success','confirmed')) AS gross_received_minor,
+   coalesce(sum(amount_minor) FILTER (WHERE status IN ('settled','succeeded','paid','success','confirmed')),0) AS gross_received_minor,
    sum(amount_minor) FILTER (WHERE status IN ('refunded','refund')) AS refunded_minor,
    count(DISTINCT workspace_id) FILTER (WHERE status IN ('settled','succeeded','paid','success','confirmed')) AS paying_workspaces,
    bool_or(workspace_id IS NULL AND status='paid') AS unidentified_payer

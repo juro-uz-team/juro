@@ -1,4 +1,5 @@
 import { pricingConfig } from "../../../../config/pricing";
+import { clickWebsite } from "../../../../lib/billing/click-website";
 import { parseJsonRequest } from "../../../../lib/auth/input";
 import { aiAnswerCeilingQuery, effectiveAiAnswerLimit, workspaceEntitlements } from "../../../../lib/billing/entitlements";
 import { billingPlanSelectionSchema } from "../../../../lib/billing/input";
@@ -48,8 +49,10 @@ export const GET = withApiErrors(async function GET(request: Request) {
            WHERE f.payment_id=p.id AND f.status='available') AS fiscalReceipts,
           EXISTS(SELECT 1 FROM payment_attempts a JOIN marketplace_orders o ON o.id=a.order_id
             WHERE a.payment_id=p.id AND a.provider='click' AND o.customer_user_id=?) AS clickPurchase,
-          EXISTS(SELECT 1 FROM payment_attempts a JOIN marketplace_orders o ON o.id=a.order_id
-            WHERE a.payment_id=p.id AND a.provider='click' AND o.customer_user_id=? AND o.order_type<>'LEGAL_SERVICE') AS saleReceiptLookup
+          (SELECT CASE WHEN o.order_type='SUBSCRIPTION' AND c.service_id=? THEN 'advance' ELSE 'sale' END
+            FROM payment_attempts a JOIN marketplace_orders o ON o.id=a.order_id
+            JOIN click_shop_payments c ON c.payment_attempt_id=a.id
+            WHERE a.payment_id=p.id AND a.provider='click' AND o.customer_user_id=? AND o.order_type<>'LEGAL_SERVICE' LIMIT 1) AS receiptType
          FROM payments p LEFT JOIN click_refund_requests r ON r.payment_id=p.id AND EXISTS (
            SELECT 1 FROM support_tickets t WHERE t.id=r.ticket_id AND t.workspace_id=p.workspace_id AND t.requester_user_id=?
          )
@@ -58,7 +61,7 @@ export const GET = withApiErrors(async function GET(request: Request) {
            WHERE a.payment_id=p.id AND a.provider='click' AND o.customer_user_id=?
              AND o.order_type IN ('LEGAL_SERVICE','LAWYER_HANDOFF')
          )) ORDER BY p.created_at DESC LIMIT 30`,
-      ).bind(user.id, user.id, user.id, user.id, workspace.id, workspace.role === "owner", user.id),
+      ).bind(user.id, user.id, clickWebsite.serviceId, user.id, user.id, workspace.id, workspace.role === "owner", user.id),
     ]),
     workspaceEntitlements(db, workspace.id),
   ]);
@@ -105,7 +108,8 @@ export const GET = withApiErrors(async function GET(request: Request) {
     subscription: subscription.results[0] ?? null,
     payments: payments.results.map(row => {
       const payment = row as Record<string,unknown>;
-      return {...payment,fiscalReceipts:typeof payment.fiscalReceipts === "string" ? JSON.parse(payment.fiscalReceipts) : payment.fiscalReceipts};
+      return {...payment,saleReceiptLookup:payment.receiptType === "sale",
+        fiscalReceipts:typeof payment.fiscalReceipts === "string" ? JSON.parse(payment.fiscalReceipts) : payment.fiscalReceipts};
     }),
     paymentOptions: Object.fromEntries(paymentOptions?.results
       .filter(plan => clickScope === "public" || isClickAcceptancePlan(plan.code,plan.priceMinor))

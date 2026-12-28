@@ -11,7 +11,7 @@ import { platformBasePath, type AccountType, type PlatformLocale } from "../../l
 
 type PaymentView = {
   availability?: { sandboxEnabled?: boolean };
-  delivery?: { workspaceName: string; paidThrough?: string; receiptAvailable?: boolean };
+  delivery?: { workspaceName: string; paidThrough?: string; receiptAvailable?: boolean; advanceReceipt?: boolean };
   settings?: { enabled: boolean; retry?: string; grace?: string };
   order: { expiresAt?:string; id: string; orderType: string; status: string; totalAmountMinor: number; provider: string | null; providerStatus: string | null; settledAt: string | null };
   invoice: { invoiceNumber: string; status: string; paidAt: string | null } | null;
@@ -131,6 +131,7 @@ export function OrderPaymentClient({ locale, accountType, orderId, workspaceId }
         <strong>{view.settings.enabled ? text("Включено","Yoqilgan","On") : text("Отключено","O‘chirilgan","Off")}</strong></div>}
       <div><span>{text("Фискальный чек","Fiskal chek","Fiscal receipt")}</span>
         {view.delivery.receiptAvailable ? <Link href={`${basePath}/billing`}>{text("Открыть в истории","Tarixda ochish","View in billing history")}</Link>
+          : view.delivery.advanceReceipt ? <strong>{text("Авансовый чек оформляет CLICK","Avans chekini CLICK beradi","CLICK issues the advance receipt")}</strong>
           : <strong>{text("Ожидается","Kutilmoqda","Pending")}</strong>}</div>
     </section>}
     {active ? <div className="payment-actions"><Link className="payment-primary" href={`${basePath}/billing`}><CheckCircle2/>{copy.returnToBilling}</Link></div> : view.order.provider !== "click" && view.availability?.sandboxEnabled ? <div className="sandbox-panel"><div><small>STAGING SANDBOX</small><h2>{failed ? copy.repeatTest : copy.chooseProvider}</h2><p>{copy.sandboxDescription}</p></div><div className="sandbox-actions"><button type="button" disabled={Boolean(processing)} onClick={() => void authorize("FUNDED")}>{processing === "FUNDED" ? <LoaderCircle className="spin"/> : <CreditCard/>}{copy.testPay}</button><button type="button" className="secondary" disabled={Boolean(processing)} onClick={() => void authorize("DECLINED")}>{processing === "DECLINED" ? <LoaderCircle className="spin"/> : <CircleAlert/>}{copy.testDecline}</button></div></div> : failed||expired ? null : <div className="billing-empty"><ShieldCheck/><div><h2>{copy.awaitingProvider}</h2><p>{copy.awaitingDescription}</p><button type="button" onClick={() => { setLoading(true); void load(); }}><RotateCcw/>{copy.checkAgain}</button></div></div>}

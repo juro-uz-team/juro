@@ -29,7 +29,7 @@ type BillingData = {
   subscription: { planCode: string; planNameRu: string | null; planNameUz: string | null; planNameEn: string | null } | null;
   templateCounts: Record<string, { total: number }>;
   payments: { id: string; amountMinor: number; status: string; createdAt: string; clickPurchase: boolean; refundStatus: string | null; refundTicketId: string | null;
-    saleReceiptLookup?: boolean; fiscalReceipts?: {kind:"sale"|"refund";seller:"juro"|"lawyer"|"combined"}[] | null }[];
+    receiptType?: "advance"|"sale"|null; saleReceiptLookup?: boolean; fiscalReceipts?: {kind:"sale"|"refund";seller:"juro"|"lawyer"|"combined"}[] | null }[];
   paymentOptions: Record<string, string>;
   clickExtrasAvailable: boolean;
   openOrders: {id:string;amountMinor:number}[];
@@ -308,6 +308,7 @@ export function BillingClient({ locale, accountType }: { locale: PlatformLocale;
       } {payment.saleReceiptLookup && payment.status === "settled" && !payment.fiscalReceipts?.length && <a href={`/api/platform/billing/receipt/${encodeURIComponent(payment.id)}`} target="_blank" rel="noreferrer">
         {text("Фискальный чек", "Fiskal chek", "Fiscal receipt")}
       </a>}
+        {payment.receiptType === "advance" && <span> · {text("Авансовый чек оформляет CLICK","Avans chekini CLICK beradi","CLICK issues the advance receipt")}</span>}
         {payment.fiscalReceipts?.map(({kind,seller}) => <a key={`${kind}-${seller}`}
           href={`/api/platform/billing/receipt/${encodeURIComponent(payment.id)}?kind=${kind}&seller=${seller}`} target="_blank" rel="noreferrer">
           {kind === "refund" ? text("Чек возврата", "Qaytarim cheki", "Refund receipt") : text("Фискальный чек", "Fiskal chek", "Fiscal receipt")}

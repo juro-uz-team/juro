@@ -2,23 +2,25 @@ import assert from "node:assert/strict";
 import { randomUUID } from "node:crypto";
 import test from "node:test";
 import type { PoolClient } from "pg";
-import { createSubscriptionCheckout } from "../lib/billing/checkout-service";
+import { createSubscriptionCheckout, readCheckoutOrder } from "../lib/billing/checkout-service";
 import { cardPaymentsEnabled, manageCards, paymentSettings } from "../lib/billing/click-cards";
 import { claimCharge, declinedCharge, scheduledEnabled } from "../lib/billing/click-charges";
 import { renewalTerms } from "../lib/billing/click-consent";
 import { processClickFiscalDocument } from "../lib/billing/click-fiscal";
 import { clickReversalCredentials } from "../lib/billing/click-merchant";
+import { clickMonthlySummary, recordClickSettlement } from "../lib/billing/click-settlement";
+import { recordFinanceReturn, requestClickRefund } from "../lib/billing/click-refunds";
 import { clickAcceptanceAvailable, clickSalesAvailable } from "../lib/billing/click-shop";
 import { applyClickSubscriptionCallback, startClickSubscription } from "../lib/billing/click-subscriptions";
-import { publishClickSubscriptionTerms } from "../lib/billing/subscription-catalog";
+import { clickSubscriptionTermsSchema, clickSubscriptionTerms, publishClickSubscriptionTerms } from "../lib/billing/subscription-catalog";
 import { withPostgresRollback } from "./helpers/postgres-rollback";
 
-test("private Starter enrollment permits just one renewal and cannot authorize public billing", async t => {
+for (const serviceId of ["11","117904"]) test(`private Starter enrollment allows just one renewal on service ${serviceId}`, async t => {
   const userId = randomUUID(), workspaceId = randomUUID();
   const actor = { userId, workspaceId };
-  const credentials = { serviceId: "11", merchantId: "7" };
+  const credentials = { serviceId, merchantId: "7" };
   const settings = {
-    CLICK_SERVICE_ID: "11", CLICK_MERCHANT_ID: "7", CLICK_MERCHANT_USER_ID: "9", CLICK_SHOP_SECRET: "fixture",
+    CLICK_SERVICE_ID: serviceId, CLICK_MERCHANT_ID: "7", CLICK_MERCHANT_USER_ID: "9", CLICK_SHOP_SECRET: "fixture",
     CLICK_ACCEPTANCE_USER_ID: userId, CLICK_ACCEPTANCE_WORKSPACE_ID: workspaceId,
     CLICK_CARD_KEY: Buffer.alloc(32, 1).toString("base64"), CLICK_CARD_TOKEN_APPROVED: "true",
     CLICK_CARD_COLLECTION_APPROVED: "true", CLICK_RENEWAL_ENROLLMENT: "true", CLICK_RENEWAL_DISPATCH: "true",
@@ -63,8 +65,32 @@ test("private Starter enrollment permits just one renewal and cannot authorize p
       VALUES($1,'individual','Checkout','en',$2,$2)`, [workspaceId, at]);
     await client.query(`INSERT INTO workspace_members(id,workspace_id,user_id,role,status,joined_at,created_at,updated_at)
       VALUES($1,$2,$3,'owner','active',$4,$4,$4)`, [randomUUID(), workspaceId, userId, at]);
-    await publishClickSubscriptionTerms({ action: "publish_subscription_terms", acquiringRateBps: 250,
-      vatRateBps: 0, evidenceReference: "test-pricing" }, userId, run);
+    const publication = { action: "publish_subscription_terms", acquiringRateBps: 250, vatRateBps: 0 };
+    assert.equal(clickSubscriptionTermsSchema.safeParse({ ...publication, vatRateBps: null }).success,false);
+    assert.equal(clickSubscriptionTermsSchema.safeParse({ ...publication, evidenceReference: "<unsafe>" }).success,false);
+    const preview = await clickSubscriptionTerms(run);
+    assert.equal(preview.current, null);
+    if (serviceId === "117904") {
+      for (const change of [{acquiringRateBps:25},{vatRateBps:1200}]) {
+        await assert.rejects(publishClickSubscriptionTerms(clickSubscriptionTermsSchema.parse({...publication,...change}),userId,run),
+          {code:"CLICK_TERMS_MISMATCH"});
+      }
+    }
+    assert.deepEqual(preview.prices.map(item => [item.code,item.gross_minor,item.fee_minor,item.net_minor]), [
+      ["starter",4990000,124750,4865250],["advanced",7990000,199750,7790250],["company",15000000,375000,14625000],
+      ["answers",1500000,37500,1462500],["drafts",2000000,50000,1950000],["pages",1500000,37500,1462500],
+    ]);
+    await publishClickSubscriptionTerms(clickSubscriptionTermsSchema.parse(publication),userId,run);
+    await publishClickSubscriptionTerms(clickSubscriptionTermsSchema.parse({...publication,evidenceReference:"   "}),userId,run);
+    const { current, matches } = await clickSubscriptionTerms(run);
+    assert.equal(matches,true);
+    assert.equal(current?.version,1);
+    assert.equal(current?.payer_status,"NOT_VAT_PAYER");
+    assert.equal(current?.vat_rate_basis_points,0);
+    assert.equal(current?.provider_fee_bearer,"PLATFORM_ABSORBS");
+    assert.equal(current?.provider_commission_rate_basis_points,250);
+    assert.equal(current?.basis,"JURO Finance");
+    assert.equal((await client.query("SELECT approved_by_user_id FROM tax_profiles WHERE subject_id='JURO' AND service_type='SUBSCRIPTION'")).rows[0].approved_by_user_id,userId);
     const planVersionId = (await client.query(`SELECT v.id FROM subscription_plan_versions v
       JOIN subscription_plans p ON p.id=v.plan_id WHERE p.code='starter' AND v.version=1`)).rows[0].id;
     await assert.rejects(manageCards(actor, { action: "request", number: "0000000000000000", expiry: "1230" }, run),
@@ -98,7 +124,7 @@ test("private Starter enrollment permits just one renewal and cannot authorize p
       assert.equal(await clickAcceptanceAvailable(client, actor, mode === "renew"), false);
       if (mode === "renew") {
         await client.query("SAVEPOINT decline");
-        await declinedCharge(client, reference, -120, now);
+        await declinedCharge(client, reference, true, now);
         const stopped = await paymentSettings(actor, run);
         assert.equal(stopped.enabled, false);
         assert.equal(stopped.retry, undefined);
@@ -106,7 +132,7 @@ test("private Starter enrollment permits just one renewal and cannot authorize p
       }
       const event = { error: 0 as const, reference, amountMinor: 4990000, providerError: 0, prepareId: null,
         transactionId: mode === "enroll" ? "111" : "222", paymentDocumentId: mode === "enroll" ? "333" : "444" };
-      const callback = (prepareId: number | null) => applyClickSubscriptionCallback("11", { ...event, prepareId },
+      const callback = (prepareId: number | null) => applyClickSubscriptionCallback(serviceId, { ...event, prepareId },
         "fixture", now, run, false, { enforceAvailability: true });
       const prepared = await callback(null);
       assert.equal(prepared.error, 0);
@@ -118,11 +144,40 @@ test("private Starter enrollment permits just one renewal and cannot authorize p
       if (mode === "enroll") {
         const { payment_id: paymentId, ends_at: end } = (await client.query(
           "SELECT payment_id,ends_at FROM paid_subscription_months WHERE workspace_id=$1", [workspaceId])).rows[0];
-        assert.equal(clickReversalCredentials("11"), null);
-        const receipt = await processClickFiscalDocument({ paymentId, documentId: event.paymentDocumentId, kind: "sale",
-          action: "fiscal_lookup", seller: "juro", evidenceReference: "test-sale" }, userId, run,
-          async () => "https://ofd.soliq.uz/receipt/example");
-        assert.equal(receipt, "available");
+        assert.equal(clickReversalCredentials(serviceId), null);
+        const receipt = { paymentId, documentId: event.paymentDocumentId, kind: "sale", seller: "juro", evidenceReference: "test-sale" } as const;
+        if (serviceId === "117904") {
+          await client.query("SAVEPOINT finance");
+          const statement={serviceId,reference:"monthly-payout",batchReference:"batch",documentId:event.paymentDocumentId,
+            movement:"payout" as const,beneficiary:"juro" as const,counterpartyId:null,currency:"UZS" as const,
+            gross:4990000,fee:124750,net:4865250,occurredAt:now.toISOString()};
+          const before=(await clickMonthlySummary(run))[0];
+          assert.equal(Number(before.expected_fee_minor),124750);
+          assert.equal(before.fee_minor,null);
+          assert.deepEqual(await recordClickSettlement(statement,userId,run,now),{status:"matched",paymentId});
+          assert.deepEqual(await recordClickSettlement(statement,userId,run,now),{status:"matched",paymentId});
+          await requestClickRefund({...actor,paymentId,subject:"Test return",message:"Test only",severity:"normal"},run);
+          await recordFinanceReturn({paymentId,reviewer:userId,receipt:"https://ofd.soliq.uz/receipt/example",
+            amountMinor:100000,evidence:"partial",reason:"Test only"},run);
+          const monthly=(await clickMonthlySummary(run))[0];
+          assert.equal(Number(monthly.advance_minor),4990000);
+          assert.equal(Number(monthly.returned_minor),100000);
+          assert.equal(Number(monthly.fee_minor),124750);
+          assert.equal(Number(monthly.bank_minor),4865250);
+          const ledger=(await client.query(`SELECT a.code,sum(e.amount_minor)::int AS amount FROM ledger_entries e
+            JOIN ledger_accounts a ON a.id=e.account_id JOIN ledger_transactions t ON t.id=e.transaction_id
+            WHERE t.payment_id=$1 AND t.status='posted' AND a.code IN ('VAT_PAYABLE','CLICK_COMMISSION_EXPENSE','CLICK_BANK')
+            GROUP BY a.code ORDER BY a.code`,[paymentId])).rows;
+          assert.deepEqual(ledger,[{code:"CLICK_BANK",amount:4865250},{code:"CLICK_COMMISSION_EXPENSE",amount:124750}]);
+          await client.query("ROLLBACK TO SAVEPOINT finance");
+          assert.equal((await readCheckoutOrder(db,actor,orderId))?.delivery?.advanceReceipt,true);
+          await assert.rejects(processClickFiscalDocument({...receipt,action:"fiscal_submit",items:[],
+            tender:{received_card:4990000,received_cash:0,received_ecash:0}},userId,run), {code:"CLICK_ADVANCE_RECEIPT"});
+          assert.equal((await client.query("SELECT 1 FROM click_fiscal_documents WHERE payment_id=$1",[paymentId])).rowCount,0);
+        } else {
+          assert.equal(await processClickFiscalDocument({...receipt,action:"fiscal_lookup"},userId,run,
+            async () => "https://ofd.soliq.uz/receipt/example"), "available");
+        }
         const advanced = (await client.query(`SELECT v.id FROM subscription_plan_versions v
           JOIN subscription_plans p ON p.id=v.plan_id WHERE p.code='advanced' AND v.version=1`)).rows[0].id;
         await assert.rejects(createSubscriptionCheckout(db, actor, { requestId: randomUUID(), planVersionId: advanced,

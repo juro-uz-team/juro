@@ -10,6 +10,7 @@ import {clickMerchantCredentials,cardRequest} from "./click-merchant";
 import {readCard} from "./click-cards";
 import {scheduledEnabled,monthlyPrice} from "./click-charges";
 import {dispatchCard,reconcileCard} from "./click-dispatch";
+import {clickRecoveryStatuses} from "./click-outcomes";
 
 type Schedule={workspace_id:string;payer_id:string;card_id:string;revision:number;due_at:Date;acceptance:boolean;
   grace_until:Date|null;retry_at:Date|null;plan:string;amount_minor:number;version_id:string;price_minor:number;
@@ -97,10 +98,14 @@ export async function runClickJobs(now=new Date()){
       if((await cardRequest(creds,"delete",token))?.error_code===0) await db.pool.query("UPDATE click_cards SET sealed_token=NULL WHERE id=$1",[card.id]);
     } catch { console.warn("CLICK card removal pending"); }
   }
-  const pending=await db.pool.query(`UPDATE click_card_charges SET checked_at=now()
-    WHERE attempt_id IN (SELECT attempt_id FROM click_card_charges WHERE resolved_at IS NULL AND dispatched_at IS NOT NULL
-      ORDER BY checked_at NULLS FIRST,dispatched_at LIMIT 50 FOR UPDATE SKIP LOCKED) RETURNING attempt_id`);
-  for(const row of pending.rows) await reconcileCard(row.attempt_id).catch(()=>console.warn("CLICK status pending"));
+  const statuses=clickRecoveryStatuses();
+  if(statuses?.paid!==undefined && statuses.cancelled!==undefined){
+    const pending=await db.pool.query(`UPDATE click_card_charges SET checked_at=now()
+      WHERE attempt_id IN (SELECT c.attempt_id FROM click_card_charges c JOIN click_cards b ON b.id=c.card_id
+        WHERE c.resolved_at IS NULL AND c.dispatched_at IS NOT NULL AND b.service_id=$1
+        ORDER BY c.checked_at NULLS FIRST,c.dispatched_at LIMIT 50 FOR UPDATE OF c SKIP LOCKED) RETURNING attempt_id`,[creds.serviceId]);
+    for(const row of pending.rows) await reconcileCard(row.attempt_id).catch(()=>console.warn("CLICK status pending"));
+  }
   if(process.env.CLICK_RENEWAL_DISPATCH!=="true") return;
   const {rows}=await db.pool.query<Schedule>(`SELECT r.*,w.name,u.locale,u.account_type,u.email,v.id AS version_id,v.price_minor,
     c.mode AS last_mode,c.internal_status='failed' AS failed

@@ -3,6 +3,7 @@ import type { PoolClient } from "pg";
 import { z } from "zod";
 import { transaction } from "../practice/access";
 import { BillingDomainError } from "./checkout-service";
+import { clickAdvanceReceipt } from "./click-website";
 import { clickFiscalDocumentUnissued, clickFiscalReceipt, clickMerchantCredentials, clickReceiptUrl, clickReversalCredentials, submitClickFiscalItems } from "./click-merchant";
 
 type Seller = "juro" | "lawyer" | "combined";
@@ -66,6 +67,9 @@ async function fiscalPayment(client: PoolClient, input: FiscalInput) {
   if (!payment || !["settled","refunded"].includes(payment.payment_status)
     || (input.kind === "refund" && payment.payment_status !== "refunded")) {
     throw new BillingDomainError("FISCAL_RECEIPT_UNAVAILABLE",404,"Payment or receipt unavailable.");
+  }
+  if (input.kind === "sale" && clickAdvanceReceipt(payment.service_id,payment.order_type)) {
+    throw new BillingDomainError("CLICK_ADVANCE_RECEIPT",409,"CLICK handles the advance receipt for this payment.");
   }
   const credentials = input.action === "fiscal_lookup" && input.kind === "sale" && payment.order_type === "SUBSCRIPTION"
     ? clickMerchantCredentials() : clickReversalCredentials(payment.service_id);

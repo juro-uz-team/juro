@@ -8,9 +8,15 @@ Use private server settings for the application and scheduled worker. Supply one
 
 Register the production HTTPS callbacks at `https://app.juro.uz/api/webhooks/payment/click/prepare` and `https://app.juro.uz/api/webhooks/payment/click/complete`. Confirm activation and any static IP allowlisting with CLICK. Verify the [Shop API](https://docs.click.uz/shop-api/requests) signature, amount, identifiers and duplicate responses. Confirm that [Merchant API](https://docs.click.uz/merchant-api/requests) card payments also produce a signed Prepare tied to the original reference and document. If this is unavailable, keep token payments disabled. Status alone cannot verify the charged amount.
 
-Finance must approve monthly catalogue versions, prices, commissions, tax policy, item codes and the receipt issuer. Use the Control Center’s `/finance/click` form with a fresh second factor and the approval reference. Rates are entered in basis points. Verify that each price matches the website. The current website service has a minimum charge of 1,000 UZS. A prorated upgrade below this limit requires the customer to choose the new plan at renewal.
+## Finance review
 
-For a single product code, verify the service’s receipt setup with the correct unit and VAT treatment. Keep item submission off if CLICK already issues the receipt. For multiple codes, verify the [item submission](https://docs.click.uz/merchant-api/fiscalization) and tender allocation before enabling submission. Finance can retrieve the original subscription sale receipt without enabling reversals. Verify the refund receipt separately. Reconcile the ledger, bank deposit and fees.
+Sign in to JURO with two-factor authentication, then sign in to the Control Center as a Finance administrator. Open `/finance/click` and review the monthly plans, add-ons, commission and receipt settings within 15 minutes. The document reference is optional. Without one, the approval records JURO Finance as its basis, with the reviewer and timestamp on the approved versions. Publishing leaves public sales, card collection and renewal dispatch unchanged.
+
+For website service `117904`, JURO absorbs 2.5% (250 basis points). VAT does not apply to JURO’s current profile (`NOT_VAT_PAYER`). Starter costs 49,900 UZS, the expected fee is 1,247.50 UZS and the expected payout is 48,652.50 UZS. The minimum charge is 1,000 UZS. A prorated upgrade below this limit requires the customer to choose the new plan at renewal.
+
+Enter statement amounts in tiyin. Finance compares payouts with each order’s original fee and expected settlement. A discrepancy goes to review and produces no bank or fee posting. Re-importing a matched reference is idempotent. The monthly table uses Tashkent time, groups confirmed returns by return date and reports actual fees and deposits by matched statement date. Missing bank evidence leaves the actual amounts blank.
+
+CLICK is configured to issue advance receipts at payment for `juro.uz`, SPIC `10305008002000000` and package code `1514296`. Keep item submission off. JURO skips the separate sale submission and automatic QR lookup for these advances. Verify the receipt on a real approved payment and review the final sale and returns with accounting in Soliq at month end. The monthly table is for reconciliation only. If the issuer, tax treatment or product codes change, review the service configuration and [item submission requirements](https://docs.click.uz/merchant-api/fiscalization) before taking payments under the new terms.
 
 ## Restricted acceptance
 
@@ -33,7 +39,7 @@ All boolean controls below require the literal value `true`. Leave them unset du
 | `CLICK_MULTIPLE_CARDS` | Allow additional cards only when supported by the service. |
 | `CLICK_RENEWAL_ENROLLMENT` | Allow new recurring agreements after separate consent. Test disable, re-enable and card removal. |
 | `CLICK_RENEWAL_DISPATCH` | Run scheduled reminders and debits. Verify worker frequency, email delivery, unattended payment, cancellation and retry in an approved test environment first. |
-| `CLICK_DECLINE_CODES` and `CLICK_RETRYABLE_CODES` | Comma-separated provider-confirmed definitive failures and retryable subset. Leave unknown responses unresolved for reconciliation. |
-| `CLICK_STATUS_RECOVERY_APPROVED`, `CLICK_STATUS_PAID`, `CLICK_STATUS_CANCELLED` | Confirm distinct numeric statuses with CLICK before enabling status recovery. Validate lookup by merchant reference and document ID. |
+| `CLICK_DECLINE_CODES` and `CLICK_RETRYABLE_CODES` | Use provider-confirmed Merchant API card debit failures and their retryable subset. Unknown responses stay unresolved. Shop cancellations and status codes cannot schedule a retry. |
+| `CLICK_STATUS_RECOVERY_APPROVED`, `CLICK_STATUS_PAID`, `CLICK_STATUS_CANCELLED`, `CLICK_STATUS_REFUNDED` | Require verified, distinct numeric statuses before enabling recovery. In Finance, check a known JURO payment, order or attempt ID against the CLICK document. This lookup only displays the raw status. Recovery also requires the original merchant reference, and crediting a payment requires signed Prepare evidence. |
 
 To pause, disable dispatch, enrollment and public checkout and clear any acceptance pair. Reload both processes. Retain the credentials, card key, callbacks and reconciliation worker for in-flight charges, cancellation and refunds. Check Finance exceptions before attempting any new payment for an unresolved order. Never resend a debit on a timeout. Preserve applied migrations when rolling back application code.

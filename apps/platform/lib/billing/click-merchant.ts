@@ -25,7 +25,7 @@ async function merchantRequest(credentials: MerchantCredentials, path: string, m
   const response = await fetch(`https://api.click.uz/v2/merchant/${group}/${path}`, {
     method,body,
     headers: { accept: "application/json", "content-type": "application/json", Auth: `${credentials.userId}:${digest}:${timestamp}` },
-    redirect: "error",
+    cache: "no-store",redirect: "error",
     signal: AbortSignal.timeout(10_000),
   });
   if (!response.ok) return null;
@@ -65,10 +65,9 @@ export async function clickStatusByMerchantReference(serviceId: string, referenc
   if (credentials?.serviceId !== serviceId || !/^[a-z0-9_-]{1,80}$/i.test(reference)
     || !/^\d{4}-\d{2}-\d{2}$/.test(businessDate)) return null;
   const result = await merchantRequest(credentials,`status_by_mti/${serviceId}/${reference}/${businessDate}`,"GET");
-  if (result?.error_code !== 0 || !result.payment_id || !/^\d{1,19}$/.test(result.payment_id)
-    || (result.merchant_trans_id!==undefined && result.merchant_trans_id!==reference)) return null;
-  const status=result.payment_status ?? (result.merchant_trans_id===reference
-    ? await clickPaymentStatus(serviceId,result.payment_id) : null);
+  if (result?.error_code !== 0 || !result.payment_id || !/^[1-9]\d{0,18}$/.test(result.payment_id)
+    || result.merchant_trans_id!==reference) return null;
+  const status=result.payment_status ?? await clickPaymentStatus(serviceId,result.payment_id);
   return typeof status==="number" && Number.isInteger(status) ? {documentId:result.payment_id,status}:null;
 }
 

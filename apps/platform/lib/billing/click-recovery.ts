@@ -1,5 +1,6 @@
 import { randomUUID } from "node:crypto";
 import { z } from "zod";
+import { clickRecoveryStatuses } from "./click-outcomes";
 import { transaction } from "../practice/access";
 import { BillingDomainError } from "./checkout-service";
 import { clickCredentials } from "./click-shop";
@@ -41,14 +42,10 @@ export async function recoverClickPayment(input: z.infer<typeof clickRecoverySch
   }
   const standard = clickCredentials()?.serviceId === attempt.service_id;
   const prefix = standard ? "CLICK" : "CLICK_SPLIT";
-  const verified = process.env[prefix+"_STATUS_RECOVERY_APPROVED"] === "true";
-  const providerCode = process.env[prefix+"_STATUS_"+input.resolution.toUpperCase()];
-  const codes = ["PAID","CANCELLED","REFUNDED"].map(kind => process.env[prefix+"_STATUS_"+kind]).filter(Boolean).map(Number);
-  if (!verified || !providerCode || !/^-?\d{1,9}$/.test(providerCode)
-    || new Set(codes).size !== codes.length || !clickReversalCredentials(attempt.service_id)) {
+  const expected = clickRecoveryStatuses(prefix)?.[input.resolution];
+  if (expected === undefined || !clickReversalCredentials(attempt.service_id)) {
     throw new BillingDomainError("CLICK_RECOVERY_UNAVAILABLE",503,"Confirm the service's Merchant API status codes before using recovery.");
   }
-  const expected = Number(providerCode);
   const status = await byDocument(attempt.service_id,input.documentId).catch(()=>null);
   if (status !== expected) throw new BillingDomainError("CLICK_RECOVERY_NOT_CONFIRMED",409,"CLICK did not confirm the requested outcome.");
   const businessDate = new Intl.DateTimeFormat("en-CA",{timeZone:"Asia/Tashkent",year:"numeric",month:"2-digit",day:"2-digit"});

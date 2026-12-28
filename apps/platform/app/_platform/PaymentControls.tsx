@@ -31,7 +31,7 @@ export function PaymentDialog({locale,close,children}:{locale:PlatformLocale;clo
 }
 
 async function change(workspaceId:string,data:object){
-  const response=await fetch("/api/platform/billing/cards",{method:"POST",headers:{"content-type":"application/json",
+  const response=await fetch("/api/platform/billing/cards",{method:"POST",cache:"no-store",redirect:"error",headers:{"content-type":"application/json",
     "x-juro-csrf":"1","x-juro-workspace-id":workspaceId},body:JSON.stringify(data)});
   if(!response.ok) throw new Error();
   return response.json();
@@ -42,11 +42,12 @@ function LinkCard({locale,workspaceId,done,cancel}:{locale:PlatformLocale;worksp
   const [id,setId]=useState("");
   const [busy,setBusy]=useState(false);
   const [error,setError]=useState(false);
-  return <form className="pay-stack" onSubmit={async e=>{
+  return <form className="pay-stack" method="post" action="/api/platform/billing/cards" onSubmit={async e=>{
     e.preventDefault();
     if(busy) return;
     const form=e.currentTarget;
     const values=new FormData(form);
+    form.reset();
     setBusy(true);setError(false);
     try{
       if(id){
@@ -54,16 +55,16 @@ function LinkCard({locale,workspaceId,done,cancel}:{locale:PlatformLocale;worksp
       }else{
         const data=await change(workspaceId,{action:"request",number:String(values.get("pan")).replace(/\s/g,""),
           expiry:String(values.get("expiry")).replace("/","")});
-        form.reset();setId(data.id);
+        setId(data.id);
       }
     }catch{setError(true);}finally{setBusy(false);}
   }}>
     <div className="pay-brand"><ShieldCheck/> CLICK</div>
     <h2 id="pay-title">{id?t("Подтвердите карту","Kartani tasdiqlang","Verify your card"):t("Добавить карту","Karta qo‘shish","Add a card")}</h2>
-    {id?<label>{t("Код из SMS","SMS kodi","SMS code")}<input name="otp" inputMode="numeric" autoComplete="one-time-code" pattern="[0-9]{4,8}" required/></label>:<>
+    {id?<label>{t("Код из SMS","SMS kodi","SMS code")}<input name="otp" disabled={busy} inputMode="numeric" autoComplete="one-time-code" maxLength={8} pattern="[0-9]{4,8}" required/></label>:<>
       <p>{t("CLICK отправит код для привязки карты. Деньги не спишутся.","CLICK kartani ulash uchun kod yuboradi. Pul yechilmaydi.","CLICK will text you a verification code. Adding a card won’t charge it.")}</p>
-      <label>{t("Номер карты","Karta raqami","Card number")}<input name="pan" autoComplete="cc-number" inputMode="numeric" maxLength={19} placeholder="0000 0000 0000 0000" required/></label>
-      <label>{t("Срок действия","Amal qilish muddati","Expiry")}<input name="expiry" autoComplete="cc-exp" inputMode="numeric" pattern="[0-9]{2}/?[0-9]{2}" maxLength={5} placeholder="MM/YY" required/></label></>}
+      <label>{t("Номер карты","Karta raqami","Card number")}<input name="pan" disabled={busy} autoComplete="cc-number" inputMode="numeric" pattern="[0-9]{4}( [0-9]{4}){3}|[0-9]{16}" maxLength={19} placeholder="0000 0000 0000 0000" required/></label>
+      <label>{t("Срок действия","Amal qilish muddati","Expiry")}<input name="expiry" disabled={busy} autoComplete="cc-exp" inputMode="numeric" pattern="(0[1-9]|1[0-2])/?[0-9]{2}" maxLength={5} placeholder="MM/YY" required/></label></>}
     {error&&<div role="alert">{t("Проверьте данные и повторите попытку.","Ma’lumotlarni tekshirib qayta urining.","Check your details and try again.")}</div>}
     <button className="pay-main" disabled={busy}>{busy?<LoaderCircle className="spin"/>:id?t("Подтвердить","Tasdiqlash","Verify card"):t("Получить код","Kod olish","Send code")}</button>
     <button type="button" onClick={cancel}>{t("Назад","Orqaga","Back")}</button>

@@ -1,4 +1,5 @@
 import { ui, locale, localizedLabels, languageControl, withLocale } from "./control-i18n";
+import { clickTermsPanel, type ClickTerms } from "./click-terms";
 import {recordSource,  escape, css, navigation, icon, themeScript, table, value, labels, registrationChart, accountFields } from "./control-ui";
 const ADMIN_SESSION_COOKIE = "juro_admin_session";
 const ADMIN_CSRF_COOKIE = "juro_admin_csrf";
@@ -347,23 +348,24 @@ function paginate(url:URL,n:number,next:boolean){const link=(p:number)=>{const u
 function periods(url:URL){return ui`<form class="filters"><label>Период<select name="period">${[["today",ui("Сегодня")],["7",ui("7 дней")],["30",ui("30 дней")],["90",ui("90 дней")],["year",ui("Год")]].map(([v,l])=>`<option value="${v}"${(url.searchParams.get("period")??"30")===v?" selected":""}>${l}</option>`).join("")}</select></label><label>Начало периода<input type="date" name="since" value="${escape(url.searchParams.get("since"))}"></label><label>Конец периода<input type="date" name="until" value="${escape(url.searchParams.get("until"))}"></label><button>Применить</button><span class="small">Asia/Tashkent</span></form>`;}
 function filter(url:URL,options:string[]=[],sortable=false){return ui`<form class="filters">${sortable?ui`<label>Конец периода<input type="date" name="until" value="${escape(url.searchParams.get("until"))}"></label>`:""}<label>Поиск<input name="q" type="search" placeholder="Имя, email или ключевое слово" value="${escape(url.searchParams.get("q"))}"></label>${options.length?ui`<label>${sortable?ui("Тип аккаунта"):ui("Статус")}<select name="status"><option value="">Все</option>${options.map(o=>`<option value="${o}"${url.searchParams.get("status")===o?" selected":""}>${value(o)}</option>`).join("")}</select></label>`:""}${sortable?ui`<label>Порядок<select name="sort">${[["newest",ui("Сначала новые")],["oldest",ui("Сначала старые")],["name",ui("По имени")]].map(([v,l])=>`<option value="${v}"${(url.searchParams.get("sort")??"newest")===v?" selected":""}>${l}</option>`).join("")}</select></label>`:""}<button>Применить</button>${url.search?ui`<a href="${escape(url.pathname)}">Сбросить</a>`:""}</form>`;}
 
-function clickFinancePage(data:{reviewAuthority:string;latest?:string;settlements:Row[];fiscal:Row[];recovery:Row[];continuity:Row[]},csrfField:string) {
+function clickFinancePage(data:{reviewAuthority:string;terms?:ClickTerms;monthly?:Row[];latest?:string;settlements:Row[];fiscal:Row[];recovery:Row[];continuity:Row[]},csrfField:string) {
  const canReview=data.reviewAuthority==="allowed";
- const paymentForm=canReview?ui`<form method="post">
+ const website=data.terms && data.terms.serviceId===data.terms.website.serviceId;
+ const paymentForm=canReview?ui`<details><summary>Добавить строку выписки</summary><form method="post">
   ${csrfField}<input type="hidden" name="action" value="statement">
-  <label>Сервис CLICK<input name="serviceId" inputmode="numeric" required></label>
+  <label>Сервис CLICK<input name="serviceId" inputmode="numeric" value="${escape(data.terms?.serviceId)}" ${website?"readonly":""} required></label>
   <label>Строка отчёта<input name="reference" required></label>
   <label>Номер расчётной выписки<input name="batchReference" required></label>
   <label>Платёжный документ CLICK<input name="documentId" inputmode="numeric" required></label>
   <label>Движение<select name="movement"><option value="payout">Зачисление</option><option value="refund">Списание по возврату</option></select></label>
-  <label>Получатель<select name="beneficiary"><option value="juro">JURO</option><option value="lawyer">Юрист</option></select></label>
-  <label>Получатель Split Shop<input name="counterpartyId" type="number" min="1"></label>
+  ${website?'<input type="hidden" name="beneficiary" value="juro">':ui`<label>Получатель<select name="beneficiary"><option value="juro">JURO</option><option value="lawyer">Юрист</option></select></label>
+  <label>Получатель Split Shop<input name="counterpartyId" type="number" min="1"></label>`}
   <label>Сумма до комиссии, тийин<input name="gross" type="number" min="1" required></label>
-  <label>Комиссия, тийин<input name="fee" type="number" required value="0"></label>
+  <label>Комиссия, тийин<input name="fee" type="number" required></label>
   <label>Сумма по выписке, тийин<input name="net" type="number" min="0" required></label>
   <label>Дата и время по Ташкенту<input type="datetime-local" name="occurredAt" step="1" required></label>
   <button type="submit">Сверить движение</button>
- </form>`:"";
+ </form></details>`:"";
  const documents=data.fiscal.length?data.fiscal.map(row=>{
   const sellers=row.seller==="combined"?["juro","lawyer"]:[String(row.seller)];
   const fieldset=sellers.map(seller=>ui`<fieldset>
@@ -419,19 +421,21 @@ function clickFinancePage(data:{reviewAuthority:string;latest?:string;settlement
   contacted:"Создано обращение клиента."};
  return ui`<p><a href="/finance">Финансы</a> · <a href="/finance/refunds">Запросы на возврат</a></p>`
    +(data.latest&&results[data.latest]?ui`<p role="status">${escape(results[data.latest])}</p>`:"")
-   +(canReview?"":ui('<p class="notice">Для сверки требуется назначение администратора и подтверждённый вход с 2FA.</p>'))
-   +panel(ui("Расчёты с CLICK"),paymentForm+table(data.settlements,["reference","batch_reference","payment_document_id","movement","beneficiary",
+   +(canReview?"":data.reviewAuthority==="reauth"?ui('<p class="notice">Подтвердите вход с 2FA в JURO и войдите в панель заново. На подтверждение условий есть 15 минут.</p>')
+     :ui('<p class="notice">Для сверки требуется назначение администратора и подтверждённый вход с 2FA.</p>'))
+   +(data.terms?panel(ui("Условия подписок CLICK"),clickTermsPanel(data.terms,canReview,csrfField)):"")
+   +(data.monthly?.length?panel(ui("Авансы и перечисления по месяцам"),
+     `<div class="finance-breakdown">${table(data.monthly,["month","advance_minor","returned_minor","expected_fee_minor","fee_minor","bank_minor"])}</div>`
+     +ui('<p class="small">Время Ташкента. Ожидаемая комиссия рассчитана по авансам. Фактическая комиссия и перечисления учитываются по дате сверенной операции в выписке.</p>')):"")
+   +panel(ui("Расчёты с CLICK"),paymentForm+table(data.settlements.map(row=>row.review_reason==="commission_mismatch"
+      ? {...row,review_reason:ui("Комиссия отличается от расчёта при оплате")} : row),["reference","batch_reference","payment_document_id","movement","beneficiary",
     "gross_minor","fee_minor","net_minor","occurred_at","status","review_reason"]))
-   +(canReview?panel(ui("Условия подписок CLICK"),ui`<p>Укажите утверждённую комиссию эквайринга и ставку НДС. Цены берутся из каталога JURO.</p>
-    <form method="post">
-      ${csrfField}<input type="hidden" name="action" value="publish_subscription_terms">
-      <label>Комиссия, базисные пункты<input name="acquiringRateBps" type="number" min="0" max="10000" required></label>
-      <label>НДС, базисные пункты<input name="vatRateBps" type="number" min="0" max="10000" required></label>
-      <label>Номер утверждённого документа<input name="evidenceReference" maxlength="120" required></label>
-      <button type="submit">Опубликовать условия</button>
-    </form>`):"")
+   +panel(ui("Проверить статус в CLICK"),ui`<form class="filters" method="get">
+     <label>ID платежа, заказа или попытки JURO<input name="check" required maxlength="36" minlength="36" autocomplete="off"></label>
+     <button type="submit">Проверить статус</button>
+    </form><p class="small">Только чтение. Код Merchant API не меняет состояние платежа.</p>`)
    +panel(ui("Восстановление результатов оплаты"),recovery)
-   +panel(ui("Замена юриста по оплаченному делу"),continuity)
+   +(data.continuity.length?panel(ui("Замена юриста по оплаченному делу"),continuity):"")
    +panel(ui("Фискальные чеки CLICK"),documents);
 }
 
@@ -538,10 +542,10 @@ async function controlPage(request:Request,env:Env,session:string,section:string
   else if(r.response.ok)return redirect(root==="content"&&r.body?.articleId?`/content/${encodeURIComponent(r.body.articleId)}`:url.pathname+"?saved=1");
   if(!r.response.ok)notice=r.body?.code==="ADMIN_JURO_PROFILE_REQUIRED"?ui("Для этого действия требуется существующий профиль JURO с разрешённым e-mail администратора."):ui("Изменение не сохранено. Проверьте поля и состояние объекта.");
  }
- const checkPayment=section==="finance/refunds"?url.searchParams.get("check"):null;
+ const checkPayment=section==="finance/refunds"||section==="finance/click"?url.searchParams.get("check"):null;
  if(checkPayment && /^[a-f0-9-]{36}$/i.test(checkPayment)){
-  const result=await platform<{providerStatus:number|null}>(env,`/api/internal/admin/control/finance/refunds?check=${encodeURIComponent(checkPayment)}`,{session});
-  notice=result.body?.providerStatus==null?ui("Статус CLICK недоступен."):ui(`Код статуса CLICK: ${result.body.providerStatus}`);
+  const result=await platform<{providerStatus:number|null;documentId:string|null}>(env,`/api/internal/admin/control/finance/refunds?check=${encodeURIComponent(checkPayment)}`,{session});
+  notice=result.body?.providerStatus==null?ui("Статус CLICK недоступен."):ui`Документ CLICK ${result.body.documentId} · payment_status = ${result.body.providerStatus}`;
   url.searchParams.delete("check");
  }
  const r=await platform<any>(env,`/api/internal/admin/control/${section}${url.search}`,{session});
@@ -593,7 +597,7 @@ async function controlPage(request:Request,env:Env,session:string,section:string
    </article>`).join("") : ui("<p>Запросов пока нет.</p>")))+panel(ui("Платежи на сверке"),
      tbl(d.exceptions,["id","provider_status","click_payment_document_id","updated_at"]));
  }else if(section.startsWith("finance/payments/")){
-  body=ui`<p><a href="/finance/refunds">Запросы на возврат</a></p>`+
+  body=ui`<p><a href="/finance/refunds">Запросы на возврат</a> · <a href="/finance/click?check=${escape(section.split("/")[2])}">Проверить статус в CLICK</a></p>`+
    panel(ui("Платёж"),tbl(d.payments,["id","workspace_id","subscription_id","amount_minor","currency","status","provider_payment_id","received_at"]));
  }else if(root==="overview"){
   const a=d.audience,pending=d.professionals.filter((p:Row)=>p.marketplace_status==="pending_review").reduce((s:number,p:Row)=>s+Number(p.count),0);

@@ -2,6 +2,30 @@ import { z } from "zod";
 import { transaction } from "../practice/access";
 import { BillingDomainError } from "./checkout-service";
 import { postClickLedger, type ClickLedgerLine } from "./click-ledger";
+import { clickWebsite } from "./click-website";
+
+/** Advances and returns follow their own dates. Bank figures require matched statement evidence. */
+export async function clickMonthlySummary(run = transaction) {
+  return run(async client => (await client.query(`WITH website AS (
+    SELECT p.id,p.created_at::timestamptz AS paid_at,p.amount_minor,s.provider_commission_amount_minor
+    FROM click_shop_payments c JOIN payment_attempts a ON a.id=c.payment_attempt_id AND a.provider='click'
+    JOIN payments p ON p.id=a.payment_id JOIN marketplace_orders o ON o.id=a.order_id
+    JOIN pricing_snapshots s ON s.id=o.accepted_pricing_snapshot_id
+    WHERE c.service_id=$1 AND o.order_type='SUBSCRIPTION' AND p.status IN ('settled','refunded')
+  ), movements(occurred,advance,returned,expected_fee,fee,bank) AS (
+    SELECT paid_at,amount_minor,0,provider_commission_amount_minor,NULL::bigint,NULL::bigint FROM website
+    UNION ALL SELECT r.refunded_at,0,w.amount_minor,0,NULL,NULL FROM website w
+      JOIN click_refund_requests r ON r.payment_id=w.id WHERE r.refunded_at IS NOT NULL
+    UNION ALL SELECT r.created_at,0,r.amount_minor,0,NULL,NULL FROM website w JOIN click_finance_returns r ON r.payment_id=w.id
+    UNION ALL SELECT e.occurred_at,0,0,0,CASE WHEN e.movement='payout' THEN e.fee_minor ELSE -e.fee_minor END,
+      CASE WHEN e.movement='payout' THEN e.net_minor ELSE -e.net_minor END
+      FROM website w JOIN click_settlement_evidence e ON e.payment_id=w.id
+      WHERE e.status='matched' AND e.beneficiary='juro' AND e.service_id=$1
+  ) SELECT to_char(occurred AT TIME ZONE 'Asia/Tashkent','YYYY-MM') AS month,'UZS' AS currency,
+      sum(advance) AS advance_minor,sum(returned) AS returned_minor,sum(expected_fee) AS expected_fee_minor,
+      sum(fee) AS fee_minor,sum(bank) AS bank_minor
+    FROM movements GROUP BY 1 ORDER BY 1 DESC LIMIT 12`,[clickWebsite.serviceId])).rows);
+}
 
 const reference = z.string().trim().regex(/^[A-Za-z0-9_.:-]{1,180}$/);
 const money = z.number().int().min(0).max(9_999_999_999);
@@ -26,7 +50,8 @@ type Captured = {
   refund_at: Date | null; juro_gross_amount_minor: number; lawyer_gross_amount_minor: number;
   lawyer_expected_payout_minor: number;
   juro_counterparty_id: number | null; lawyer_counterparty_id: number | null; lawyer_profile_id: string | null;
-  payment_status: string;
+  payment_status: string; order_type: string;
+  provider_commission_amount_minor: number; expected_provider_settlement_minor: number;
 };
 
 /** Imports one verified statement movement. Unknown funds never grant access. */
@@ -58,6 +83,7 @@ export async function recordClickSettlement(input: Settlement, reviewer: string,
     if (candidate) await client.query("SELECT id FROM workspaces WHERE id=$1 FOR UPDATE",[candidate.workspace_id]);
     const payment = candidate ? (await client.query<Captured>(`SELECT p.id AS payment_id,p.workspace_id,p.currency,
       a.created_at AS attempt_created_at,p.status AS payment_status,o.id AS order_id,r.refunded_at AS refund_at,
+      o.order_type,s.provider_commission_amount_minor,s.expected_provider_settlement_minor,
       s.juro_gross_amount_minor,s.lawyer_gross_amount_minor,s.lawyer_expected_payout_minor,
       split.juro_counterparty_id,split.lawyer_counterparty_id,
       allocation.lawyer_profile_id
@@ -112,6 +138,10 @@ async function settlementIssue(client: import("pg").PoolClient, row: Settlement,
   if (payment.currency !== row.currency || expected !== row.gross || recipient !== row.counterpartyId
     || (lawyer && !payment.lawyer_profile_id)) return "incorrect_amount_or_beneficiary";
   if (lawyer && row.movement === "payout" && row.net !== payment.lawyer_expected_payout_minor) return "lawyer_net_differs_from_agreement";
+  if (payment.order_type === "SUBSCRIPTION" && row.movement === "payout"
+    && (row.fee !== payment.provider_commission_amount_minor || row.net !== payment.expected_provider_settlement_minor)) {
+    return "commission_mismatch";
+  }
   if (Date.parse(at) < Date.parse(payment.attempt_created_at)) return "settlement_before_checkout";
   if (row.movement === "refund" && (payment.payment_status !== "refunded" || !payment.refund_at)) return "refund_not_confirmed";
   const prior = await client.query(`SELECT 1 FROM click_settlement_evidence

@@ -3,6 +3,62 @@ import assert from "node:assert/strict";
 import { randomBytes } from "node:crypto";
 import {nextRenewalAction} from "../lib/billing/click-schedule";
 import { sealCard, readCard, renewalConsent, cardCommand } from "../lib/billing/click-cards";
+import { clickStatusByMerchantReference } from "../lib/billing/click-merchant";
+import { clickDecline, clickRecoveryStatuses } from "../lib/billing/click-outcomes";
+
+test("only configured definitive Merchant API declines can schedule a retry",()=>{
+  const codes={CLICK_DECLINE_CODES:"-120, -121",CLICK_RETRYABLE_CODES:" -120 "};
+  assert.equal(clickDecline(-120,codes),"retryable");
+  assert.equal(clickDecline(-121,codes),"final");
+  for(const code of [undefined,0,-999,NaN,1.5]) assert.equal(clickDecline(code,codes),null);
+  for(const code of [0,-12,-16]) {
+    assert.equal(clickDecline(code,{CLICK_DECLINE_CODES:String(code),CLICK_RETRYABLE_CODES:String(code)}),null);
+  }
+  for(const invalid of ["-121x","-120,","-120,-999"]) {
+    assert.notEqual(clickDecline(-120,{...codes,CLICK_RETRYABLE_CODES:invalid}),"retryable");
+  }
+});
+
+test("Merchant recovery requires verified, distinct integer outcomes",()=>{
+  const codes={CLICK_STATUS_RECOVERY_APPROVED:"true",CLICK_STATUS_PAID:"31",CLICK_STATUS_CANCELLED:"-21",CLICK_STATUS_REFUNDED:"51"};
+  assert.deepEqual(clickRecoveryStatuses("CLICK",codes),{paid:31,cancelled:-21,refunded:51});
+  for (const changes of [{CLICK_STATUS_RECOVERY_APPROVED:"false"},{CLICK_STATUS_PAID:"abc"},{CLICK_STATUS_CANCELLED:"31"},
+    {CLICK_STATUS_REFUNDED:"-21"},{CLICK_STATUS_PAID:"9007199254740995"}]) {
+    assert.equal(clickRecoveryStatuses("CLICK",{...codes,...changes}),null);
+  }
+});
+
+test("card expiry is checked and extra card fields are rejected",()=>{
+  const card={action:"request",number:"0000000000001234",expiry:"1299"};
+  assert.ok(cardCommand.safeParse(card).success);
+  assert.equal(cardCommand.safeParse({...card,expiry:"0101"}).success,false);
+  assert.equal(cardCommand.safeParse({...card,cvv:"123"}).success,false);
+});
+
+test("status lookup requires the original merchant reference and preserves long payment IDs", async t=>{
+  const settings={CLICK_SERVICE_ID:"11",CLICK_MERCHANT_ID:"3",CLICK_SHOP_SECRET:"fixture",CLICK_MERCHANT_USER_ID:"5"};
+  const before={...process.env};
+  Object.assign(process.env,settings);
+  t.after(()=>{for(const key of Object.keys(settings)) {
+    if(before[key]===undefined)delete process.env[key];else process.env[key]=before[key];
+  }});
+  let reference:string|undefined;
+  const documentId="9007199254740993123";
+  const requests=t.mock.method(globalThis,"fetch",async(url:string,opts:RequestInit)=>{
+    assert.equal(opts.cache,"no-store");
+    if(url.includes("status_by_mti/")) return Response.json({error_code:0,payment_id:documentId,
+      merchant_trans_id:reference,...(reference==="original"?{}:{payment_status:31})});
+    assert.ok(url.endsWith("/status/11/"+documentId));
+    return new Response(`{"error_code":0,"payment_id":${documentId},"payment_status":31}`);
+  });
+  const lookup=()=>clickStatusByMerchantReference("11","original","2026-12-28");
+  assert.equal(await lookup(),null);
+  reference="other";
+  assert.equal(await lookup(),null);
+  reference="original";
+  assert.deepEqual(await lookup(),{documentId,status:31});
+  assert.equal(requests.mock.callCount(),4);
+});
 
 test("a failed March renewal has one retry, an uncertain renewal has none",()=>{
   const schedule={due_at:new Date("2027-03-10T07:00:00Z"),grace_until:null,retry_at:null,last_mode:null,failed:false};

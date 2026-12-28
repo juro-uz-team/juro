@@ -67,10 +67,9 @@ export async function claimCharge(client:PoolClient,actor:Payer,attempt:string){
   return {creds,token,amount:c.amount_minor/100};
 }
 
-export async function declinedCharge(client:PoolClient,attempt:string,code:number,now:Date){
+export async function declinedCharge(client:PoolClient,attempt:string,retryable:boolean,now:Date){
   const c=(await client.query(`UPDATE click_card_charges SET resolved_at=$2 WHERE attempt_id=$1 AND resolved_at IS NULL RETURNING *`,[attempt,now])).rows[0];
   if(!c?.due_at) return;
-  const retryable=(process.env.CLICK_RETRYABLE_CODES??"").split(",").includes(String(code));
   const retry=new Date(now.getTime()+48*3600000);
   await client.query(`UPDATE click_renewals SET grace_until=due_at+interval '72 hours',retry_at=$3,
       authorized_at=CASE WHEN acceptance THEN NULL ELSE authorized_at END,
