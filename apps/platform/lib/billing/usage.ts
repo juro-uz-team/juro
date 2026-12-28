@@ -77,24 +77,23 @@ export async function reserveSubscriptionUsage(input: UsageOperation & {
   if (metric === "pages" && terms.version !== null && units > terms.limits.pagesPerRun) {
     throw new SubscriptionLimitError("PAGES_PER_RUN_LIMIT");
   }
-  const limit = terms.version === null ? null : terms.limits[metric];
+  const included = terms.version === null ? null : terms.limits[metric] - (terms.topUpCredits?.[metric] ?? 0);
   const [, reserved, existing] = await db.batch<{ requestHash: string; units: number; status: string }>([
-    db.prepare("SELECT pg_advisory_xact_lock(hashtextextended(?,0))")
-      .bind(`subscription-usage:${workspaceId}:${metric}`),
+    db.prepare("SELECT pg_advisory_xact_lock(hashtextextended(?,0)) FROM workspaces WHERE id=? FOR SHARE")
+      .bind(`subscription-usage:${workspaceId}:${metric}`,workspaceId),
     db.prepare(`INSERT INTO subscription_usage
-      (workspace_id,user_id,metric,operation_id,request_hash,period_start,period_end,units,status)
-      SELECT ?,?,?,?,?,?,?,?,'reserved'
+      (workspace_id,user_id,metric,operation_id,request_hash,period_start,period_end,units,status,top_up_spend)
+      SELECT ?,?,?,?,?,?,?,?,'reserved',NULLIF(claim.spend,'{}'::jsonb)
+      FROM top_up_allocation(?,?,?,?,?,?,?,NULL,?) AS claim(spend)
       WHERE EXISTS (SELECT 1 FROM workspace_members WHERE workspace_id=? AND user_id=? AND status='active')
-        AND (?::integer IS NULL OR ?::integer <= ?::integer - (
-          SELECT COALESCE(sum(units),0) FROM subscription_usage WHERE workspace_id=? AND metric=?
-          AND period_start=? AND (?::boolean OR user_id=?) AND status IN ('reserved','consumed')
-        ))
+        AND claim.spend IS NOT NULL
       ON CONFLICT (workspace_id,user_id,metric,operation_id) DO UPDATE
-      SET status='reserved',period_start=excluded.period_start,period_end=excluded.period_end,reserved_at=clock_timestamp()
+      SET status='reserved',period_start=excluded.period_start,period_end=excluded.period_end,
+        reserved_at=clock_timestamp(),top_up_spend=excluded.top_up_spend
       WHERE subscription_usage.status='released' AND subscription_usage.request_hash=excluded.request_hash
         AND subscription_usage.units=excluded.units`)
       .bind(workspaceId,userId,metric,operationId,requestHash,terms.periodStart,terms.periodEnd,units,
-        workspaceId,userId,limit,units,limit,workspaceId,metric,terms.periodStart,terms.pooled,userId),
+        workspaceId,metric,userId,terms.pooled,terms.periodStart,terms.periodEnd,included,units,workspaceId,userId),
     db.prepare(`SELECT request_hash AS requestHash,units,status FROM subscription_usage
       WHERE workspace_id=? AND user_id=? AND metric=? AND operation_id=?`)
       .bind(workspaceId,userId,metric,operationId),

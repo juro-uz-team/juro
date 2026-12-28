@@ -32,7 +32,7 @@ type BillingData = {
   payments: PaymentRow[];
   paymentOptions: Record<string, string>;
   clickExtrasAvailable: boolean;
-  freeAnswerPackAvailable: boolean;
+  answerPackAvailable: boolean;
   openOrders: {id:string;amountMinor:number}[];
 };
 
@@ -122,6 +122,16 @@ function BillingWorkspace({locale,accountType,workspaceId}:{locale:PlatformLocal
     return () => request.abort();
   }, [workspaceId, attempt]);
 
+  // A pack can expire between plan resets while the billing page is open.
+  useEffect(() => {
+    if (!terms) return;
+    const next = Math.min(Date.parse(terms.periodEnd), ...(terms.topUps ?? []).map(pack => Date.parse(pack.expiresAt)));
+    const delay = next - Date.now();
+    if (!Number.isFinite(delay) || delay <= 0) return;
+    const timer = window.setTimeout(() => setAttempt(n => n + 1),Math.min(delay + 500,2_147_483_647));
+    return () => window.clearTimeout(timer);
+  },[terms]);
+
   const usage = data && terms ? [
     ["answers", MessagesSquare, answers, data.usage.answers, data.answerLimit ?? terms.limits.answers, number.format],
     ["drafts", FileCheck2, drafts, data.usage.drafts, terms.limits.drafts, number.format],
@@ -165,7 +175,7 @@ function BillingWorkspace({locale,accountType,workspaceId}:{locale:PlatformLocal
           {terms.readOnly ? <p className="subscription-cycle"><LockKeyhole aria-hidden="true" />{text("Доступны чтение и экспорт", "O‘qish va eksport qilish mumkin", "Read and export access")}</p>
             : <p className="subscription-cycle">
               <CalendarDays aria-hidden="true" />
-              <span>{text("Лимиты обновятся", "Limitlar yangilanadi", "Allowances reset")}</span>
+              <span>{text("Лимиты тарифа обновятся", "Tarif limitlari yangilanadi", "Plan allowances reset")}</span>
               <time dateTime={terms.periodEnd}>{formatPlatformLongDate(terms.periodEnd, locale)}</time>
             </p>}
           {data.workspace.type === "business" && <Link href={base + "/team"}>{text("Команда", "Jamoa", "Team")}<ArrowUpRight aria-hidden="true" /></Link>}
@@ -186,6 +196,26 @@ function BillingWorkspace({locale,accountType,workspaceId}:{locale:PlatformLocal
           </dd>
         </div>;
       })}</dl>
+      {!!terms.topUps?.length && <section className="subscription-active-packs" aria-labelledby="active-packs-title">
+        <h2 id="active-packs-title">{terms.readOnly ? text("Ваши пакеты","Paketlaringiz","Your packs")
+          : text("Активные пакеты","Faol paketlar","Active packs")}</h2>
+        <p>{terms.readOnly
+          ? text("Продлите тариф, чтобы использовать остаток до указанных дат.",
+            "Qolgan limitlardan ko‘rsatilgan muddatgacha foydalanish uchun tarifni uzaytiring.",
+            "Renew your plan to use the remaining units before the dates shown.")
+          : text("Сначала расходуются лимиты с ближайшим сроком действия.",
+            "Avval muddati eng yaqin limitlar sarflanadi.","Units that expire soonest are used first.")}</p>
+        <ul>{terms.topUps.map((pack,index) => {
+          const [,Icon,label] = extras.find(([key]) => key === pack.kind)!;
+          const left = number.format(pack.remaining), total = number.format(pack.units);
+          return <li data-tone={pack.kind} key={`${pack.kind}-${pack.expiresAt}-${index}`}>
+            <span className="subscription-extra-icon"><Icon aria-hidden="true"/></span>
+            <strong>{label}</strong>
+            <span>{text(`Осталось ${left} из ${total}`,`${total} tadan ${left} ta qoldi`,`${left} of ${total} left`)}</span>
+            <time dateTime={pack.expiresAt}>{text("До","Amal qilish muddati","Expires")} {paymentDate(pack.expiresAt,locale)} (UTC+5)</time>
+          </li>;
+        })}</ul>
+      </section>}
       {data.professional && <p className="subscription-profile"><BriefcaseBusiness aria-hidden="true" />{data.professional.status === "public_approved"
         ? text("Профиль опубликован", "Profil e’lon qilingan", "Professional profile published")
         : text("Профиль ещё не опубликован", "Profil hali e’lon qilinmagan", "Professional profile awaiting publication")}</p>}
@@ -209,12 +239,17 @@ function BillingWorkspace({locale,accountType,workspaceId}:{locale:PlatformLocal
       {canTopUp&&<p className="subscription-extra-note" id="pack-terms">
         {free?text("Разовая покупка без подписки.","Obunasiz bir martalik xarid.","One-time purchase. No subscription required.")
           :text("Разовая покупка без автопродления.","Avtomatik uzaytirilmaydigan bir martalik xarid.","Packs are one-time purchases.")}
-        {" "}{text("Пакеты действуют до","Paket muddati","Packs expire")} <time dateTime={terms.periodEnd}>{paymentDate(terms.periodEnd,locale)} (UTC+5)</time>.
+        {" "}{terms.planCode==="company" ? text("Каждый пакет действует один месяц с момента оплаты. Для использования нужен активный тариф компании.",
+          "Har bir paket to‘lovdan boshlab bir oy amal qiladi. Foydalanish uchun kompaniya tarifi faol bo‘lishi kerak.",
+          "Each pack lasts one month from payment. Your Company plan must be active to use it.")
+          : text("Каждый пакет действует один месяц с момента оплаты, даже если тариф изменится.",
+          "Har bir paket to‘lovdan boshlab bir oy amal qiladi, hatto tarif o‘zgarsa ham.",
+          "Each pack lasts one month from payment, even if you change plans.")}
       </p>}
       <dl className="subscription-extra-grid">{extras.map(([key, Icon, label]) => {
         const pack=subscriptionExtras[key];
         const price=money(pack.priceMinor);
-        const capped=free && key==="answers" && data.freeAnswerPackAvailable===false;
+        const capped=key==="answers" && data.answerPackAvailable===false;
         return <div key={key} data-tone={key}>
           <dt id={`pack-${key}`}><span className="subscription-extra-icon"><Icon aria-hidden="true" /></span>
             <span>{label}</span><strong>+{number.format(pack.units)}</strong>

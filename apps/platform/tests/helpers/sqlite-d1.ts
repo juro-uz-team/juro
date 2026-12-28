@@ -145,6 +145,12 @@ function createSqliteD1Fixture(lastMigrationIndex = Number.POSITIVE_INFINITY, lo
     sqlite.exec(readFileSync(new URL("../../postgres/0071-document-tool-inputs.sql", import.meta.url), "utf8").replaceAll("app.", ""));
     sqlite.exec(readFileSync(new URL("../../postgres/0084-click-free-top-ups.sql", import.meta.url), "utf8")
       .replace("SET search_path TO app,public;", ""));
+    // Rolling pack allocation is exercised against PostgreSQL. Legacy tests
+    // can supply balances through the same read interface.
+    sqlite.exec(`CREATE TABLE click_top_up_balances (
+      workspace_id TEXT, payment_id TEXT PRIMARY KEY, kind TEXT, units INTEGER,
+      remaining INTEGER, purchased_at TEXT, expires_at TEXT, by_period TEXT
+    )`);
   }
   const d1 = {
     prepare(sql: string) {

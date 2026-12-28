@@ -128,45 +128,46 @@ async function paidMonth(client: PoolClient, sale: Sale, now: Date) {
 }
 
 // The workspace is locked by both checkout and the callback. Recheck the
-// quoted window, membership, plan and any ceiling before crediting the pack.
+// plan and ceiling using the current allowance, even if it reset after quote.
 async function eligibleFreeTopUp(client: PoolClient, sale: Sale, now: Date) {
   if (!isTopUp(sale.item_type)) return false;
   const pack = subscriptionExtras[sale.item_type];
   if (sale.total_amount_minor !== pack.priceMinor) return false;
-  const {periodStart,periodEnd} = subscriptionPeriod(now);
+  const {periodStart} = subscriptionPeriod(now);
   const {rows:[row]} = await client.query(`SELECT w.type AS "workspaceType",s.provider,s.plan_code AS "planCode",s.status,
       s.started_at AS "startedAt",s.current_period_ends_at AS "currentPeriodEndsAt",v.entitlements_json AS "termsJson",
       (${aiAnswerCeilingQuery}) AS ceiling,
-      (SELECT COALESCE(sum(g.units),0) FROM click_free_top_ups g JOIN payments p ON p.id=g.payment_id
-        WHERE g.workspace_id=f.workspace_id AND g.period_start=f.period_start AND g.period_end=f.period_end
-          AND g.kind='answers' AND p.workspace_id=g.workspace_id AND p.status='settled') AS answers
+      (SELECT COALESCE(sum(COALESCE((g.by_period->>$5::text)::integer,0)
+        + CASE WHEN g.expires_at>$6 THEN g.remaining ELSE 0 END),0) FROM click_top_up_balances g
+        WHERE g.workspace_id=f.workspace_id AND g.kind='answers' AND g.purchased_at<=$6
+          AND g.expires_at>$5::text::timestamptz) AS answers
     FROM click_free_top_ups f JOIN workspaces w ON w.id=f.workspace_id
     LEFT JOIN subscriptions s ON s.workspace_id=f.workspace_id
     LEFT JOIN subscription_plan_versions v ON v.id=s.plan_version_id
     WHERE f.order_id=$1 AND f.workspace_id=$2 AND f.payment_id IS NULL AND f.kind=$3 AND f.units=$4
-      AND f.period_start=$5 AND f.period_end=$6
       AND NOT EXISTS (SELECT 1 FROM paid_subscription_months m
         LEFT JOIN click_renewals r ON r.workspace_id=m.workspace_id AND r.due_at=m.ends_at
-        WHERE m.workspace_id=f.workspace_id AND m.refunded_at IS NULL AND m.starts_at<=$7
-          AND GREATEST(m.ends_at,r.grace_until)>$7)`,
-    [sale.id,sale.workspace_id,sale.item_type,pack.units,periodStart,periodEnd,now]);
+        WHERE m.workspace_id=f.workspace_id AND m.refunded_at IS NULL AND m.starts_at<=$6
+          AND GREATEST(m.ends_at,r.grace_until)>$6)`,
+    [sale.id,sale.workspace_id,sale.item_type,pack.units,periodStart,now]);
   if (!row) return false;
   const terms = entitlementsOutsidePaidMonth(row,now);
   if (terms.planCode !== "free" || terms.readOnly) return false;
   return sale.item_type !== "answers" || canAddAnswerPack(terms.limits.answers + Number(row.answers),row.ceiling);
 }
 
-async function eligibleAdjustment(client: PoolClient, sale: Sale, now: Date) {
+async function eligibleAdjustment(client: PoolClient, sale: Sale, now: Date, prepared = false) {
   if (sale.free_top_up) return eligibleFreeTopUp(client,sale,now);
   const {rowCount} = await client.query(`SELECT 1 FROM click_subscription_adjustments a
     JOIN paid_subscription_months m ON m.payment_id=a.month_payment_id
-    WHERE a.order_id=$1 AND a.payment_id IS NULL AND m.workspace_id=$2 AND m.refunded_at IS NULL AND m.ends_at>$3
+    WHERE a.order_id=$1 AND a.payment_id IS NULL AND m.workspace_id=$2 AND m.refunded_at IS NULL
+      AND (m.ends_at>$3 OR ($4 AND a.kind<>'upgrade'))
       AND (a.kind<>'upgrade' OR a.prepaid_payment_id IS NOT DISTINCT FROM
         (SELECT payment_id FROM paid_subscription_months WHERE workspace_id=$2 AND refunded_at IS NULL AND starts_at>$3 ORDER BY starts_at LIMIT 1))
       AND (a.kind<>'upgrade' OR NOT EXISTS (
         SELECT 1 FROM click_effective_adjustments prior JOIN payments p ON p.id=prior.payment_id AND p.status='settled'
         WHERE prior.month_payment_id=a.month_payment_id AND prior.kind='upgrade'
-      ))`, [sale.id,sale.workspace_id,now.toISOString()]);
+      ))`, [sale.id,sale.workspace_id,now.toISOString(),prepared]);
   return Boolean(rowCount);
 }
 
@@ -323,7 +324,7 @@ export async function applyClickSubscriptionCallback(service: string, event: Cli
     const purchaserEligible = await ownerCanPurchase(client,sale);
     const month = purchaserEligible && sale.item_type === "SUBSCRIPTION_PERIOD" ? await paidMonth(client, sale, now) : null;
     const handoff = sale.item_type === "LAWYER_HANDOFF" ? await handoffTarget(client,sale) : null;
-    const adjustment = purchaserEligible && !["SUBSCRIPTION_PERIOD","LAWYER_HANDOFF","LEGAL_SERVICE"].includes(sale.item_type) && await eligibleAdjustment(client,sale,now);
+    const adjustment = purchaserEligible && !["SUBSCRIPTION_PERIOD","LAWYER_HANDOFF","LEGAL_SERVICE"].includes(sale.item_type) && await eligibleAdjustment(client,sale,now,true);
     const paymentId = randomUUID();
     if (month) {
       await client.query(`INSERT INTO subscriptions(id,workspace_id,provider,plan_code,plan_version_id,order_id,status,billing_period,started_at,current_period_ends_at,created_at,updated_at)

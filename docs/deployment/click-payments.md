@@ -20,9 +20,11 @@ CLICK is configured to issue advance receipts at payment for `juro.uz`, SPIC `10
 
 ## One-time top-ups
 
-With public CLICK checkout enabled, owners of writable Free workspaces can buy a pack directly from the usage screen. The quote fixes the workspace, price, units and end of the current Free allowance period. The display uses Tashkent time. The Free reset occurs at 00:00 UTC on the first day of each month. Packs bought during a Paid Month retain that month’s end date.
+With public CLICK checkout enabled, owners of writable Free, Starter, Advanced and Company workspaces can buy packs directly from the usage screen. The quote fixes the workspace, price and units and previews the expiry. Each pack expires one calendar month after successful payment, at the same local time in Tashkent. If the day is missing in the next month, use its last day. A January 31 payment expires on February 28 or February 29 in a leap year. The receipt and active pack list show the confirmed expiry.
 
-Use a hosted link or explicitly confirm one Saved Card charge. A Free purchase grants units only after settlement and creates no subscription, Paid Month or renewal consent. Each confirmed full refund removes that pack alone. A capture after the quoted window closes or the workspace loses eligibility goes to fulfilment review. Check the original order and payment before authorizing a return.
+The plan allowance and packs are spent in order of expiry, with the plan first on a tie. Each reservation records its allocation by payment. A released reservation returns units to the original pack with the same expiry. Only unused units carry over when allowances reset or plans change. An expired Company workspace stays read-only until renewed.
+
+Use a hosted link or explicitly confirm one Saved Card charge. A pack grants units only after settlement and creates no subscription, Paid Month or renewal consent. A plan reset between a valid Prepare and successful Complete does not shorten the pack. Check the original order, payment and pack-specific usage before authorizing a return. Each confirmed full refund removes that pack alone.
 
 ## Restricted acceptance
 

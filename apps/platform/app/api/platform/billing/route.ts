@@ -92,7 +92,7 @@ export const GET = withApiErrors(async function GET(request: Request) {
       .map(({code,id}) => [code,id]) ?? []),
     paymentSettings: settings,
     clickExtrasAvailable: clickScope === "public",
-    freeAnswerPackAvailable: canAddAnswerPack(entitlements.limits.answers,ceiling?.value),
+    answerPackAvailable: canAddAnswerPack(entitlements.limits.answers,ceiling?.value),
     openOrders: openOrders.results,
     entitlements,
     workspace,

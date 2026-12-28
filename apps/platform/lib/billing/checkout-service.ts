@@ -117,7 +117,7 @@ export async function readCheckoutOrder(
     const row = await db.prepare(`SELECT w.name AS workspaceName,COALESCE(q.prepaid_difference,0) AS difference,q.starts_at AS boundary,
       CASE WHEN f.order_id IS NOT NULL THEN 'free' ELSE (SELECT p.code FROM order_items i JOIN subscription_plan_versions v ON v.id=i.reference_id
         JOIN subscription_plans p ON p.id=v.plan_id WHERE i.order_id=q.order_id LIMIT 1) END AS plan,
-      COALESCE(f.period_end,h.ends_at) AS adjustmentEnd,m.ends_at AS latestEnd,m.anniversary
+      h.ends_at AS adjustmentEnd,m.ends_at AS latestEnd,m.anniversary
       FROM workspaces w LEFT JOIN click_subscription_adjustments a ON a.order_id=? LEFT JOIN click_term_quotes q ON q.order_id=?
       LEFT JOIN click_free_top_ups f ON f.order_id=? AND f.workspace_id=w.id
       LEFT JOIN paid_subscription_months h ON h.payment_id=a.month_payment_id
@@ -130,13 +130,16 @@ export async function readCheckoutOrder(
       order.prepaidDifference = row.difference;
       order.plan = row.plan;
       const startsAt = row.boundary ? new Date(row.boundary) : quotedAt;
-      delivery = {workspaceName:row.workspaceName,through:row.adjustmentEnd ? new Date(row.adjustmentEnd).toISOString()
-        : (itemsResult.results[0] as {itemType:string} | undefined)?.itemType === "SUBSCRIPTION_PERIOD"
+      const itemType = (itemsResult.results[0] as {itemType:string} | undefined)?.itemType;
+      const pack = isTopUp(itemType ?? "");
+      delivery = {workspaceName:row.workspaceName,through:pack ? subscriptionPeriod(quotedAt,quotedAt.toISOString()).periodEnd
+        : row.adjustmentEnd ? new Date(row.adjustmentEnd).toISOString()
+        : itemType === "SUBSCRIPTION_PERIOD"
           ? subscriptionPeriod(startsAt,startsAt === quotedAt ? quotedAt.toISOString() : new Date(row.anniversary!).toISOString()).periodEnd
           : null};
       if (order.orderType === "SUBSCRIPTION" &&
         (order.status === "ACTIVE" || order.providerStatus === "refunded" || order.providerStatus === "fulfilment_review")) {
-        const settled = await db.prepare(`SELECT t.payment_id AS paymentId,COALESCE(pack.period_end,prepaid.ends_at,term.ends_at) AS paidThrough,
+        const settled = await db.prepare(`SELECT t.payment_id AS paymentId,COALESCE(pack.expires_at,prepaid.ends_at,term.ends_at) AS paidThrough,
           c.service_id AS serviceId,r.refunded_at AS refundedAt,
           (SELECT COALESCE(sum(amount_minor),0)::int FROM click_finance_returns
             WHERE payment_id=t.payment_id) AS partialRefundMinor,
@@ -148,11 +151,11 @@ export async function readCheckoutOrder(
           LEFT JOIN click_refund_requests r ON r.payment_id=t.payment_id AND r.status='refunded'
           LEFT JOIN click_shop_payments c ON c.payment_attempt_id=t.id
           LEFT JOIN click_subscription_adjustments a ON a.payment_id=t.payment_id
-          LEFT JOIN click_free_top_ups pack ON pack.payment_id=t.payment_id AND pack.order_id=t.order_id
+          LEFT JOIN click_top_up_grants pack ON pack.payment_id=t.payment_id AND pack.order_id=t.order_id
           LEFT JOIN paid_subscription_months term ON term.payment_id=COALESCE(a.month_payment_id,t.payment_id)
           LEFT JOIN paid_subscription_months prepaid ON prepaid.payment_id=a.prepaid_payment_id AND prepaid.refunded_at IS NULL
           WHERE t.order_id=? AND t.provider='click' AND t.payment_id IS NOT NULL
-            AND (term.refunded_at IS NULL OR r.refunded_at IS NOT NULL)
+            AND (pack.payment_id IS NOT NULL OR term.refunded_at IS NULL OR r.refunded_at IS NOT NULL)
           LIMIT 1`).bind(order.id).first<{paymentId:string;paidThrough:Date|null;receiptAvailable:boolean;serviceId:string;
             refundedAt:Date|null;partialRefundMinor:number;refundReceiptAvailable:boolean}>();
         if (settled) {
@@ -160,6 +163,7 @@ export async function readCheckoutOrder(
           if (settled.partialRefundMinor>0) delivery.partialRefundMinor = settled.partialRefundMinor;
           if (settled.refundedAt) delivery.refundedAt = new Date(settled.refundedAt).toISOString();
           else if (settled.paidThrough) delivery.paidThrough = new Date(settled.paidThrough).toISOString();
+          if (pack) delivery.through = delivery.paidThrough ?? null;
           delivery.receiptAvailable = Boolean(settled.receiptAvailable);
           delivery.refundReceiptAvailable = Boolean(settled.refundReceiptAvailable);
           delivery.advanceReceipt = clickAdvanceReceipt(settled.serviceId,order.orderType);
@@ -304,12 +308,12 @@ export async function createSubscriptionCheckout(
     if (!owner || freeTerms.planCode !== "free" || freeTerms.readOnly) {
       throw new BillingDomainError("PLAN_UNAVAILABLE",409,"No eligible Free allowance.");
     }
-    if (freeTopUp === "answers") {
-      const ceiling = await db.prepare(aiAnswerCeilingQuery).first<{value:string}>();
-      if (!canAddAnswerPack(freeTerms.limits.answers,ceiling?.value))
-        throw new BillingDomainError("PLAN_UNAVAILABLE",409,"This pack exceeds the answer limit.");
-    }
-    expiresAt = [expiresAt,freeTerms.periodEnd].sort()[0]!;
+  }
+  if (orderItemType === "answers") {
+    const terms = freeTerms ?? await workspaceEntitlements(db,actor.workspaceId,now);
+    const ceiling = await db.prepare(aiAnswerCeilingQuery).first<{value:string}>();
+    if (!canAddAnswerPack(terms.limits.answers,ceiling?.value))
+      throw new BillingDomainError("PLAN_UNAVAILABLE",409,"This pack exceeds the answer limit.");
   }
   if (kind) {
     if (input.provider !== "click") throw new BillingDomainError("PLAN_UNAVAILABLE",404,"Checkout unavailable.");

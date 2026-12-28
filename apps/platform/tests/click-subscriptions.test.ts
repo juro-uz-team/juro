@@ -197,7 +197,7 @@ test("CLICK captures each paid month once, retains the anniversary and permits a
     assert.equal(next.delivery?.through,"2027-03-31T07:00:00.000Z");
     const topup = await createSubscriptionCheckout(db,actor,{requestId:randomUUID(),planVersionId,provider:"click",adjustment:"answers"},renewalDay);
     assert.equal(topup.order.totalAmountMinor,1_500_000);
-    assert.equal(topup.delivery?.through,"2027-02-28T07:00:00.000Z");
+    assert.equal(topup.delivery?.through,"2027-03-25T07:00:00.000Z");
     const url = await startClickSubscription({...actor,orderId:String(topup.order.id),returnUrl:"https://app.example.invalid/order"},
       {merchantId:"7",serviceId:"11"},renewalDay,run);
     const extra = {error:0 as const,reference:new URL(url).searchParams.get("transaction_param")!,amountMinor:1_500_000,
@@ -207,6 +207,10 @@ test("CLICK captures each paid month once, retains the anniversary and permits a
     assert.ok("merchant_prepare_id" in prepared);
     assert.equal((await applyClickSubscriptionCallback("11",{...extra,prepareId:Number(prepared.merchant_prepare_id)},"complete",renewalDay,run)).error,0);
     assert.equal((await workspaceEntitlements(db,workspaceId,renewalDay)).limits.answers,200);
+    const afterDowngrade = await workspaceEntitlements(db,workspaceId,new Date("2027-03-01T07:00:00.000Z"));
+    assert.equal(afterDowngrade.planCode,"free");
+    assert.equal(afterDowngrade.limits.answers,120);
+    assert.equal((await workspaceEntitlements(db,workspaceId,new Date("2027-03-25T07:00:00.000Z"))).limits.answers,20);
     const topupPaymentId = await db.prepare("SELECT payment_id FROM payment_attempts WHERE order_id=?")
       .bind(topup.order.id).first<string>("payment_id");
     assert.ok(topupPaymentId);
@@ -225,7 +229,7 @@ test("CLICK captures each paid month once, retains the anniversary and permits a
     const evidence = (await clickRefundReviews(sql => client.query(sql))).find(row => row.id === topupPaymentId);
     assert.equal(evidence?.request_reason,topupRefund.message);
     assert.equal(Number(evidence?.adjustment_units),100);
-    assert.equal(Number(evidence?.pages_used),20);
+    assert.equal(Number(evidence?.pages_used),0);
 
     const caseId = randomUUID();
     await client.query(`INSERT INTO cases(id,workspace_id,owner_user_id,account_type,locale,title,legal_area,status,current_revision,created_at,updated_at)

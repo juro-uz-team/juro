@@ -378,7 +378,30 @@ html[data-theme=dark] :is(.billing-error,.demo-payment-status.failed,.demo-payme
 
 .subscription-page .subscription-extras { padding: clamp(12px, 2.1cqi, 24px); background: linear-gradient(145deg, var(--surface-brand), var(--surface-raised) 80%); }
 .subscription-extras p.subscription-extra-note { margin-top: -8px; color: var(--text-secondary); font-size: .92rem; line-height: 1.55; }
-.subscription-extra-note time { display: inline-block; max-inline-size: 100%; font-weight: 650; color: var(--text-primary); }
+.subscription-active-packs { padding: 0 clamp(12px, 2.1cqi, 20px) 18px; }
+.subscription-active-packs h2 { font: 750 1.05rem/1.45 var(--sans); color: var(--text-primary); }
+.subscription-active-packs p { margin-block: 3px 12px; color: var(--text-secondary); font-size: .86rem; }
+.subscription-active-packs ul { display: grid; gap: 8px; list-style: none; padding: 0; margin: 0; }
+.subscription-active-packs li {
+  display: grid;
+  grid-template-columns: auto minmax(0, 1fr) minmax(0, .8fr) minmax(0, 1.3fr);
+  align-items: center;
+  gap: 4px 12px;
+  padding: 12px;
+  background: var(--tone-tint);
+  border: 1px solid var(--tone-border);
+  border-radius: 12px;
+  color: var(--text-primary);
+  font-size: .9rem;
+  font-variant-numeric: tabular-nums;
+}
+.subscription-active-packs :is(strong,.subscription-extra-icon) { color: var(--tone-ink); }
+.subscription-active-packs time { color: var(--text-secondary); font-size: .85rem; text-align: end; }
+@container (width < 48rem) {
+  .subscription-active-packs li { grid-template-columns: auto minmax(0,1fr); }
+  .subscription-active-packs .subscription-extra-icon { grid-row: 1/4; align-self: start; }
+  .subscription-active-packs time { text-align: start; }
+}
 .subscription-extra-grid { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 12px; }
 .subscription-extra-grid > div { display: grid; grid-template-columns: minmax(0,1fr); grid-template-rows: 1fr auto; gap: 16px; min-inline-size: 0; padding: clamp(12px, 1.25cqi, 18px); border: 1px solid var(--tone-border); border-radius: 16px; background: var(--tone-tint); }
 .subscription-extra-grid dt { display: grid; grid-template-columns: auto minmax(0,1fr) auto; align-items: center; gap: 10px; color: var(--tone-ink); font-size: .95rem; font-weight: 750; line-height: 1.35; overflow-wrap: anywhere; }

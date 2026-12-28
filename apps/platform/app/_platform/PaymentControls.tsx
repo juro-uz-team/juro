@@ -98,9 +98,11 @@ export function CheckoutPayment({locale,workspaceId,settings,refresh,total,throu
     <div className="pay-price">
       <span>{t("К оплате сегодня","Bugungi to‘lov","Due today")}</span>
       <strong>{paymentMoney(total,locale)}</strong>
-      {displayThrough&&<span><CalendarDays size={15}/>{pack?t("Пакет действует до","Paket muddati","Pack expires"):t("До","Amal qiladi","Through")} <time dateTime={displayThrough}>{paymentDate(displayThrough,locale)} (UTC+5)</time></span>}
+      {pack&&<span><CalendarDays size={15}/>{t("Один месяц с момента оплаты","To‘lovdan boshlab bir oy","One month from payment")}</span>}
+      {displayThrough&&<span>{!pack&&<CalendarDays size={15}/>}{pack?t("Ориентировочно до","Taxminiy tugash sanasi","Estimated expiry"):t("До","Amal qiladi","Through")} <time dateTime={displayThrough}>{paymentDate(displayThrough,locale)} (UTC+5)</time></span>}
       {pack&&<span>{plan==="free"
         ?t("Разовая покупка. Тариф останется бесплатным.","Bir martalik xarid. Tarif bepul qoladi.","One-time purchase. You’ll stay on Free.")
+        :plan==="company"?t("Разовая покупка. Для использования нужен активный тариф компании.","Bir martalik xarid. Kompaniya tarifi faol bo‘lishi kerak.","One-time purchase. An active Company plan is required to use this pack.")
         :t("Разовая покупка. Условия продления не изменятся.","Bir martalik xarid. Uzaytirish shartlari o‘zgarmaydi.","One-time purchase. Your renewal stays the same.")}</span>}
       {prepaid>0&&<dl className="pay-breakdown">
         <dt>{t("Остаток месяца","Oy oxirigacha","Rest of this month")}</dt><dd>{paymentMoney(total-prepaid,locale)}</dd>

@@ -9,6 +9,8 @@ export type WorkspaceEntitlements = {
   subscriptionStatus: string | null;
   version: number | null;
   aiAnswerCyclesMonthly: number;
+  topUpCredits?: Partial<Record<TopUpKind, number>>;
+  topUps?: {kind:TopUpKind; units:number; remaining:number; expiresAt:string}[];
   limits: PlanLimits;
   periodStart: string;
   periodEnd: string;
@@ -34,7 +36,7 @@ export function canAddAnswerPack(answers: number, ceiling: string | null | undef
   return effectiveAiAnswerLimit(total, ceiling) === total;
 }
 
-export type AnswerPeriod = Pick<WorkspaceEntitlements, "periodStart" | "periodEnd" | "pooled" | "readOnly">;
+export type AnswerPeriod = Pick<WorkspaceEntitlements, "periodStart" | "periodEnd" | "pooled" | "readOnly" | "topUpCredits">;
 
 type SubscriptionEvidence = {
   planCode: string;
@@ -136,7 +138,7 @@ export function entitlementsOutsidePaidMonth(row: WorkspaceSubscription | null, 
   return entitlementsForSubscription(evidence,now,row?.workspaceType === "business");
 }
 
-export async function workspaceEntitlements(
+async function planEntitlements(
   db: SqlDatabase,
   workspaceId: string,
   now = new Date(),
@@ -160,10 +162,9 @@ export async function workspaceEntitlements(
       ORDER BY m.starts_at DESC LIMIT 1`).bind(workspaceId,now.toISOString(),now.toISOString())
       .first<Pick<SubscriptionEvidence,"planCode"|"planVersion"|"termsJson"|"startedAt"|"currentPeriodEndsAt"> & {paymentId:string;monthStart:Date;monthEnd:Date;graceEnd:Date|null}>();
     if (month) {
-      const { results } = await db.prepare(`SELECT a.kind,a.units,a.limits_json AS limitsJson FROM click_effective_adjustments a
-        JOIN payments p ON p.id=a.payment_id AND p.status='settled' WHERE a.month_payment_id=?`).bind(month.paymentId)
-        .all<{kind:"answers"|"drafts"|"pages"|"upgrade";units:number;limitsJson:string|null}>();
-      const upgrade = results.find(value => value.kind === "upgrade");
+      const upgrade = await db.prepare(`SELECT a.limits_json AS limitsJson FROM click_effective_adjustments a
+        JOIN payments p ON p.id=a.payment_id AND p.status='settled' WHERE a.month_payment_id=? AND a.kind='upgrade'`)
+        .bind(month.paymentId).first<{limitsJson:string|null}>();
       const evidence = upgrade?.limitsJson ? {...month,planCode:"advanced",termsJson:JSON.stringify({access:"advanced",limits:JSON.parse(upgrade.limitsJson)})} : month;
       const grace = new Date(month.monthEnd) <= now;
       const terms = entitlementsForSubscription({...row,...evidence},grace ? new Date(new Date(month.monthEnd).getTime()-1) : now,row.workspaceType === "business");
@@ -171,26 +172,42 @@ export async function workspaceEntitlements(
         terms.periodStart = new Date(month.monthStart).toISOString();
         terms.periodEnd = new Date(month.graceEnd!).toISOString();
       }
-      const limits = {...terms.limits};
-      for (const credit of results) {
-        if (!grace && credit.kind !== "upgrade") limits[credit.kind] += credit.units;
-      }
-      return {...terms,limits,aiAnswerCyclesMonthly:limits.answers};
+      return terms;
     }
   }
-  const terms = entitlementsOutsidePaidMonth(row,now);
-  if (terms.planCode !== "free" || terms.readOnly) return terms;
+  return entitlementsOutsidePaidMonth(row,now);
+}
 
-  const {results} = await db.prepare(`SELECT f.kind,sum(f.units) AS units
-    FROM click_free_top_ups f JOIN payments p ON p.id=f.payment_id AND p.workspace_id=f.workspace_id
-    WHERE f.workspace_id=? AND f.period_start=? AND f.period_end=?
-      AND p.status='settled' AND p.created_at<=?
-    GROUP BY f.kind`).bind(workspaceId,terms.periodStart,terms.periodEnd,now.toISOString())
-    .all<{kind:TopUpKind;units:number}>();
+export async function workspaceEntitlements(
+  db: SqlDatabase,
+  workspaceId: string,
+  now = new Date(),
+): Promise<WorkspaceEntitlements> {
+  const terms = await planEntitlements(db,workspaceId,now);
+  const {results} = await db.prepare(`SELECT kind,units,remaining,expires_at AS expiresAt,
+      COALESCE(CAST(by_period->>CAST(? AS text) AS integer),0) AS covered
+    FROM click_top_up_balances
+    WHERE workspace_id=? AND purchased_at<=? AND expires_at>?
+    ORDER BY expires_at,payment_id`).bind(terms.periodStart,workspaceId,now.toISOString(),terms.periodStart)
+    .all<{kind:TopUpKind;units:number;remaining:number;expiresAt:Date;covered:number}>();
   if (!results.length) return terms;
   const limits = {...terms.limits};
-  for (const pack of results) limits[pack.kind] += Number(pack.units);
-  return {...terms,limits,aiAnswerCyclesMonthly:limits.answers};
+  const topUpCredits: NonNullable<WorkspaceEntitlements["topUpCredits"]> = {};
+  const topUps: NonNullable<WorkspaceEntitlements["topUps"]> = [];
+  for (const {kind,units,remaining,expiresAt,covered} of results) {
+    const expiry = new Date(expiresAt);
+    const available = expiry > now ? remaining : 0;
+    // The usage meter includes every operation in this period. Keep already
+    // covered operations in its denominator even after their pack expires.
+    const credit = covered + available;
+    if (!credit) continue;
+    limits[kind] += credit;
+    topUpCredits[kind] = (topUpCredits[kind] ?? 0) + credit;
+    if (available > 0) topUps.push({kind,units,remaining:available,expiresAt:expiry.toISOString()});
+  }
+  if (terms.readOnly) return topUps.length ? {...terms,topUps} : terms;
+  if (!Object.keys(topUpCredits).length) return terms;
+  return {...terms,limits,aiAnswerCyclesMonthly:limits.answers,topUpCredits,topUps};
 }
 
 export function resolveAiAnswerCycleLimit(

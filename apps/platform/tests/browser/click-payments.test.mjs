@@ -93,6 +93,7 @@ async function fits(page) {
   const clipped=await page.evaluate(()=>[document.documentElement,...document.querySelectorAll(
     ".payment-entry,.payment-entry-actions,.payment-history,.payment-facts,.payment-next,.payment-invoice bdi,.pay-stack,.pay-panel,.pay-option,.pay-price,"+
     ".pay-link-top,.pay-fields,.pay-field,.pay-digits,.pay-valid,.pay-link input,"+
+    ".subscription-active-packs,.subscription-active-packs li,.subscription-active-packs time,"+
     ".subscription-extras,.subscription-extra-grid,.subscription-extra-grid dt,.subscription-extra-grid button"
   )].filter(el=>el.scrollWidth>el.clientWidth+1).map(el=>el.className||el.tagName));
   assert.deepEqual(clipped,[]);
@@ -231,7 +232,9 @@ test("Free owners can buy each clearly priced pack without a subscription or ren
     assert.ok((await packs.boundingBox()).y < (await page.locator(".subscription-catalogue").boundingBox()).y);
     assert.match(await button.textContent(),action);
     assert.ok((await button.boundingBox()).height>=44);
-    assert.equal(await packs.locator("time").getAttribute("datetime"),due);
+    const lifetime=/один месяц с момента оплаты|to‘lovdan boshlab bir oy|one month from payment/i;
+    assert.match(await packs.locator("#pack-terms").innerText(),lifetime);
+    assert.equal(await packs.locator("#pack-terms time").count(),0);
     await fits(page);
     await button.focus();
     await page.keyboard.press("Enter");
@@ -241,6 +244,7 @@ test("Free owners can buy each clearly priced pack without a subscription or ren
     assert.equal(posts[0].path,"/api/checkout/create");
     assert.deepEqual(posts[0].body,{freeTopUp:kind,locale,workspaceId:"private-workspace",requestId:posts[0].body.requestId});
     assert.match(await modal.locator(".pay-price").textContent(),notice);
+    assert.match(await modal.locator(".pay-price").textContent(),lifetime);
     assert.equal(await modal.locator(".pay-price time").getAttribute("datetime"),due);
     assert.equal(await modal.locator('input[type="checkbox"],[role="switch"]').count(),0);
     await fits(page);
@@ -261,7 +265,33 @@ test("Free owners can buy each clearly priced pack without a subscription or ren
   }
 });
 
-test("pack availability explains restrictions and paid buyers still use their paid month",async t=>{
+test("pack balances show each remaining amount and expiry independently of the plan reset",async t=>{
+  for (const [locale,theme,width,heading] of [
+    ["ru","dark",1440,"Активные пакеты"],["uz","light",320,"Faol paketlar"],["en","dark",390,"Active packs"],
+  ]) {
+    const data=billingView();
+    data.entitlements.topUps=[
+      {kind:"answers",units:100,remaining:72,expiresAt:"2027-01-08T05:30:00Z"},
+      {kind:"drafts",units:5,remaining:3,expiresAt:"2027-01-12T11:45:00Z"},
+      {kind:"answers",units:100,remaining:100,expiresAt:"2027-01-29T12:11:35Z"},
+    ];
+    const page=await view(t,"billing",data,{locale,theme,width});
+    const section=page.getByRole("region",{name:heading});
+    await section.waitFor();
+    const rows=section.getByRole("listitem");
+    assert.equal(await rows.count(),3);
+    for(const [index,pack] of data.entitlements.topUps.entries()) {
+      const row=rows.nth(index);
+      assert.equal(await row.getAttribute("data-tone"),pack.kind);
+      assert.ok((await row.innerText()).includes(String(pack.remaining)));
+      assert.equal(await row.locator("time").getAttribute("datetime"),pack.expiresAt);
+      assert.match(await row.locator("time").innerText(),/UTC\+5/);
+    }
+    await fits(page);
+  }
+});
+
+test("pack availability explains restrictions and paid buyers use their plan version",async t=>{
   for (const [role,enabled,readOnly,reason] of [
     ["member",false,false,/workspace owner/],["owner",false,false,/unavailable/],["owner",true,true,/Renew your plan/],
   ]) {
@@ -269,16 +299,25 @@ test("pack availability explains restrictions and paid buyers still use their pa
     data.workspace.role=role;
     data.clickExtrasAvailable=enabled;
     data.entitlements.readOnly=readOnly;
+    if (readOnly) {
+      data.workspace.type="business";
+      data.entitlements.topUps=[{kind:"pages",units:50,remaining:17,expiresAt:due}];
+    }
     const page=await view(t,"billing",data,{locale:"en",width:320});
     const panel=page.locator(".subscription-extras");
     await panel.waitFor();
     assert.equal(await panel.getByRole("button").count(),0);
     assert.match(await panel.innerText(),reason);
+    if (readOnly) {
+      const packs=page.getByRole("region",{name:"Your packs"});
+      assert.match(await packs.innerText(),/Renew your plan to use the remaining units/);
+      assert.match(await packs.innerText(),/17 of 50 left/);
+    }
     await fits(page);
   }
   const data=billingView();
   data.clickExtrasAvailable=true;
-  data.freeAnswerPackAvailable=false;
+  data.answerPackAvailable=false;
   const capped=await view(t,"billing",data,{locale:"en",width:320});
   await capped.locator(".subscription-extras").waitFor();
   assert.equal(await capped.locator(".subscription-extras button").count(),2);

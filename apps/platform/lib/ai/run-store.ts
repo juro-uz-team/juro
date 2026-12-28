@@ -96,9 +96,12 @@ export async function reserveAiRun(input: ReserveInput): Promise<AiRunReservatio
   const configured=await input.db.prepare(aiAnswerCeilingQuery).first<{value:string}>();
   const planLimit = input.monthlyLimit === undefined ? FREE_MONTHLY_CYCLES : input.monthlyLimit;
   const limit = input.answerPeriod?.readOnly ? 0 : effectiveAiAnswerLimit(planLimit, configured?.value);
+  const credit = input.answerPeriod?.topUpCredits?.answers ?? 0;
+  const allocate = feature === CHAT_FEATURE && credit > 0 && planLimit !== null && !input.answerPeriod?.readOnly;
   const results = await input.db.batch([
-    ...(input.answerPeriod ? [input.db.prepare("SELECT pg_advisory_xact_lock(hashtextextended(?,0))")
-      .bind(`answer-allowance:${input.workspaceId}:${pooled ? "" : input.userId}:${periodStart}`)] : []),
+    // One pack can span two allowance periods. Serialize claims across the boundary.
+    ...(input.answerPeriod ? [input.db.prepare("SELECT pg_advisory_xact_lock(hashtextextended(?,0)) FROM workspaces WHERE id=? FOR SHARE")
+      .bind(`answer-allowance:${input.workspaceId}`,input.workspaceId)] : []),
     input.db.prepare(
       `INSERT INTO ai_runs
         (id,workspace_id,user_id,conversation_id,request_message_id,response_message_id,idempotency_key,
@@ -116,16 +119,20 @@ export async function reserveAiRun(input: ReserveInput): Promise<AiRunReservatio
       `INSERT INTO ai_usage_ledger
         (id,workspace_id,user_id,ai_run_id,idempotency_key,feature,period_start,period_end,units,status,
          provider,model,input_tokens,output_tokens,cached_input_tokens,estimated_cost_microusd,
-         released_at,consumed_at,created_at,updated_at)
+         released_at,consumed_at,created_at,updated_at${allocate ? ",top_up_spend" : ""})
        SELECT ?,?,?,?,?,?,?,?,1,'reserved',?,?,0,0,0,NULL,NULL,NULL,?,?
-       WHERE (? IS NULL OR
+       ${allocate ? `,NULLIF(claim.spend,'{}'::jsonb)
+         FROM top_up_allocation(?,'answers',?,?,?,?,?,?,1) AS claim(spend)
+         WHERE claim.spend IS NOT NULL` : `WHERE (? IS NULL OR
               (SELECT COALESCE(SUM(units),0) FROM ai_usage_ledger
                WHERE workspace_id=? AND (?=1 OR user_id=?) AND feature=? AND period_start=?
-                 AND status IN ('reserved','consumed')) < ?)`,
+                 AND status IN ('reserved','consumed')) < ?)`}`,
     ).bind(
       ledgerId, input.workspaceId, input.userId, runId, input.idempotencyKey, feature,
       periodStart, periodEnd, input.provider, input.model, now, now,
-      limit, input.workspaceId, Number(pooled), input.userId, feature, periodStart, limit,
+      ...(allocate
+        ? [input.workspaceId,input.userId,pooled,periodStart,periodEnd,planLimit-credit,limit]
+        : [limit,input.workspaceId,Number(pooled),input.userId,feature,periodStart,limit]),
     ),
   ]);
   const [runResult, ledgerResult] = results.slice(-2);
