@@ -1,5 +1,6 @@
 import { z } from "zod";
 import { consentSchema } from "./click-consent";
+import { topUpKinds } from "../../config/pricing";
 
 import { DEMO_PAYMENT_ACTIONS, DEMO_PAYMENT_FLOW_TYPES } from "./demo-payments";
 
@@ -15,13 +16,19 @@ export const billingPlanSelectionSchema = z.object({
   locale: billingLocaleSchema,
 }).strict();
 
-export const checkoutCreateSchema = z.object({
+const checkoutRequest = z.object({
   requestId: z.uuid(),
-  planVersionId: z.uuid(),
-  adjustment: z.enum(["upgrade", "answers", "drafts", "pages"]).optional(),
   locale: billingLocaleSchema,
-  workspaceId: z.string().regex(/^[A-Za-z0-9_-]{3,128}$/).optional(),
+  workspaceId: z.string().regex(/^[A-Za-z0-9_-]{3,128}$/),
 }).strict();
+
+export const checkoutCreateSchema = z.union([
+  checkoutRequest.extend({ freeTopUp: z.enum(topUpKinds) }),
+  checkoutRequest.partial({ workspaceId: true }).extend({
+    planVersionId: z.uuid(),
+    adjustment: z.enum(["upgrade", ...topUpKinds]).optional(),
+  }),
+]);
 
 export const checkoutConfirmSchema = z.object({
   requestId: z.uuid(),

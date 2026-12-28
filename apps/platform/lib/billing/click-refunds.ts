@@ -18,27 +18,28 @@ export async function clickRefundReviews(query: (sql:string) => Promise<{rows:Qu
         ORDER BY (m.id=('click-refund:'||p.id)) DESC,m.created_at,m.id LIMIT 1) AS request_reason,
       handoff.grant_id IS NOT NULL AS handoff_delivered,
       jsonb_array_length(handoff.document_ids) AS handoff_documents,
-      adjustment.kind AS adjustment_kind,adjustment.units AS adjustment_units,
+      COALESCE(pack.kind,adjustment.kind) AS adjustment_kind,COALESCE(pack.units,adjustment.units) AS adjustment_units,
       (SELECT status FROM settlement_allocations s WHERE s.order_id=o.id AND s.allocation_type='LEGAL_SERVICE' LIMIT 1) AS settlement_status,
       (SELECT p.status FROM legal_service_proposals p JOIN order_items i ON i.reference_id=p.id
         WHERE i.order_id=o.id AND i.item_type='LEGAL_SERVICE' LIMIT 1) AS proposal_status,
-      term.starts_at AS term_start,term.ends_at AS term_end,
+      COALESCE(pack.period_start,term.starts_at) AS term_start,COALESCE(pack.period_end,term.ends_at) AS term_end,
       answer_usage.used AS answers_used,document_usage.drafts AS drafts_used,document_usage.pages AS pages_used
     FROM recent r JOIN payments p ON p.id=r.payment_id
     JOIN payment_attempts a ON a.payment_id=p.id AND a.provider='click' JOIN marketplace_orders o ON o.id=a.order_id
     JOIN click_shop_payments c ON c.payment_attempt_id=a.id
     LEFT JOIN click_handoff_orders handoff ON handoff.order_id=o.id
     LEFT JOIN click_subscription_adjustments adjustment ON adjustment.payment_id=p.id
+    LEFT JOIN click_free_top_ups pack ON pack.payment_id=p.id AND pack.order_id=o.id
     LEFT JOIN paid_subscription_months term ON term.payment_id=COALESCE(adjustment.month_payment_id,p.id)
     LEFT JOIN LATERAL (SELECT coalesce(sum(units),0) AS used FROM ai_usage_ledger
-       WHERE workspace_id=o.workspace_id AND period_start=to_char(term.starts_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+       WHERE workspace_id=o.workspace_id AND period_start=to_char(COALESCE(pack.period_start,term.starts_at) AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
          AND (o.customer_user_id=user_id OR EXISTS(SELECT 1 FROM workspaces w WHERE w.id=o.workspace_id AND w.type='business'))
-         AND feature='legal_chat' AND status='consumed') answer_usage ON term.payment_id IS NOT NULL
+         AND feature='legal_chat' AND status='consumed') answer_usage ON term.payment_id IS NOT NULL OR pack.payment_id IS NOT NULL
     LEFT JOIN LATERAL (SELECT coalesce(sum(units) FILTER(WHERE metric='drafts'),0) AS drafts,
        coalesce(sum(units) FILTER(WHERE metric='pages'),0) AS pages FROM subscription_usage
-       WHERE workspace_id=o.workspace_id AND period_start=to_char(term.starts_at AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
+       WHERE workspace_id=o.workspace_id AND period_start=to_char(COALESCE(pack.period_start,term.starts_at) AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"')
          AND (o.customer_user_id=user_id OR EXISTS(SELECT 1 FROM workspaces w WHERE w.id=o.workspace_id AND w.type='business'))
-         AND status='consumed') document_usage ON term.payment_id IS NOT NULL
+         AND status='consumed') document_usage ON term.payment_id IS NOT NULL OR pack.payment_id IS NOT NULL
     ORDER BY CASE r.status WHEN 'requested' THEN 0 WHEN 'review' THEN 1 ELSE 2 END,r.ticket_created_at DESC,r.payment_id`)).rows;
 }
 

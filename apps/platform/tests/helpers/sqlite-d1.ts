@@ -143,6 +143,8 @@ function createSqliteD1Fixture(lastMigrationIndex = Number.POSITIVE_INFINITY, lo
     projectControlCenter(sqlite);
     projectCompanyCaseAccess(sqlite);
     sqlite.exec(readFileSync(new URL("../../postgres/0071-document-tool-inputs.sql", import.meta.url), "utf8").replaceAll("app.", ""));
+    sqlite.exec(readFileSync(new URL("../../postgres/0084-click-free-top-ups.sql", import.meta.url), "utf8")
+      .replace("SET search_path TO app,public;", ""));
   }
   const d1 = {
     prepare(sql: string) {

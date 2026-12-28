@@ -18,6 +18,12 @@ Enter statement amounts in tiyin. Finance compares payouts with each order’s o
 
 CLICK is configured to issue advance receipts at payment for `juro.uz`, SPIC `10305008002000000` and package code `1514296`. Keep item submission off. JURO skips the separate sale submission and automatic QR lookup for these advances. Verify the receipt on a real approved payment and review the final sale and returns with accounting in Soliq at month end. The monthly table is for reconciliation only. If the issuer, tax treatment or product codes change, review the service configuration and [item submission requirements](https://docs.click.uz/merchant-api/fiscalization) before taking payments under the new terms.
 
+## One-time top-ups
+
+With public CLICK checkout enabled, owners of writable Free workspaces can buy a pack directly from the usage screen. The quote fixes the workspace, price, units and end of the current Free allowance period. The display uses Tashkent time. The Free reset occurs at 00:00 UTC on the first day of each month. Packs bought during a Paid Month retain that month’s end date.
+
+Use a hosted link or explicitly confirm one Saved Card charge. A Free purchase grants units only after settlement and creates no subscription, Paid Month or renewal consent. Each confirmed full refund removes that pack alone. A capture after the quoted window closes or the workspace loses eligibility goes to fulfilment review. Check the original order and payment before authorizing a return.
+
 ## Restricted acceptance
 
 Keep public sales off. With valid credentials, an empty form POST to each callback must return HTTP 200 with input error `-8`. Missing credentials produce HTTP 503 with error `-7`. Neither response establishes that CLICK signed an actual payment. A Merchant API error on a status lookup leaves the payment unresolved.

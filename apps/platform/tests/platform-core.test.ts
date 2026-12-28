@@ -1141,7 +1141,7 @@ test("verified legal retrieval includes official metadata in exact lexical match
   assert.doesNotMatch(source, /lower\(\$\{field\}\) LIKE/);
 });
 
-test("billing exposes only the gated Payment foundation and never treats credentials as payment success", async () => {
+test("billing gates CLICK checkout by workspace and never treats credentials as payment success", async () => {
   const [provider, foundation, client, createRoute] = await Promise.all([
     readFile(new URL("../lib/billing/provider.ts", import.meta.url), "utf8"),
     readFile(new URL("../lib/billing/foundation.ts", import.meta.url), "utf8"),
@@ -1153,7 +1153,9 @@ test("billing exposes only the gated Payment foundation and never treats credent
   assert.match(foundation, /PAYMENT_PRODUCTION_APPROVED/);
   assert.match(foundation, /sandboxEnabled: false/);
   assert.match(client, /Plan purchases and renewals are currently unavailable/);
-  assert.doesNotMatch(client, /api\/checkout\/create/);
+  assert.match(client, /workspace\.role === "owner" && data\.clickExtrasAvailable/);
+  assert.match(createRoute, /"freeTopUp" in parsed\.data && scope !== "public"/);
+  assert.match(createRoute, /workspace\.role !== "owner" \|\| !parsed\.data\.workspaceId/);
   assert.match(createRoute, /paymentFoundationStatus/);
   assert.doesNotMatch(client, /data\.provider\.configured/);
   assert.doesNotMatch(client + createRoute, /providerPaymentId.*success|status:\s*["']paid["']/i);

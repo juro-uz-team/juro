@@ -1,5 +1,6 @@
 "use client";
 
+import { isTopUp } from "../../config/pricing";
 import {
   ArrowLeft, ArrowRight, ArrowUpRight, Check, CircleAlert, Clock3, CreditCard,
   Hourglass, LoaderCircle, RefreshCw, RotateCcw, ShieldCheck, TimerOff, Undo2,
@@ -139,6 +140,7 @@ function PaymentResult({locale,accountType,orderId,workspaceId}:OrderPaymentProp
   const isSandbox=!click && view.availability?.sandboxEnabled;
   const active=state==="paid",refunded=state==="refunded";
   const item=view.items?.[0];
+  const pack=isTopUp(item?.itemType??"");
   const itemName=locale==="ru"?item?.titleRu:locale==="uz"?item?.titleUz:item?.titleEn;
   const amount=new Intl.NumberFormat(locale==="en"?"en-GB":"ru-UZ",{maximumFractionDigits:2}).format(order.totalAmountMinor/100);
   const titles={
@@ -153,6 +155,7 @@ function PaymentResult({locale,accountType,orderId,workspaceId}:OrderPaymentProp
   };
   const note=refunded?t("Вся сумма возвращена на исходный способ оплаты.","To‘liq summa dastlabki to‘lov vositasiga qaytarildi.","The full amount was returned to your original payment method.")
     :active&&delivery?.partialRefundMinor?t("Возвращено","Qaytarildi","Refunded")+" "+paymentMoney(delivery.partialRefundMinor,locale)
+    :state==="expired"&&pack?t("Для оплаты выберите пакет заново.","To‘lash uchun paketni qayta tanlang.","Choose the pack again to get a new link.")
     :state==="expired"?t("Для оплаты выберите тариф заново.","To‘lash uchun tarifni qayta tanlang.","Choose a plan again to get a new link.")
     :state==="failed"?t("Проверьте способ оплаты или выберите другой.","To‘lov usulini tekshiring yoki boshqasini tanlang.","Check your payment method or choose a different one.")
     :state==="review"?t("Проверяем платёж. Повторно платить не нужно.","To‘lov tekshirilmoqda. Qayta to‘lamang.","We’re checking the payment. No need to pay again.")
@@ -181,10 +184,10 @@ function PaymentResult({locale,accountType,orderId,workspaceId}:OrderPaymentProp
         {delivery?.workspaceName&&<div><dt>{t("Рабочее пространство","Ish maydoni","Workspace")}</dt><dd>{delivery.workspaceName}</dd></div>}
         {(active||refunded)&&paidAt&&<div><dt>{t("Дата оплаты","To‘lov sanasi","Paid on")}</dt><dd>{date(paidAt)}</dd></div>}
         {refunded&&delivery?.refundedAt&&<div><dt>{t("Дата возврата","Qaytarilgan sana","Refunded on")}</dt><dd>{date(delivery.refundedAt)}</dd></div>}
-        {active&&delivery?.paidThrough&&<div><dt>{t("Оплачено до","Amal qiladi","Paid through")}</dt><dd>{date(delivery.paidThrough)}</dd></div>}
-        {active&&delivery?.paidThrough&&settings&&<div><dt>{t("Автопродление","Avtomatik uzaytirish","Auto-renewal")}</dt>
+        {active&&delivery?.paidThrough&&<div><dt>{pack?t("Пакет действует до","Paket muddati","Pack expires"):t("Оплачено до","Amal qiladi","Paid through")}</dt><dd>{date(delivery.paidThrough)}</dd></div>}
+        {active&&!pack&&delivery?.paidThrough&&settings&&<div><dt>{t("Автопродление","Avtomatik uzaytirish","Auto-renewal")}</dt>
           <dd>{settings.enabled?t("Включено","Yoqilgan","On"):t("Отключено","O‘chirilgan","Off")}</dd></div>}
-        {active&&settings?.enabled&&settings.scheduled&&settings.agreedAmount&&<div>
+        {active&&!pack&&settings?.enabled&&settings.scheduled&&settings.agreedAmount&&<div>
           <dt>{t("Следующее списание","Keyingi to‘lov","Next charge")}</dt>
           <dd>{paymentMoney(settings.agreedAmount,locale)} · {date(settings.scheduled)}</dd></div>}
         {state==="failed"&&settings?.grace&&<div><dt>{t("Доступ до","Amal qiladi","Access until")}</dt><dd>{date(settings.grace)}</dd></div>}

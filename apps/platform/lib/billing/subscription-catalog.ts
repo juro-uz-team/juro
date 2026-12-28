@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import type { PoolClient } from "pg";
 import { z } from "zod";
-import { subscriptionExtras, subscriptionPlans } from "../../config/pricing";
+import { subscriptionExtras, subscriptionPlans, topUpKinds } from "../../config/pricing";
 import { transaction } from "../practice/access";
 import { BillingDomainError } from "./checkout-service";
 import { clickCredentials, clickSalesAvailable } from "./click-shop";
@@ -22,7 +22,7 @@ export async function clickSubscriptionTerms(run = transaction) {
      WHERE p.code='subscription_standard' AND p.status='approved' AND v.approval_status='approved'
        AND v.effective_from<=$1 AND (v.effective_to IS NULL OR v.effective_to>$1)
      ORDER BY v.version DESC LIMIT 1`,[new Date().toISOString()])).rows[0] ?? null);
-  const items = [...paidPlans, ...(["answers","drafts","pages"] as const).map(code => ({code,...subscriptionExtras[code]}))];
+  const items = [...paidPlans, ...topUpKinds.map(code => ({code,...subscriptionExtras[code]}))];
   const prices = items.map(item => {
     const {code,priceMinor} = item;
     const fee = applyBasisPoints(priceMinor,clickWebsite.acquiringRateBps);

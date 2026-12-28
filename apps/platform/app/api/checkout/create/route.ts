@@ -24,6 +24,7 @@ export const POST = withApiErrors(async function POST(request: Request) {
   if (!workspace) return response({ code: "ORDER_UNAVAILABLE" }, 404);
   const actor = { userId: user.id, workspaceId: workspace.id };
   const scope = clickCheckoutScope(actor);
+  if ("freeTopUp" in parsed.data && scope !== "public") return response({ code: "CHECKOUT_UNAVAILABLE" }, 503);
   if (!availability.enabled && !scope) return response({ code: "CHECKOUT_UNAVAILABLE", reason: availability.reason }, 503);
   if (scope && (workspace.role !== "owner" || !parsed.data.workspaceId)) return response({ code: "ORDER_UNAVAILABLE" }, 404);
   try {

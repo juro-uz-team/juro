@@ -1,7 +1,7 @@
 import { pricingConfig } from "../../../../config/pricing";
 import { paymentHistoryStatement } from "../../../../lib/billing/payment-history";
 import { parseJsonRequest } from "../../../../lib/auth/input";
-import { aiAnswerCeilingQuery, effectiveAiAnswerLimit, workspaceEntitlements } from "../../../../lib/billing/entitlements";
+import { aiAnswerCeilingQuery, canAddAnswerPack, effectiveAiAnswerLimit, workspaceEntitlements } from "../../../../lib/billing/entitlements";
 import { billingPlanSelectionSchema } from "../../../../lib/billing/input";
 import { billingErrorMessage } from "../../../../lib/billing/localization";
 import { paymentProviderStatus } from "../../../../lib/billing/provider";
@@ -92,6 +92,7 @@ export const GET = withApiErrors(async function GET(request: Request) {
       .map(({code,id}) => [code,id]) ?? []),
     paymentSettings: settings,
     clickExtrasAvailable: clickScope === "public",
+    freeAnswerPackAvailable: canAddAnswerPack(entitlements.limits.answers,ceiling?.value),
     openOrders: openOrders.results,
     entitlements,
     workspace,

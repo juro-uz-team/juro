@@ -355,23 +355,6 @@
   border-radius:14px;
 }
 .payment-open strong {margin-left:auto;}
-.subscription-page .subscription-extra-grid dd button {
-  width:100%;
-  display:inline-flex;
-  align-items:center;
-  justify-content:center;
-  gap:8px;
-  margin-top:10px;
-  border:1px solid color-mix(in srgb,var(--tone-ink) 30%,var(--line));
-  border-radius:10px;
-  min-height:44px;
-  padding:8px;
-  background:color-mix(in srgb,var(--tone-ink) 6%,var(--surface-raised));
-  color:var(--tone-ink);
-  font-size:.91rem;
-  font-weight:660;
-  cursor:pointer;
-}
 .subscription-page :is(.subscription-buy,.subscription-extra-grid) .payment-notice {
   margin-block-start:10px;
   white-space:normal;
@@ -402,7 +385,6 @@
 @media (hover:hover) and (pointer:fine) {
   .payment-history :is(.payment-link,.payment-help,.payment-expand):hover {background:var(--surface-hover);color:var(--ink);}
   .payment-open a:hover {background:var(--interactive-hover);}
-  .subscription-page .subscription-extra-grid dd button:hover:not(:disabled) {border-color:var(--tone-ink);}
 }
 @media (prefers-reduced-motion:reduce) {
   :is(.payment-history,.payment-result,.payment-open) :is(a,button) {transition:none;transform:none;}

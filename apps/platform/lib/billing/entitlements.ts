@@ -1,5 +1,5 @@
 import type { SqlDatabase } from "../storage/database";
-import { historicalLawyerPlan, subscriptionPlans, type PlanLimits, type PricingPlanCode } from "../../config/pricing";
+import { historicalLawyerPlan, subscriptionExtras, subscriptionPlans, type PlanLimits, type PricingPlanCode, type TopUpKind } from "../../config/pricing";
 
 const legacyAnswers = { individual: 120, business: 300, legal_team: 600 } as const;
 type LegacyPlan = keyof typeof legacyAnswers;
@@ -28,6 +28,12 @@ export function effectiveAiAnswerLimit(plan: AiAnswerCycleLimit, ceiling: string
   const maximum = ceiling ? Number(ceiling) : NaN;
   return Number.isSafeInteger(maximum) && maximum > 0 ? Math.min(plan ?? maximum, maximum) : plan;
 }
+
+export function canAddAnswerPack(answers: number, ceiling: string | null | undefined) {
+  const total = answers + subscriptionExtras.answers.units;
+  return effectiveAiAnswerLimit(total, ceiling) === total;
+}
+
 export type AnswerPeriod = Pick<WorkspaceEntitlements, "periodStart" | "periodEnd" | "pooled" | "readOnly">;
 
 type SubscriptionEvidence = {
@@ -119,6 +125,17 @@ export function entitlementsForSubscription(
   };
 }
 
+type WorkspaceSubscription = SubscriptionEvidence & { workspaceType: string; provider: string };
+
+// A CLICK subscription row can outlive its last paid month (including refunds).
+// Use this fallback only after ruling out paid months and their grace windows.
+export function entitlementsOutsidePaidMonth(row: WorkspaceSubscription | null, now: Date) {
+  const evidence = row?.provider === "click"
+    ? {...row,status:"expired",currentPeriodEndsAt:now.toISOString()}
+    : row?.planCode ? row : null;
+  return entitlementsForSubscription(evidence,now,row?.workspaceType === "business");
+}
+
 export async function workspaceEntitlements(
   db: SqlDatabase,
   workspaceId: string,
@@ -130,7 +147,7 @@ export async function workspaceEntitlements(
       v.version AS planVersion,v.entitlements_json AS termsJson
      FROM workspaces w LEFT JOIN subscriptions s ON s.workspace_id=w.id
      LEFT JOIN subscription_plan_versions v ON v.id=s.plan_version_id WHERE w.id=?`,
-  ).bind(workspaceId).first<SubscriptionEvidence & { workspaceType: string; provider: string }>();
+  ).bind(workspaceId).first<WorkspaceSubscription>();
   if (row?.provider === "click") {
     const month = await db.prepare(`SELECT m.payment_id AS paymentId,m.starts_at AS monthStart,m.ends_at AS monthEnd,r.grace_until AS graceEnd,p.code AS planCode,v.version AS planVersion,v.entitlements_json AS termsJson,
       to_char(m.anniversary AT TIME ZONE 'UTC','YYYY-MM-DD"T"HH24:MI:SS.MS"Z"') AS startedAt,
@@ -160,9 +177,20 @@ export async function workspaceEntitlements(
       }
       return {...terms,limits,aiAnswerCyclesMonthly:limits.answers};
     }
-    return entitlementsForSubscription({...row,status:"expired",currentPeriodEndsAt:now.toISOString()},now,row.workspaceType === "business");
   }
-  return entitlementsForSubscription(row?.planCode ? row : null, now, row?.workspaceType === "business");
+  const terms = entitlementsOutsidePaidMonth(row,now);
+  if (terms.planCode !== "free" || terms.readOnly) return terms;
+
+  const {results} = await db.prepare(`SELECT f.kind,sum(f.units) AS units
+    FROM click_free_top_ups f JOIN payments p ON p.id=f.payment_id AND p.workspace_id=f.workspace_id
+    WHERE f.workspace_id=? AND f.period_start=? AND f.period_end=?
+      AND p.status='settled' AND p.created_at<=?
+    GROUP BY f.kind`).bind(workspaceId,terms.periodStart,terms.periodEnd,now.toISOString())
+    .all<{kind:TopUpKind;units:number}>();
+  if (!results.length) return terms;
+  const limits = {...terms.limits};
+  for (const pack of results) limits[pack.kind] += Number(pack.units);
+  return {...terms,limits,aiAnswerCyclesMonthly:limits.answers};
 }
 
 export function resolveAiAnswerCycleLimit(

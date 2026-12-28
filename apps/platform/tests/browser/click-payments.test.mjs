@@ -61,7 +61,7 @@ function order() {
   };
 }
 
-async function view(t,entry,data,{width=390,theme="light",locale="ru",post}={}) {
+async function view(t,entry,data,{width=390,theme="light",locale="ru",post,checkoutData=data}={}) {
   const assets=await bundle(entry);
   const page=await browser.newPage({viewport:{width,height:844},reducedMotion:"reduce",colorScheme:theme});
   const errors=[];
@@ -80,7 +80,8 @@ async function view(t,entry,data,{width=390,theme="light",locale="ru",post}={}) 
       if(!post || request.headers()["x-juro-csrf"]!=="1") {errors.push("Unexpected write");return route.abort();}
       return post(route,url.pathname,request.postDataJSON());
     }
-    if(url.pathname==="/api/checkout/example"||url.pathname==="/api/platform/billing") return route.fulfill({json:data});
+    if(url.pathname==="/api/checkout/example") return route.fulfill({json:checkoutData});
+    if(url.pathname==="/api/platform/billing") return route.fulfill({json:data});
     if(url.pathname==="/api/platform/support-tickets") return route.fulfill({json:{tickets:[]}});
     return route.abort();
   });
@@ -91,7 +92,8 @@ async function view(t,entry,data,{width=390,theme="light",locale="ru",post}={}) 
 async function fits(page) {
   const clipped=await page.evaluate(()=>[document.documentElement,...document.querySelectorAll(
     ".payment-entry,.payment-entry-actions,.payment-history,.payment-facts,.payment-next,.payment-invoice bdi,.pay-stack,.pay-panel,.pay-option,.pay-price,"+
-    ".pay-link-top,.pay-fields,.pay-field,.pay-digits,.pay-valid,.pay-link input"
+    ".pay-link-top,.pay-fields,.pay-field,.pay-digits,.pay-valid,.pay-link input,"+
+    ".subscription-extras,.subscription-extra-grid,.subscription-extra-grid dt,.subscription-extra-grid button"
   )].filter(el=>el.scrollWidth>el.clientWidth+1).map(el=>el.className||el.tagName));
   assert.deepEqual(clipped,[]);
 }
@@ -203,6 +205,102 @@ function checkout() {
   data.settings={enabled:false,available:true,enrollment:true,canAdd:true,cards:[],acceptance:false};
   return data;
 }
+
+test("Free owners can buy each clearly priced pack without a subscription or renewal",async t=>{
+  for (const [kind,price,locale,width,theme,action,notice] of [
+    ["answers",1500000,"ru",320,"dark",/Купить за 15\s?000/,/Тариф останется бесплатным/],
+    ["drafts",2000000,"uz",414,"light",/20\s?000.*sotib olish/,/Tarif bepul qoladi/],
+    ["pages",1500000,"en",1200,"dark",/Buy for 15,?000/,/stay on Free/],
+  ]) {
+    const data=billingView();
+    data.clickExtrasAvailable=true;
+    const pack=checkout();
+    pack.items=[{itemType:kind,titleRu:"100 ответов ИИ",titleUz:"5 ta hujjat qoralamasi",titleEn:"50 analysis pages"}];
+    Object.assign(pack.order,{plan:"free",totalAmountMinor:price});
+    if(kind==="drafts") pack.settings.cards=[{id:"saved",label:"•••• 1234"}];
+    const posts=[];
+    const page=await view(t,"billing",data,{locale,width,theme,checkoutData:pack,post:async(route,path,body)=>{
+      posts.push({path,body});
+      if(path==="/api/checkout/create") return route.fulfill({json:pack});
+      return route.fulfill({status:409,json:{code:"ORDER_NOT_CONFIRMABLE"}});
+    }});
+    const packs=page.locator(".subscription-extras");
+    const button=packs.locator('[data-tone="'+kind+'"] button');
+    await button.waitFor();
+    assert.equal(await packs.getByRole("button").count(),3);
+    assert.ok((await packs.boundingBox()).y < (await page.locator(".subscription-catalogue").boundingBox()).y);
+    assert.match(await button.textContent(),action);
+    assert.ok((await button.boundingBox()).height>=44);
+    assert.equal(await packs.locator("time").getAttribute("datetime"),due);
+    await fits(page);
+    await button.focus();
+    await page.keyboard.press("Enter");
+    const modal=page.getByRole("dialog");
+    await modal.locator(".pay-price").waitFor();
+    assert.equal(posts.length,1);
+    assert.equal(posts[0].path,"/api/checkout/create");
+    assert.deepEqual(posts[0].body,{freeTopUp:kind,locale,workspaceId:"private-workspace",requestId:posts[0].body.requestId});
+    assert.match(await modal.locator(".pay-price").textContent(),notice);
+    assert.equal(await modal.locator(".pay-price time").getAttribute("datetime"),due);
+    assert.equal(await modal.locator('input[type="checkbox"],[role="switch"]').count(),0);
+    await fits(page);
+    if (kind==="pages") {
+      await page.keyboard.press("Escape");
+      await modal.waitFor({state:"hidden"});
+      assert.equal(posts.length,1);
+      continue;
+    }
+    await modal.locator(".pay-main").click();
+    await modal.getByRole("alert").waitFor();
+    assert.equal(posts.length,2);
+    assert.equal(posts[1].path,"/api/checkout/example/confirm");
+    assert.equal(posts[1].body.renewalMode,"ONE_TIME");
+    assert.equal(posts[1].body.paymentMethod,"CLICK");
+    assert.equal(posts[1].body.consent,undefined);
+    assert.equal(posts[1].body.cardId,kind==="drafts"?"saved":undefined);
+  }
+});
+
+test("pack availability explains restrictions and paid buyers still use their paid month",async t=>{
+  for (const [role,enabled,readOnly,reason] of [
+    ["member",false,false,/workspace owner/],["owner",false,false,/unavailable/],["owner",true,true,/Renew your plan/],
+  ]) {
+    const data=billingView();
+    data.workspace.role=role;
+    data.clickExtrasAvailable=enabled;
+    data.entitlements.readOnly=readOnly;
+    const page=await view(t,"billing",data,{locale:"en",width:320});
+    const panel=page.locator(".subscription-extras");
+    await panel.waitFor();
+    assert.equal(await panel.getByRole("button").count(),0);
+    assert.match(await panel.innerText(),reason);
+    await fits(page);
+  }
+  const data=billingView();
+  data.clickExtrasAvailable=true;
+  data.freeAnswerPackAvailable=false;
+  const capped=await view(t,"billing",data,{locale:"en",width:320});
+  await capped.locator(".subscription-extras").waitFor();
+  assert.equal(await capped.locator(".subscription-extras button").count(),2);
+  assert.match(await capped.locator(".subscription-extras [data-tone=answers]").innerText(),/exceed the monthly answer limit/);
+  Object.assign(data,{clickExtrasAvailable:true,paymentSettings:{active:true,cards:[]},paymentOptions:{starter:"starter-id"}});
+  data.entitlements.planCode="starter";
+  const writes=[];
+  const page=await view(t,"billing",data,{locale:"en",width:960,post:async(route,path,body)=>{
+    writes.push({path,body});
+    return route.fulfill({status:409,json:{error:"Please review the new allowance period."}});
+  }});
+  const panel=page.locator(".subscription-extras");
+  const pack=panel.locator('[data-tone="pages"]');
+  await pack.getByRole("button").click();
+  await pack.getByRole("alert").waitFor();
+  assert.equal(writes.length,1);
+  assert.equal(writes[0].body.planVersionId,"starter-id");
+  assert.equal(writes[0].body.adjustment,"pages");
+  assert.equal(writes[0].body.freeTopUp,undefined);
+  assert.equal(await panel.getByRole("alert").count(),1);
+  assert.ok(await pack.getByRole("button").isEnabled());
+});
 
 test("the card number fits with all sixteen digits, even at enlarged text sizes",async t=>{
   for(const [width,theme,locale,zoom] of [[320,"light","uz",16],[375,"dark","ru",20],[390,"light","en",16],
@@ -403,4 +501,23 @@ test("only the current unexpired hosted link can open CLICK",async t=>{
     assert.equal(await page.locator('a[href*="my.click.uz"]').count(),0);
     await fits(page);
   }
+});
+
+test("a pack receipt shows its own expiry and an expired quote points back to packs",async t=>{
+  const data=order();
+  Object.assign(data.order,{plan:"free",totalAmountMinor:1500000});
+  data.items=[{itemType:"answers",titleEn:"100 AI answers"}];
+  data.settings={enabled:true,scheduled:due,agreedAmount:4990000,cards:[]};
+  const page=await view(t,"order",data,{locale:"en",width:320});
+  await page.locator('[data-state="paid"]').waitFor();
+  assert.match(await page.locator(".payment-facts").innerText(),/Pack expires/);
+  assert.doesNotMatch(await page.locator(".payment-facts").innerText(),/renewal|next payment|paid through/i);
+  await fits(page);
+  const quote=checkout();
+  quote.items=data.items;
+  Object.assign(quote.order,{plan:"free",totalAmountMinor:1500000,providerStatus:null,expiresAt:"2020-09-23T01:00:00Z"});
+  quote.invoice.status="draft";
+  const expired=await view(t,"order",quote,{locale:"en",width:320});
+  await expired.locator('[data-state="expired"]').waitFor();
+  assert.match(await expired.locator("main").innerText(),/Choose the pack again/);
 });

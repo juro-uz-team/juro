@@ -252,6 +252,9 @@ A plan that gives one selected JURO workspace its feature rights, usage allowanc
 **Paid Month**:
 A month of Workspace Subscription access measured from the activation anniversary in Asia/Tashkent. Early renewal extends the term and preserves the current month's usage. For a shorter month the anniversary falls on its last day and retains the original day for subsequent months.
 
+**Top-up**:
+A one-time purchase of extra AI answers, document drafts or analysis pages for a workspace’s current allowance period. Free workspaces can buy Top-ups without a Workspace Subscription. Each Top-up increases one allowance until its quoted expiry and leaves other plan limits and Automatic Renewal unchanged.
+
 **Manual Renewal**:
 The workspace owner's explicit purchase of another Paid Month for the same Workspace Subscription. It authorizes that purchase alone. At most one future Paid Month may be prepaid.
 

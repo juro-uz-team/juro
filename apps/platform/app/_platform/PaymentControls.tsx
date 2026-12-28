@@ -7,7 +7,7 @@ import { useEffect, useRef, useState, type ReactNode } from "react";
 import { renewalTerms } from "../../lib/billing/click-consent";
 import type { Settings } from "../../lib/billing/click-cards";
 import type { PlatformLocale } from "../../lib/platform/routing";
-import { subscriptionPlans } from "../../config/pricing";
+import { isTopUp, subscriptionPlans } from "../../config/pricing";
 import { Select } from "../_components/Select";
 import { changePaymentMethod, LinkCard } from "./LinkCard";
 import { paymentDate, paymentMoney, paymentWords } from "./PaymentDetails";
@@ -62,6 +62,7 @@ type CheckoutProps=Omit<Props,"refresh"> & {
 export function CheckoutPayment({locale,workspaceId,settings,refresh,total,through,kind,plan,prepaid,title,workspace,busy,error,pay,linked}:CheckoutProps){
   const t=paymentWords(locale);
   const subscription=kind==="SUBSCRIPTION_PERIOD";
+  const pack=isTopUp(kind);
   const renewDate=subscription?through:settings.due;
   const choices=settings.available?settings.cards:[];
   const preserved=subscription && settings.enabled && settings.plan===plan && settings.agreedAmount===price(plan) && !settings.acceptance;
@@ -97,7 +98,10 @@ export function CheckoutPayment({locale,workspaceId,settings,refresh,total,throu
     <div className="pay-price">
       <span>{t("К оплате сегодня","Bugungi to‘lov","Due today")}</span>
       <strong>{paymentMoney(total,locale)}</strong>
-      {displayThrough&&<span><CalendarDays size={15}/>{t("До","Amal qiladi","Through")} <time dateTime={displayThrough}>{paymentDate(displayThrough,locale)} (UTC+5)</time></span>}
+      {displayThrough&&<span><CalendarDays size={15}/>{pack?t("Пакет действует до","Paket muddati","Pack expires"):t("До","Amal qiladi","Through")} <time dateTime={displayThrough}>{paymentDate(displayThrough,locale)} (UTC+5)</time></span>}
+      {pack&&<span>{plan==="free"
+        ?t("Разовая покупка. Тариф останется бесплатным.","Bir martalik xarid. Tarif bepul qoladi.","One-time purchase. You’ll stay on Free.")
+        :t("Разовая покупка. Условия продления не изменятся.","Bir martalik xarid. Uzaytirish shartlari o‘zgarmaydi.","One-time purchase. Your renewal stays the same.")}</span>}
       {prepaid>0&&<dl className="pay-breakdown">
         <dt>{t("Остаток месяца","Oy oxirigacha","Rest of this month")}</dt><dd>{paymentMoney(total-prepaid,locale)}</dd>
         <dt>{t("Следующий месяц","Keyingi oy","Prepaid month")}</dt><dd>{paymentMoney(prepaid,locale)}</dd>

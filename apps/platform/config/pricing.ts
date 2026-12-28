@@ -67,6 +67,12 @@ export const subscriptionExtras = {
   handoff: { units: 1, priceMinor: 1_000_000 },
 } as const;
 
+export const topUpKinds = ["answers", "drafts", "pages"] as const;
+export type TopUpKind = typeof topUpKinds[number];
+export function isTopUp(kind: string): kind is TopUpKind {
+  return topUpKinds.some(value => value === kind);
+}
+
 export const pricingConfig = {
   currency: "UZS",
   plans: subscriptionPlans,

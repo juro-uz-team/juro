@@ -1,19 +1,19 @@
 "use client";
 
 import {
-  ArrowUpRight, BriefcaseBusiness, Building2, CalendarDays, Check, CircleAlert, FileChartColumn,
+  ArrowRight, ArrowUpRight, BriefcaseBusiness, Building2, CalendarDays, Check, CircleAlert, FileChartColumn,
   FileCheck2, Files, HardDrive, Layers3, LoaderCircle, LockKeyhole, MessagesSquare, PanelsTopLeft, Sparkles, WalletCards,
 } from "lucide-react";
 import Link from "next/link";
 import { useEffect, useState } from "react";
-import { historicalLawyerPlan, subscriptionExtras, subscriptionPlans } from "../../config/pricing";
+import { historicalLawyerPlan, subscriptionExtras, subscriptionPlans, type TopUpKind } from "../../config/pricing";
 import type { WorkspaceEntitlements } from "../../lib/billing/entitlements";
 import type { companyMemberUsage, workspaceUsage } from "../../lib/billing/usage";
 import { formatPlatformLongDate } from "../../lib/platform/date-time";
 import type { AccountType, PlatformLocale } from "../../lib/platform/routing";
 import { usePlatformBasePath, usePlatformWorkspaceId } from "./PlatformRouteContext";
 import { PaymentHistory, type PaymentRow } from "./PaymentHistory";
-import { paymentMoney } from "./PaymentDetails";
+import { paymentDate, paymentMoney } from "./PaymentDetails";
 
 import {CheckoutClient} from "./CheckoutClient";
 import {PaymentControls,PaymentDialog,Downgrade} from "./PaymentControls";
@@ -32,6 +32,7 @@ type BillingData = {
   payments: PaymentRow[];
   paymentOptions: Record<string, string>;
   clickExtrasAvailable: boolean;
+  freeAnswerPackAvailable: boolean;
   openOrders: {id:string;amountMinor:number}[];
 };
 
@@ -81,16 +82,17 @@ function BillingWorkspace({locale,accountType,workspaceId}:{locale:PlatformLocal
     ? number.format(value / 1_000_000_000) + " GB"
     : number.format(Math.round(value / 100_000) / 10) + " MB";
 
-  async function openCheckout(planVersionId: string, adjustment?: "upgrade" | "answers" | "drafts" | "pages") {
+  async function openCheckout(purchase: {planVersionId:string; adjustment?:"upgrade"|TopUpKind} | {freeTopUp:TopUpKind}) {
     if(quoting) return;
-    const key=adjustment&&adjustment!=="upgrade"?adjustment:planVersionId;
+    const key="freeTopUp" in purchase?purchase.freeTopUp:
+      purchase.adjustment&&purchase.adjustment!=="upgrade"?purchase.adjustment:purchase.planVersionId;
     setQuoting(key);
     setQuoteError(undefined);
     try {
       const response = await fetch("/api/checkout/create", {
         method: "POST",
         headers: {"content-type": "application/json", "x-juro-csrf": "1"},
-        body: JSON.stringify({ requestId: crypto.randomUUID(), locale, workspaceId, planVersionId, adjustment }),
+        body: JSON.stringify({ requestId: crypto.randomUUID(), locale, workspaceId, ...purchase }),
       });
       const result = await response.json();
       if (!response.ok && typeof result.error === "string") {
@@ -132,6 +134,10 @@ function BillingWorkspace({locale,accountType,workspaceId}:{locale:PlatformLocal
     ["drafts", FileCheck2, drafts],
     ["pages", FileChartColumn, pages],
   ] as const;
+  const free = terms?.planCode === "free" && !terms.readOnly;
+  const currentVersion = terms && data?.paymentOptions?.[terms.planCode];
+  const canTopUp = data?.workspace.role === "owner" && data.clickExtrasAvailable && !terms?.readOnly &&
+    (free || (currentVersion && data.paymentSettings?.active));
 
   return <div className="workspace-page subscription-page">
     {!data && <h1 className="sr-only">{text("Тариф и оплата", "Tarif va to‘lov", "Plan and billing")}</h1>}
@@ -184,6 +190,48 @@ function BillingWorkspace({locale,accountType,workspaceId}:{locale:PlatformLocal
         ? text("Профиль опубликован", "Profil e’lon qilingan", "Professional profile published")
         : text("Профиль ещё не опубликован", "Profil hali e’lon qilinmagan", "Professional profile awaiting publication")}</p>}
     </section>}
+    {!!data?.openOrders?.length && <ul className="payment-open">{data.openOrders.map(order => <li key={order.id}>
+      <Link href={`${base}/orders/${encodeURIComponent(order.id)}/payment`}>
+        <WalletCards aria-hidden="true"/><span>{text("Открыть платёж", "To‘lovni ochish", "Open payment")}</span>
+        <strong>{money(order.amountMinor)}</strong><ArrowUpRight size={18} aria-hidden="true"/>
+      </Link>
+    </li>)}</ul>}
+    {data && terms && <section className="subscription-extras" aria-labelledby="extras-title">
+      <div className="subscription-section-heading">
+        <h2 id="extras-title"><Files aria-hidden="true" />{text("Дополнительные услуги", "Qo‘shimcha xizmatlar", "Optional services")}</h2>
+        {!canTopUp && <p className="subscription-notice"><LockKeyhole aria-hidden="true" />
+          {data.workspace.role!=="owner"
+            ?text("Купить пакет может владелец пространства","Paketni makon egasi sotib olishi mumkin","Only the workspace owner can buy packs")
+            :terms.readOnly || data.paymentSettings?.grace
+              ?text("Чтобы купить пакет, продлите тариф","Paket sotib olish uchun tarifni uzaytiring","Renew your plan to buy a pack")
+              :text("Покупка пока недоступна", "Sotib olish hozircha mavjud emas", "Purchases are currently unavailable")}</p>}
+      </div>
+      {canTopUp&&<p className="subscription-extra-note" id="pack-terms">
+        {free?text("Разовая покупка без подписки.","Obunasiz bir martalik xarid.","One-time purchase. No subscription required.")
+          :text("Разовая покупка без автопродления.","Avtomatik uzaytirilmaydigan bir martalik xarid.","Packs are one-time purchases.")}
+        {" "}{text("Пакеты действуют до","Paket muddati","Packs expire")} <time dateTime={terms.periodEnd}>{paymentDate(terms.periodEnd,locale)} (UTC+5)</time>.
+      </p>}
+      <dl className="subscription-extra-grid">{extras.map(([key, Icon, label]) => {
+        const pack=subscriptionExtras[key];
+        const price=money(pack.priceMinor);
+        const capped=free && key==="answers" && data.freeAnswerPackAvailable===false;
+        return <div key={key} data-tone={key}>
+          <dt id={`pack-${key}`}><span className="subscription-extra-icon"><Icon aria-hidden="true" /></span>
+            <span>{label}</span><strong>+{number.format(pack.units)}</strong>
+          </dt>
+          <dd>
+            {quoteError?.key===key&&<p className="payment-notice" role="alert">{quoteError.message}</p>}
+            {canTopUp&&capped?<span>{text("Этот пакет превысит месячный лимит ответов","Bu paket oylik javoblar limitidan oshib ketadi","This pack would exceed the monthly answer limit")}</span>
+            :canTopUp?<button type="button" disabled={!!quoting} aria-busy={quoting===key} aria-describedby="pack-terms"
+              aria-labelledby={`buy-${key} pack-${key}`}
+              onClick={() => void openCheckout(free ? {freeTopUp:key} : {planVersionId:currentVersion!,adjustment:key})}>
+              <span id={`buy-${key}`}>{text(`Купить за ${price}`,`${price} ga sotib olish`,`Buy for ${price}`)}</span>
+              {quoting===key?<LoaderCircle className="spin" aria-hidden="true"/>:<ArrowRight aria-hidden="true"/>}
+            </button>:<strong>{price}</strong>}
+          </dd>
+        </div>;
+      })}</dl>
+    </section>}
     {data?.paymentSettings&&
       <PaymentControls settings={data.paymentSettings} locale={locale} workspaceId={workspaceId} refresh={refresh}/>}
     {!!data?.payments.length && <PaymentHistory key={workspaceId} locale={locale} workspaceId={workspaceId} payments={data.payments}
@@ -191,14 +239,8 @@ function BillingWorkspace({locale,accountType,workspaceId}:{locale:PlatformLocal
     <section aria-labelledby="plan-catalogue" className="subscription-catalogue">
       <div className="subscription-section-heading">
         <h2 id="plan-catalogue">{text("Сравнить тарифы", "Tariflarni solishtirish", "Compare plans")}</h2>
-        {!Object.keys(data?.paymentOptions ?? {}).length && <p className="subscription-notice"><LockKeyhole aria-hidden="true" />{text("Покупка и продление пока недоступны", "Sotib olish va uzaytirish hozircha mavjud emas", "Purchases and renewals are currently unavailable")}</p>}
+        {data&&!Object.keys(data.paymentOptions ?? {}).length && <p className="subscription-notice"><LockKeyhole aria-hidden="true" />{text("Покупка и продление тарифов пока недоступны", "Tarif sotib olish va uzaytirish hozircha mavjud emas", "Plan purchases and renewals are currently unavailable")}</p>}
       </div>
-      {!!data?.openOrders?.length && <ul className="payment-open">{data.openOrders.map(order => <li key={order.id}>
-        <Link href={`${base}/orders/${encodeURIComponent(order.id)}/payment`}>
-          <WalletCards aria-hidden="true"/><span>{text("Открыть платёж", "To‘lovni ochish", "Open payment")}</span>
-          <strong>{money(order.amountMinor)}</strong><ArrowUpRight size={18} aria-hidden="true"/>
-        </Link>
-      </li>)}</ul>}
       <div className="subscription-grid">
         {subscriptionPlans.map(plan => {
           const Icon = icons[plan.code];
@@ -231,7 +273,7 @@ function BillingWorkspace({locale,accountType,workspaceId}:{locale:PlatformLocal
               </div></dl>}
               {purchaseAllowed && <div className="subscription-buy">
                 {quoteError?.key===planVersionId&&<p className="payment-notice" role="alert">{quoteError.message}</p>}
-                <button type="button" disabled={!!quoting} aria-busy={quoting===planVersionId} onClick={() => downgrading && !data?.paymentSettings?.pending ? setCheckout("downgrade") : void openCheckout(planVersionId, upgrading ? "upgrade" : undefined)}>
+                <button type="button" disabled={!!quoting} aria-busy={quoting===planVersionId} onClick={() => downgrading && !data?.paymentSettings?.pending ? setCheckout("downgrade") : void openCheckout({planVersionId, adjustment:upgrading ? "upgrade" : undefined})}>
                 {quoting===planVersionId&&<LoaderCircle className="spin" aria-hidden="true"/>}
                 {selected || (downgrading && data?.paymentSettings?.pending) ? text("Продлить", "Uzaytirish", "Renew")
                   : upgrading ? text("Повысить тариф", "Tarifni oshirish", "Upgrade")
@@ -242,22 +284,6 @@ function BillingWorkspace({locale,accountType,workspaceId}:{locale:PlatformLocal
           </article>;
         })}
       </div>
-    </section>
-    <section className="subscription-extras" aria-labelledby="extras-title">
-      <div className="subscription-section-heading">
-        <h2 id="extras-title"><Files aria-hidden="true" />{text("Дополнительные услуги", "Qo‘shimcha xizmatlar", "Optional services")}</h2>
-        {(!data?.clickExtrasAvailable || !Object.keys(data.paymentOptions).length) && <p className="subscription-notice"><LockKeyhole aria-hidden="true" />{text("Покупка пока недоступна", "Sotib olish hozircha mavjud emas", "Currently unavailable to purchase")}</p>}
-      </div>
-      <dl className="subscription-extra-grid">{extras.map(([key, Icon, label]) => <div key={key} data-tone={key}>
-        <dt><span className="subscription-extra-icon"><Icon aria-hidden="true" /></span><span>{label}</span></dt>
-        <dd><strong>{money(subscriptionExtras[key].priceMinor)}</strong><span>+{number.format(subscriptionExtras[key].units)}</span>
-          {quoteError?.key===key&&<p className="payment-notice" role="alert">{quoteError.message}</p>}
-          {terms && !terms.readOnly && data?.clickExtrasAvailable && data.paymentOptions?.[terms.planCode] && <button type="button" disabled={!!quoting} aria-busy={quoting===key}
-            onClick={() => void openCheckout(data.paymentOptions[terms.planCode]!, key)}>
-            {quoting===key&&<LoaderCircle className="spin" aria-hidden="true"/>}
-            {text("Купить", "Sotib olish", "Buy")}
-          </button>}</dd>
-      </div>)}</dl>
     </section>
     {!!data?.members.length && <details className="subscription-details">
       <summary>{text("Использование по участникам", "A’zolar bo‘yicha foydalanish", "Usage by member")}</summary>
