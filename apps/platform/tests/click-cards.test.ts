@@ -5,6 +5,8 @@ import {nextRenewalAction} from "../lib/billing/click-schedule";
 import { sealCard, readCard, renewalConsent, cardCommand } from "../lib/billing/click-cards";
 import { clickFiscalReceipt, clickStatusByMerchantReference } from "../lib/billing/click-merchant";
 import { clickDecline, clickRecoveryStatuses } from "../lib/billing/click-outcomes";
+import { validCardExpiry } from "../lib/billing/card-expiry";
+import { subscriptionPeriod } from "../lib/billing/entitlements";
 
 test("only configured definitive Merchant API declines can schedule a retry",()=>{
   const codes={CLICK_DECLINE_CODES:"-120, -121",CLICK_RETRYABLE_CODES:" -120 "};
@@ -33,6 +35,31 @@ test("card expiry is checked and extra card fields are rejected",()=>{
   assert.ok(cardCommand.safeParse(card).success);
   assert.equal(cardCommand.safeParse({...card,expiry:"0101"}).success,false);
   assert.equal(cardCommand.safeParse({...card,cvv:"123"}).success,false);
+});
+
+test("card expiry follows Tashkent time and SMS verification preserves six digits",()=>{
+  assert.equal(validCardExpiry("0127",new Date("2027-01-31T18:59:59.999Z")),true);
+  assert.equal(validCardExpiry("0127",new Date("2027-01-31T19:00:00.000Z")),false);
+  const verify={action:"verify",id:crypto.randomUUID(),code:"000127"};
+  assert.deepEqual(cardCommand.parse(verify),verify);
+  for(const code of ["","1234","12345","1234567","12345678","12345x",123456])
+    assert.equal(cardCommand.safeParse({...verify,code}).success,false);
+});
+
+test("a monthly authorization keeps the original Tashkent day through shorter months",()=>{
+  for(const [anchor,february,march] of [
+    ["2027-01-30T19:25:00.000Z","2027-02-27T19:25:00.000Z","2027-03-30T19:25:00.000Z"],
+    ["2028-01-31T12:05:00.000Z","2028-02-29T12:05:00.000Z","2028-03-31T12:05:00.000Z"],
+  ] as const){
+    const first=subscriptionPeriod(new Date(anchor),anchor);
+    assert.equal(first.periodEnd,february);
+    const due_at=new Date(february);
+    const schedule={due_at,grace_until:null,retry_at:null,last_mode:null,failed:false};
+    assert.equal(nextRenewalAction(schedule,new Date(Date.parse(anchor)+600_000)),"wait");
+    assert.equal(nextRenewalAction(schedule,new Date(due_at.getTime()-1)),"day");
+    assert.equal(nextRenewalAction(schedule,due_at),"renew");
+    assert.deepEqual(subscriptionPeriod(due_at,anchor),{periodStart:february,periodEnd:march});
+  }
 });
 
 test("status lookup requires the original merchant reference and preserves long payment IDs", async t=>{

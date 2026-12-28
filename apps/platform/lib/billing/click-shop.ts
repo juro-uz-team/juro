@@ -1,7 +1,6 @@
 import { createHash, timingSafeEqual } from "node:crypto";
 import type { PoolClient } from "pg";
 import { subscriptionPlans } from "../../config/pricing";
-import { advanceDelayMs } from "./click-consent";
 
 type ClickCredentials = { merchantId: string; serviceId: string; secret: string };
 type CallbackAction = "0" | "1";
@@ -16,8 +15,7 @@ export function clickCredentials() {
 }
 
 export function clickSalesAvailable() {
-  return Boolean(clickCredentials() && !process.env.CLICK_ADVANCE_ACCEPTANCE_UNTIL &&
-    process.env.CLICK_RENEWAL_ACCEPTANCE !== "true" && process.env.CLICK_CHECKOUT_ENABLED === "true"
+  return Boolean(clickCredentials() && !process.env.CLICK_ADVANCE_ACCEPTANCE_UNTIL && process.env.CLICK_RENEWAL_ACCEPTANCE !== "true" && process.env.CLICK_CHECKOUT_ENABLED === "true"
     && process.env.CLICK_PRODUCTION_APPROVED === "true");
 }
 
@@ -27,53 +25,30 @@ export function isClickAcceptancePlan(planCode: string, amountMinor: number) {
   return planCode === "starter" && amountMinor === starterPriceMinor;
 }
 
-// A private advance test has its own deadline and consent. Expiry closes the
-// whole test, including the hosted payment link, until the settings are cleared.
-export function advanceWindowOpen(now=Date.now(), firstPayment=false) {
-  const until=process.env.CLICK_ADVANCE_ACCEPTANCE_UNTIL;
-  if (!until || !/^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\dZ$/.test(until)) return false;
-  const remaining=Date.parse(until)-now;
-  return process.env.CLICK_RENEWAL_ACCEPTANCE==="true" && process.env.CLICK_CHECKOUT_ENABLED!=="true"
-    && process.env.CLICK_PRODUCTION_APPROVED!=="true" && starterPriceMinor===4_990_000
-    && remaining>(firstPayment ? advanceDelayMs+120_000 : 0) && remaining<=24*3600_000;
-}
-
 export function clickCheckoutScope(actor: { userId: string; workspaceId: string }) {
+  // A stale accelerated-test environment must never open checkout.
+  if (process.env.CLICK_ADVANCE_ACCEPTANCE_UNTIL) return null;
   if (clickSalesAvailable()) return "public" as const;
-  if (process.env.CLICK_ADVANCE_ACCEPTANCE_UNTIL && !advanceWindowOpen()) return null;
   const { CLICK_ACCEPTANCE_USER_ID: userId, CLICK_ACCEPTANCE_WORKSPACE_ID: workspaceId } = process.env;
   return userId && workspaceId && actor.userId === userId && actor.workspaceId === workspaceId && clickCredentials()
     ? "acceptance" as const
     : null;
 }
 
-export function advanceAcceptance(actor: { userId: string; workspaceId: string }) {
-  return advanceWindowOpen() && clickCheckoutScope(actor)==="acceptance";
-}
-
 // A dispatched card request consumes its allowance even if the provider response was lost.
 export async function clickAcceptanceAvailable(client: PoolClient, actor: { userId: string; workspaceId: string },
   renewal: boolean, currentAttempt: string | null = null) {
-  const advance=advanceAcceptance(actor);
-  if (process.env.CLICK_ADVANCE_ACCEPTANCE_UNTIL && (!advance || !advanceWindowOpen(Date.now(),!renewal && !currentAttempt))) return false;
   const { rows: [limits] } = await client.query(`SELECT count(a.payment_id)::int AS captures,
-    count(a.payment_id) FILTER (WHERE c.attempt_id IS NULL AND a.checkout_url IS NOT NULL AND o.customer_user_id=$2
-      AND p.code='starter' AND a.amount_minor=$5 AND a.currency='UZS'
-      AND m.refunded_at IS NOT NULL AND payment.status='refunded')::int AS returned_links,
     count(m.payment_id) FILTER (WHERE o.customer_user_id=$2 AND m.refunded_at IS NULL
-      AND p.code='starter' AND a.amount_minor=$5 AND (NOT $6 OR (c.mode='enroll' AND c.acceptance)))::int AS starter,
+      AND p.code='starter' AND a.amount_minor=$5)::int AS starter,
     count(c.dispatched_at) FILTER (WHERE (c.due_at IS NOT NULL)=$3 AND a.id IS DISTINCT FROM $4)::int AS dispatched
     FROM payment_attempts a JOIN marketplace_orders o ON o.id=a.order_id
     LEFT JOIN click_card_charges c ON c.attempt_id=a.id
-    LEFT JOIN payments payment ON payment.id=a.payment_id
     LEFT JOIN paid_subscription_months m ON m.payment_id=a.payment_id
     LEFT JOIN subscription_plan_versions v ON v.id=m.plan_version_id LEFT JOIN subscription_plans p ON p.id=v.plan_id
     WHERE o.workspace_id=$1 AND a.provider='click'`,
-  [actor.workspaceId, actor.userId, renewal, currentAttempt, starterPriceMinor,advance]);
-  // Only a fully refunded hosted test may precede the separate card trial.
-  // A card dispatch is never replenished, even after a full refund.
-  const captures=limits.captures-(advance && limits.returned_links===1 ? 1 : 0);
-  return limits.dispatched === 0 && (renewal ? captures === 1 && limits.starter === 1 : captures === 0);
+  [actor.workspaceId, actor.userId, renewal, currentAttempt, starterPriceMinor]);
+  return limits.dispatched === 0 && (renewal ? limits.captures === 1 && limits.starter === 1 : limits.captures === 0);
 }
 
 export function clickSplitCredentials() {

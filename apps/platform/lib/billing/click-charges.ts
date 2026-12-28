@@ -1,8 +1,9 @@
 import type {PoolClient} from "pg";
 import {cardPaymentsEnabled,enrollmentEnabled,lockPayer,readCard,recordChoice,unavailable,type Payer} from "./click-cards";
 import {clickMerchantCredentials} from "./click-merchant";
-import {advanceDelayMs,advanceRenewalConsent,renewalTerms} from "./click-consent";
-import {advanceAcceptance,advanceWindowOpen,clickAcceptanceAvailable,clickCheckoutScope,isClickAcceptancePlan} from "./click-shop";
+import {renewalTerms} from "./click-consent";
+import {subscriptionPeriod} from "./entitlements";
+import {clickAcceptanceAvailable,clickCheckoutScope,isClickAcceptancePlan} from "./click-shop";
 import {subscriptionPlans} from "../../config/pricing";
 
 export type CardChoice = {
@@ -17,28 +18,21 @@ export const scheduledEnabled=(actor:Payer,acceptance:boolean)=>cardPaymentsEnab
   && acceptance===(clickCheckoutScope(actor)==="acceptance") && process.env.CLICK_RENEWAL_DISPATCH==="true";
 export const monthlyPrice=(plan:string)=>subscriptionPlans.find(p=>p.code===plan)?.priceMinor;
 
-// The debit time is independent of the entitlement boundary. A private
-// advance payment must extend the month bought with this exact card and
-// checkout consent. Recheck under the payer lock immediately before dispatch.
-export const advanceDispatchWindowMs=120_000;
-async function validAdvance(client:PoolClient,actor:Payer,orderId:string,now:Date){
-  if(!advanceAcceptance(actor) || !advanceWindowOpen(now.getTime())) return false;
-  const valid=await client.query(`SELECT 1 FROM click_renewals r
-    JOIN click_term_quotes q ON q.order_id=$3
-    JOIN paid_subscription_months m ON m.payment_id=q.prior_payment_id AND m.workspace_id=r.workspace_id
-      AND m.ends_at=q.starts_at AND m.refunded_at IS NULL AND m.starts_at=r.authorized_at
-    JOIN payments p ON p.id=m.payment_id AND p.status='settled' AND p.amount_minor=r.amount_minor
-    JOIN payment_attempts a ON a.payment_id=m.payment_id AND a.provider='click'
-    JOIN click_card_charges c ON c.attempt_id=a.id AND c.card_id=r.card_id AND c.acceptance
-      AND c.mode='enroll' AND c.revision+1=r.revision AND c.resolved_at IS NOT NULL
-    JOIN consents s ON s.id=c.attempt_id AND s.user_id=r.payer_id AND s.workspace_id=r.workspace_id
-      AND s.type='subscription_checkout' AND s.version=$4 AND s.scope_json::jsonb->>'accepted'='true'
-      AND s.scope_json::jsonb->>'amountMinor'=r.amount_minor::text AND s.scope_json::jsonb->>'plan'=r.plan
-    WHERE r.workspace_id=$1 AND r.payer_id=$2 AND r.acceptance AND r.plan='starter' AND r.retry_at IS NULL
-      AND r.due_at=r.authorized_at+$5 * interval '1 millisecond'
-      AND r.due_at<=$6 AND r.due_at+$7 * interval '1 millisecond'>$6 AND m.ends_at>$6`,
-  [actor.workspaceId,actor.userId,orderId,advanceRenewalConsent,advanceDelayMs,now,advanceDispatchWindowMs]);
-  return valid.rowCount===1;
+// Recheck the paid term under the payer lock both at reservation and at dispatch.
+// A stale schedule alone must never grant permission to debit a card.
+async function payableMonth(client:PoolClient,actor:Payer,orderId:string,due:Date,now:Date){
+  if(due>now || now.getTime()>=due.getTime()+72*3600000) return false;
+  const {rows:[month]}=await client.query<{starts_at:Date;anniversary:Date}>(`
+    SELECT m.starts_at,m.anniversary FROM click_term_quotes q
+    JOIN paid_subscription_months m ON m.payment_id=q.prior_payment_id AND m.ends_at=q.starts_at
+    JOIN payments p ON p.id=m.payment_id AND p.status='settled'
+    WHERE q.order_id=$1 AND m.workspace_id=$2 AND q.starts_at=$3 AND m.refunded_at IS NULL
+      AND NOT EXISTS (SELECT 1 FROM paid_subscription_months later
+        WHERE later.workspace_id=m.workspace_id AND later.refunded_at IS NULL AND later.ends_at>m.ends_at)`,
+    [orderId,actor.workspaceId,due]);
+  if(!month || month.anniversary>month.starts_at) return false;
+  const period=subscriptionPeriod(month.starts_at,month.anniversary.toISOString());
+  return period.periodStart===month.starts_at.toISOString() && period.periodEnd===due.toISOString();
 }
 
 export async function reserveCharge(client:PoolClient,actor:Payer,choice:CardChoice,attempt:string,now:Date,
@@ -46,7 +40,6 @@ export async function reserveCharge(client:PoolClient,actor:Payer,choice:CardCho
   const credentials=clickMerchantCredentials();
   if(!credentials || !cardPaymentsEnabled(actor)) unavailable();
   const acceptance=clickCheckoutScope(actor)==="acceptance";
-  const advance=advanceAcceptance(actor);
   if(acceptance && (choice.mode==="retry" || sale.item_type!=="SUBSCRIPTION_PERIOD" ||
     !isClickAcceptancePlan(sale.plan_code,sale.total_amount_minor))) unavailable();
   const ids=[actor.workspaceId,actor.userId];
@@ -58,18 +51,13 @@ export async function reserveCharge(client:PoolClient,actor:Payer,choice:CardCho
   if(scheduled){
     if(!r?.authorized_at || !scheduledEnabled(actor,r.acceptance) || r.revision!==choice.revision || r.card_id!==choice.id ||
       r.payer_id!==actor.userId || r.plan!==sale.plan_code || r.amount_minor!==sale.total_amount_minor ||
-      sale.item_type!=="SUBSCRIPTION_PERIOD" || r.due_at>now || now.getTime()>=r.due_at.getTime()+72*3600000 ||
+      sale.item_type!=="SUBSCRIPTION_PERIOD" || r.amount_minor!==monthlyPrice(r.plan) ||
       (choice.mode==="retry" ? !r.retry_at || r.retry_at>now : r.retry_at)) unavailable();
-    if(advance){
-      if(!await validAdvance(client,actor,sale.id,now)) unavailable();
-    }else{
-      const valid=await client.query("SELECT 1 FROM click_term_quotes WHERE order_id=$1 AND starts_at=$2",[sale.id,r.due_at]);
-      if(!valid.rowCount) unavailable();
-    }
+    if(!await payableMonth(client,actor,sale.id,r.due_at,now)) unavailable();
   }
   if(choice.mode==="enroll"){
-    const terms=renewalTerms(acceptance,advance);
-    if((advance || choice.terms!==undefined) && choice.terms!==terms) unavailable();
+    const terms=renewalTerms(acceptance);
+    if(choice.terms!==terms) unavailable();
     if(!enrollmentEnabled(actor) || !["SUBSCRIPTION_PERIOD","upgrade"].includes(sale.item_type)
       || choice.amountMinor!==monthlyPrice(sale.plan_code) || choice.plan!==sale.plan_code) unavailable();
     await recordChoice(client,actor,{...choice,terms,accepted:true,acceptance,orderId:sale.id,attempt,at:now.toISOString()},attempt);
@@ -81,7 +69,8 @@ export async function reserveCharge(client:PoolClient,actor:Payer,choice:CardCho
 export async function claimCharge(client:PoolClient,actor:Payer,attempt:string,now=new Date()){
   await lockPayer(client,actor);
   const c=(await client.query(`SELECT a.order_id,a.amount_minor,a.expires_at,c.*,b.sealed_token,b.service_id,r.revision AS current_revision,r.authorized_at,
-    r.due_at AS scheduled_at,r.card_id AS authorized_card,r.amount_minor AS agreed_amount
+    r.due_at AS scheduled_at,r.card_id AS authorized_card,r.amount_minor AS agreed_amount,r.plan AS agreed_plan,
+    r.payer_id AS authorized_payer,r.acceptance AS authorized_scope
     FROM click_card_charges c JOIN click_cards b ON b.id=c.card_id JOIN payment_attempts a ON a.id=c.attempt_id
     LEFT JOIN click_renewals r ON r.workspace_id=b.workspace_id
     WHERE c.attempt_id=$1 AND b.workspace_id=$2 AND b.payer_id=$3 AND b.removed_at IS NULL
@@ -89,16 +78,14 @@ export async function claimCharge(client:PoolClient,actor:Payer,attempt:string,n
     FOR UPDATE OF c,a,b`,[attempt,actor.workspaceId,actor.userId])).rows[0];
   if(!c) return null;
   const creds=clickMerchantCredentials();
-  if(!creds || c.service_id!==creds.serviceId || !cardPaymentsEnabled(actor) || Date.parse(c.expires_at)<=Date.now() ||
+  if(!creds || c.service_id!==creds.serviceId || !cardPaymentsEnabled(actor) || Date.parse(c.expires_at)<=now.getTime() ||
     c.acceptance!==(clickCheckoutScope(actor)==="acceptance") ||
     (c.acceptance && !await clickAcceptanceAvailable(client,actor,!!c.due_at)) ||
     c.revision!==(c.current_revision??0) || (c.mode==="enroll" && !enrollmentEnabled(actor)) ||
     (c.due_at && (!scheduledEnabled(actor,c.acceptance) || !c.authorized_at || c.authorized_card!==c.card_id ||
+      c.authorized_payer!==actor.userId || c.authorized_scope!==c.acceptance || c.agreed_amount!==monthlyPrice(c.agreed_plan) ||
       c.scheduled_at?.getTime()!==c.due_at.getTime() || c.agreed_amount!==c.amount_minor))) unavailable();
-  if(c.due_at && c.acceptance){
-    const early=c.due_at.getTime()-c.authorized_at.getTime()===advanceDelayMs;
-    if(early!==advanceAcceptance(actor) || (early && !await validAdvance(client,actor,c.order_id,now))) unavailable();
-  }
+  if(c.due_at && !await payableMonth(client,actor,c.order_id,c.due_at,now)) unavailable();
   const token=readCard(c.sealed_token,[actor.workspaceId,actor.userId,c.service_id,c.card_id]);
   await client.query("UPDATE click_card_charges SET dispatched_at=now() WHERE attempt_id=$1",[attempt]);
   await client.query("UPDATE payment_attempts SET provider_status='confirming' WHERE id=$1",[attempt]);
@@ -121,18 +108,16 @@ export async function applyRenewalChoice(client:PoolClient,attempt:string,actor:
   if(!through) return;
   const r=(await client.query("SELECT * FROM click_renewals WHERE workspace_id=$1 FOR UPDATE",[actor.workspaceId])).rows[0];
   const amount=monthlyPrice(plan);
-  const advance=charge?.acceptance && advanceAcceptance(actor);
   const enabled=charge?.mode==="enroll" && charge.revision===(r?.revision??0) &&
     (await client.query(`SELECT 1 FROM consents WHERE id=$1 AND user_id=$2 AND workspace_id=$3
       AND scope_json::jsonb->>'plan'=$4 AND scope_json::jsonb->>'amountMinor'=$5 AND version=$6`,
-      [attempt,actor.userId,actor.workspaceId,plan,String(amount),renewalTerms(charge.acceptance,advance)])).rowCount &&
+      [attempt,actor.userId,actor.workspaceId,plan,String(amount),renewalTerms(charge.acceptance)])).rowCount &&
     (await client.query("SELECT 1 FROM click_cards WHERE id=$1 AND removed_at IS NULL",[charge.card_id])).rowCount;
   const keep=r?.payer_id===actor.userId && r.plan===plan && r.authorized_at && r.amount_minor===amount && !r.acceptance;
-  const due=enabled && advance ? new Date(now.getTime()+advanceDelayMs).toISOString() : through;
   await client.query(`INSERT INTO click_renewals(workspace_id,payer_id,card_id,plan,amount_minor,due_at,authorized_at,disabled_at,revision,acceptance)
     VALUES($1,$2,$3,$4,$5,$6,$7,$8,1,$9)
     ON CONFLICT(workspace_id) DO UPDATE SET payer_id=$2,card_id=$3,plan=$4,amount_minor=$5,due_at=$6,authorized_at=$7,
       disabled_at=$8,revision=click_renewals.revision+1,retry_at=NULL,grace_until=NULL,pending_plan=NULL,acceptance=$9`,
-    [actor.workspaceId,actor.userId,enabled?charge.card_id:keep?r.card_id:null,plan,amount,due,
+    [actor.workspaceId,actor.userId,enabled?charge.card_id:keep?r.card_id:null,plan,amount,through,
      enabled?now:keep?r.authorized_at:null,enabled||keep?null:now,Boolean(enabled && charge.acceptance)]);
 }

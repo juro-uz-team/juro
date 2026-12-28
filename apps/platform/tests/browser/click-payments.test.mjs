@@ -90,7 +90,8 @@ async function view(t,entry,data,{width=390,theme="light",locale="ru",post}={}) 
 
 async function fits(page) {
   const clipped=await page.evaluate(()=>[document.documentElement,...document.querySelectorAll(
-    ".payment-entry,.payment-entry-actions,.payment-history,.payment-facts,.payment-next,.payment-invoice bdi,.pay-stack,.pay-panel,.pay-option,.pay-price"
+    ".payment-entry,.payment-entry-actions,.payment-history,.payment-facts,.payment-next,.payment-invoice bdi,.pay-stack,.pay-panel,.pay-option,.pay-price,"+
+    ".pay-link-top,.pay-fields,.pay-field,.pay-digits,.pay-valid,.pay-link input"
   )].filter(el=>el.scrollWidth>el.clientWidth+1).map(el=>el.className||el.tagName));
   assert.deepEqual(clipped,[]);
 }
@@ -203,6 +204,121 @@ function checkout() {
   return data;
 }
 
+test("the card number fits with all sixteen digits, even at enlarged text sizes",async t=>{
+  for(const [width,theme,locale,zoom] of [[320,"light","uz",16],[375,"dark","ru",20],[390,"light","en",16],
+    [512,"dark","ru",16],[768,"light","uz",24],[1280,"dark","ru",25]]){
+    const page=await view(t,"checkout",checkout(),{width,theme,locale});
+    await page.evaluate(size=>{document.documentElement.style.fontSize=size+"px";},zoom);
+    await page.locator(".pay-main").click();
+    const pan=page.locator('[name="pan"]');
+    const expiry=page.locator('[name="expiry"]');
+    await pan.waitFor();
+    const available=await pan.evaluate(input=>{
+      const text=document.createElement("span");
+      const style=getComputedStyle(input);
+      for(const key of ["font","fontVariantNumeric","letterSpacing","wordSpacing"]) text.style[key]=style[key];
+      text.style.cssText+=";position:absolute;white-space:pre;visibility:hidden";
+      text.textContent=input.placeholder;
+      document.body.append(text);
+      const free=input.clientWidth-parseFloat(style.paddingLeft)-parseFloat(style.paddingRight)-text.getBoundingClientRect().width;
+      text.remove();
+      return free;
+    });
+    assert.ok(available>=2,`number needs ${2-available}px more space at ${width}px`);
+    await pan.fill("0000000000001234");
+    assert.equal(await pan.inputValue(),"0000 0000 0000 1234");
+    await expiry.fill("12/2030");
+    assert.equal(await expiry.inputValue(),"12/30");
+    await fits(page);
+    await page.close();
+  }
+});
+
+test("card validation stays local and the user can edit a digit across a separator",async t=>{
+  const page=await view(t,"checkout",checkout(),{locale:"en"});
+  const main=page.locator(".pay-main");
+  await main.click();
+  const pan=page.locator('[name="pan"]');
+  const expiry=page.locator('[name="expiry"]');
+  await pan.fill("12345");
+  await pan.evaluate(input=>input.setSelectionRange(5,5));
+  await page.keyboard.press("Backspace");
+  assert.equal(await pan.inputValue(),"1235");
+  await expiry.fill("1300");
+  await main.click();
+  assert.equal(await pan.getAttribute("aria-invalid"),"true");
+  assert.equal(await expiry.getAttribute("aria-invalid"),"true");
+  assert.equal(await pan.evaluate(el=>el===document.activeElement),true);
+  await pan.fill("0000000000001234");
+  await expiry.fill("0100");
+  await main.click();
+  assert.equal(await expiry.evaluate(el=>el===document.activeElement),true);
+  assert.equal(await pan.inputValue(),"0000 0000 0000 1234");
+  await fits(page);
+});
+
+test("six separate SMS cells accept typing, correction, paste, autofill and an explicit retry",async t=>{
+  const actions=[];
+  const page=await view(t,"checkout",checkout(),{width:320,theme:"dark",locale:"en",post:(route,path,body)=>{
+    assert.equal(path,"/api/platform/billing/cards");
+    actions.push(body);
+    if(body.action==="verify") return route.fulfill({status:409,json:{}});
+    return route.fulfill({json:{id:"card-id"}});
+  }});
+  const main=page.locator(".pay-main");
+  await main.click();
+  await page.locator("[name=pan]").fill("0000000000001234");
+  await page.locator("[name=expiry]").fill("1230");
+  await main.click();
+  const inputs=page.getByRole("group",{name:"SMS code"}).getByRole("textbox");
+  const values=()=>inputs.evaluateAll(list=>list.map(input=>input.value));
+  const focused=()=>inputs.evaluateAll(list=>list.indexOf(document.activeElement));
+  await inputs.first().waitFor();
+  assert.equal(await inputs.count(),6);
+  assert.equal(await focused(),0);
+  assert.equal(await inputs.last().getAttribute("aria-label"),"Digit 6 of 6");
+  assert.equal(await inputs.first().getAttribute("autocomplete"),"one-time-code");
+  assert.equal(await main.isDisabled(),true);
+  await page.keyboard.type("00a12");
+  assert.deepEqual(await values(),["0","0","1","2","",""]);
+  assert.equal(await focused(),4);
+  await page.keyboard.press("Backspace");
+  assert.equal(await focused(),3);
+  await page.keyboard.type("345");
+  assert.deepEqual(await values(),[..."001345"]);
+  await page.keyboard.press("ArrowLeft");
+  await page.keyboard.type("0");
+  assert.deepEqual(await values(),[..."001305"]);
+  await page.keyboard.press("Home");
+  assert.equal(await focused(),0);
+  await page.keyboard.press("End");
+  assert.equal(await focused(),5);
+  await page.keyboard.press("Backspace");
+  assert.equal(await main.isDisabled(),true);
+  await inputs.nth(3).evaluate(input=>{
+    const clipboardData=new DataTransfer();
+    clipboardData.setData("text/plain","000 123");
+    input.dispatchEvent(new ClipboardEvent("paste",{clipboardData,bubbles:true,cancelable:true}));
+  });
+  assert.deepEqual(await values(),[..."000123"]);
+  assert.equal(await main.isEnabled(),true);
+  await fits(page);
+  assert.deepEqual(actions,[{action:"request",number:"0000000000001234",expiry:"1230"}]);
+  await main.click();
+  await page.getByRole("alert").waitFor();
+  assert.deepEqual(actions[1],{action:"verify",id:"card-id",code:"000123"});
+  assert.equal(await main.isDisabled(),true);
+  assert.equal(await focused(),0);
+  assert.deepEqual(await values(),Array(6).fill(""));
+  await inputs.first().fill("001122");
+  assert.deepEqual(await values(),[..."001122"]);
+  assert.equal(await page.getByRole("alert").count(),0);
+  assert.equal(await main.isEnabled(),true);
+  await page.getByRole("button",{name:"Edit card details"}).click();
+  assert.equal(await page.locator("[name=pan]").inputValue(),"");
+  assert.equal(actions.length,2);
+});
+
 test("linking a card does not enroll or charge it, and changing methods clears consent",async t=>{
   const data=checkout();
   const writes=[];
@@ -249,41 +365,7 @@ test("linking a card does not enroll or charge it, and changing methods clears c
   assert.equal(writes[2].cardId,"new-card");
   assert.equal(writes[2].consent.amountMinor,4990000);
   assert.equal(writes[2].consent.accepted,true);
-});
-
-for(const locale of ["ru","uz","en"]) test("advance renewal clearly states both real charges and requires fresh consent · "+locale,async t=>{
-  const data=checkout();
-  data.settings={...data.settings,acceptance:true,advance:true,optOut:true,canAdd:false,
-    cards:[{id:"trial-card",label:"•••• 1234",preferred:true}]};
-  const writes=[];
-  const page=await view(t,"checkout",data,{locale,width:320,theme:"dark",post:async(route,path,body)=>{
-    assert.equal(path,"/api/checkout/example/confirm");
-    writes.push(body);
-    return route.fulfill({json:{redirectUrl:origin+"/"+locale+"/individual/orders/example/payment"}});
-  }});
-  const toggle=page.getByRole("switch");
-  const agree=page.getByRole("checkbox");
-  const pay=page.locator(".pay-main");
-  await agree.waitFor();
-  assert.equal(await page.locator('input[value="click"]').count(),0);
-  assert.equal(await agree.isChecked(),false);
-  assert.equal(await pay.isEnabled(),false);
-  assert.match((await page.locator(".pay-price").textContent()).replace(/\D/g,""),/4990099800/);
-  assert.match(await page.locator(".pay-agree").textContent(),/10/);
-  await fits(page);
-  await agree.check();
-  await toggle.click();
-  assert.equal(await agree.count(),0);
-  assert.doesNotMatch((await page.locator(".pay-price").textContent()).replace(/\D/g,""),/99800/);
-  await toggle.click();
-  assert.equal(await agree.isChecked(),false);
-  assert.equal(await pay.isEnabled(),false);
-  await agree.check();
-  await pay.click();
-  await page.waitForFunction(()=>window.destination?.endsWith("/orders/example/payment"));
-  assert.equal(writes.length,1);
-  assert.equal(writes[0].cardId,"trial-card");
-  assert.deepEqual(writes[0].consent,{terms:"click-advance-once-10m-v1",amountMinor:4990000,accepted:true,plan:"starter"});
+  assert.equal(writes[2].consent.terms,"click-monthly-v1");
 });
 
 test("one-time checkout sends no card or consent and recovers from an interrupted response without replay",async t=>{

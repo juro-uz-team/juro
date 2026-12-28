@@ -206,7 +206,6 @@ dialog.pay-dialog {
 .pay-renew p {font-size:.875rem;margin-top:4px;}
 .pay-agree {display:flex;align-items:flex-start;gap:12px;font-size:.89rem;padding-block:8px;cursor:pointer;line-height:1.6;}
 .pay-agree input {margin-top:2px;}
-.pay-fields {gap:14px;}
 .pay-field {gap:7px;color:var(--ink);font-size:.9rem;font-weight:640;align-content:end;}
 .pay-field :is(input,textarea,select:not(.juro-select-native),button.juro-select) {
   font:500 1rem/1.5 var(--sans);
@@ -221,14 +220,127 @@ dialog.pay-dialog {
 }
 .pay-field :is(input,textarea)::placeholder {color:var(--pay-muted);opacity:.83;}
 .pay-field textarea {resize:vertical;min-height:104px;max-height:36dvh;}
-.pay-input {position:relative;}
-.pay-input>svg {position:absolute;left:14px;top:50%;transform:translateY(-50%);color:var(--pay-muted);pointer-events:none;}
-.pay-field .pay-input input {padding-inline-start:42px;}
-.pay-field [name=otp] {letter-spacing:.28em;font-size:1.22rem;font-weight:680;}
-.pay-stack #refund-hint {font-size:.85rem;margin-top:-10px;}
-@container checkout (width > 410px) {
-  .pay-fields {grid-template-columns:minmax(0,1fr) minmax(7.5rem,auto);}
+.pay-link-top,.pay-steps,.pay-steps li,.pay-number>span,.pay-valid,.pay-valid>span {
+  display:flex;
+  align-items:center;
 }
+.pay-link-top,.pay-number>span,.pay-valid {justify-content:space-between;gap:10px;}
+.pay-link-top {flex-wrap:wrap;}
+.pay-panel .pay-link-top {padding-inline-end:36px;}
+.pay-link-top .pay-brand {padding:0;gap:6px;}
+.pay-steps {
+  list-style:none;
+  margin:0;
+  padding:0;
+  font-size:.805rem;
+  font-weight:620;
+  color:var(--pay-muted);
+}
+.pay-steps li {gap:6px;}
+.pay-steps b {
+  display:grid;
+  place-items:center;
+  width:23px;
+  height:23px;
+  background:var(--pay-tint);
+  color:var(--pay-green);
+  border-radius:50%;
+  font-size:.76rem;
+}
+.pay-steps li+li::before {content:"";width:clamp(12px,5cqi,25px);height:1px;background:var(--control-border);margin-inline:8px 2px;}
+.pay-steps [aria-current] {color:var(--ink);}
+.pay-steps [aria-current] b {background:var(--pay-green);color:var(--surface-raised);}
+.pay-steps [aria-current]+li b {color:inherit;background:var(--pay-subtle);border:1px solid var(--control-border);}
+.pay-fields {
+  --pay-card-edge:color-mix(in srgb,var(--pay-green) 19%,var(--line));
+  gap:16px;
+  padding:clamp(14px,4.6cqi,22px);
+  border:1px solid var(--pay-card-edge);
+  border-radius:20px;
+  background:
+    radial-gradient(ellipse 62% 90% at 108% 136%,transparent 56%,color-mix(in srgb,var(--pay-green) 6%,transparent) 56.5% 68%,transparent 68.5%),
+    linear-gradient(132deg,var(--pay-subtle),var(--pay-tint));
+}
+.pay-number {container-type:inline-size;}
+.pay-number>span svg {color:var(--pay-green);}
+.pay-valid {align-items:end;flex-wrap:wrap;gap:6px;}
+.pay-valid .pay-field {max-width:100%;width:8.2rem;}
+.pay-valid>span {gap:6px;min-height:48px;font-size:.84rem;color:var(--pay-green);font-weight:590;}
+.pay-fields .pay-field input {
+  background:var(--surface-raised);
+  font-variant-numeric:tabular-nums;
+  letter-spacing:.045em;
+  text-align:center;
+  font-size:1.055rem;
+  padding:10px;
+  line-height:1.4;
+  box-shadow:0 2px 4px rgb(5 29 43 / 4%);
+}
+.pay-stack.pay-link .pay-fields .pay-number input[name=pan] {
+  min-height:54px;
+  text-align:start;
+  font-size:max(16px,min(clamp(1rem,6.15cqi,1.35rem),calc((100cqi - 24px) / 13)));
+  letter-spacing:.045em;
+  word-spacing:clamp(.14em,1.3cqi,.3em);
+  padding-inline:clamp(9px,4cqi,16px);
+}
+.pay-fields .pay-field input::placeholder {opacity:1;letter-spacing:inherit;}
+.pay-stack .pay-fields small[role=alert] {
+  padding:0;
+  background:none;
+  font-size:.845rem;
+  font-weight:550;
+}
+.pay-valid+small {margin-top:-8px;}
+.pay-stack .pay-code {padding-block:6px 4px;}
+.pay-code legend {margin-bottom:5px;}
+.pay-digits {
+  display:grid;
+  grid-template-columns:repeat(6,minmax(0,1fr));
+  gap:clamp(5px,2.35cqi,12px);
+}
+.pay-code .pay-digits input {
+  min-width:0;
+  width:100%;
+  height:clamp(48px,15.5cqi,66px);
+  border-radius:clamp(10px,3.3cqi,15px);
+  border:1px solid var(--control-border);
+  padding:0;
+  background:var(--pay-subtle);
+  font:670 1rem/1 var(--sans);
+  font-variant-numeric:tabular-nums;
+  text-align:center;
+  color:var(--ink);
+  caret-color:var(--pay-green);
+}
+.pay-stack.pay-link .pay-code .pay-digits input[inputmode=numeric] {
+  font-size:clamp(20px,6.5cqi,1.72rem);
+}
+.pay-digits input::selection {color:var(--ink);background:color-mix(in srgb,var(--pay-green) 25%,transparent);}
+.pay-digits input::placeholder {color:var(--pay-muted);}
+.pay-code .pay-digits input:not(:placeholder-shown) {background:var(--pay-tint);border-color:var(--pay-green);}
+.pay-link :is(.pay-field,.pay-digits) input[aria-invalid=true] {border-color:var(--danger);}
+.pay-stack.pay-link :is(.pay-field,.pay-digits) input:focus {
+  outline:2px solid var(--pay-green);
+  outline-offset:1px;
+  border-color:var(--surface-raised);
+  background:var(--surface-raised);
+  box-shadow:0 0 0 5px var(--pay-tint);
+}
+@container checkout (width < 330px) {
+  .pay-valid .pay-field {width:7.25rem;}
+  .pay-valid>span {font-size:.8rem;gap:4px;min-height:min(48px,14cqi);}
+  .pay-link-top {gap:8px;}
+  .pay-steps li {gap:4px;}
+}
+@container checkout (width < 264px) {
+  .pay-valid .pay-field {width:100%;}
+  .pay-valid>span {min-height:28px;}
+}
+@media (prefers-reduced-motion:no-preference) {
+  .pay-link input {transition:box-shadow .15s,border-color .15s,background-color .15s;}
+}
+.pay-stack #refund-hint {font-size:.85rem;margin-top:-10px;}
 @container checkout (width < 350px) {
   .pay-stack .pay-price {padding:14px 15px;}
   .pay-price span {gap:3px 5px;}
@@ -240,8 +352,7 @@ dialog.pay-dialog {
   .pay-price span:last-child {font-size:.81rem;}
 }
 @container checkout (width < 265px) {
-  .pay-option .pay-method-icon,.pay-input>svg {display:none;}
-  .pay-field .pay-input input {padding-inline-start:9px;}
+  .pay-option .pay-method-icon {display:none;}
   .pay-stack button.pay-switch svg {display:none;}
 }
 .pay-settings {
@@ -253,8 +364,8 @@ dialog.pay-dialog {
   --methods-pad:clamp(16px,2.5cqi,28px);
 }
 .pay-top {justify-content:space-between;flex-wrap:wrap;gap:12px;padding:14px var(--methods-pad);}
-.pay-settings h2 {gap:12px;font-size:clamp(1.02rem,3cqi,1.23rem);}
-.pay-settings h2 svg {color:var(--brand-gold-text);}
+.pay-top h2 {gap:12px;font-size:clamp(1.02rem,3cqi,1.23rem);}
+.pay-top h2 svg {color:var(--brand-gold-text);}
 .pay-settings .pay-top .pay-add {color:var(--ink);border:1px solid var(--line);background:var(--pay-subtle);gap:7px;}
 .pay-settings .pay-empty,.pay-card,.pay-settings>.pay-renew,.pay-settings .pay-reminder {
   border-top:1px solid var(--line);
@@ -302,6 +413,7 @@ dialog.pay-dialog {
 }
 @media (hover:hover) and (pointer:fine) {
   :is(.pay-panel,.pay-stack,.pay-settings) button:not(:disabled,.juro-select):hover {background:var(--surface-hover);}
+  .pay-actions button:not(.pay-main,:disabled):hover {color:var(--ink);}
   .pay-card button.pay-remove:hover:not(:disabled) {color:var(--danger);}
   .pay-stack .pay-option:not(:has(input:disabled)):hover {border-color:var(--pay-green);}
   .pay-stack button.pay-main:hover:not(:disabled) {background:color-mix(in srgb,var(--pay-action),var(--surface-raised) 12%);}

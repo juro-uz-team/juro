@@ -13,7 +13,7 @@ type PaymentView = {
   availability?: { sandboxEnabled?: boolean; clickAvailable?: boolean };
   delivery?: {workspaceName:string;paidThrough?:string;receiptAvailable?:boolean;advanceReceipt?:boolean;
     paymentId?:string;refundedAt?:string;partialRefundMinor?:number;refundReceiptAvailable?:boolean};
-  settings?: {enabled:boolean;retry?:string;grace?:string;advance?:boolean;scheduled?:string;agreedAmount?:number};
+  settings?: {enabled:boolean;retry?:string;grace?:string;scheduled?:string;agreedAmount?:number};
   order: {expiresAt?:string;id:string;orderType:string;status:string;totalAmountMinor:number;provider:string|null;providerStatus:string|null;settledAt:string|null};
   invoice: {invoiceNumber:string;status:string;paidAt:string|null}|null;
   items?: {titleRu:string;titleUz:string;titleEn?:string|null;itemType:string}[];
@@ -184,8 +184,8 @@ function PaymentResult({locale,accountType,orderId,workspaceId}:OrderPaymentProp
         {active&&delivery?.paidThrough&&<div><dt>{t("Оплачено до","Amal qiladi","Paid through")}</dt><dd>{date(delivery.paidThrough)}</dd></div>}
         {active&&delivery?.paidThrough&&settings&&<div><dt>{t("Автопродление","Avtomatik uzaytirish","Auto-renewal")}</dt>
           <dd>{settings.enabled?t("Включено","Yoqilgan","On"):t("Отключено","O‘chirilgan","Off")}</dd></div>}
-        {active&&settings?.advance&&settings.enabled&&settings.scheduled&&settings.agreedAmount&&<div>
-          <dt>{t("Одно списание за следующий месяц","Keyingi oy uchun bir martalik to‘lov","One charge for next month")}</dt>
+        {active&&settings?.enabled&&settings.scheduled&&settings.agreedAmount&&<div>
+          <dt>{t("Следующее списание","Keyingi to‘lov","Next charge")}</dt>
           <dd>{paymentMoney(settings.agreedAmount,locale)} · {date(settings.scheduled)}</dd></div>}
         {state==="failed"&&settings?.grace&&<div><dt>{t("Доступ до","Amal qiladi","Access until")}</dt><dd>{date(settings.grace)}</dd></div>}
         {state==="failed"&&settings?.retry&&<div><dt>{t("Повторная попытка","Qayta urinish","Next attempt")}</dt><dd>{date(settings.retry)}</dd></div>}

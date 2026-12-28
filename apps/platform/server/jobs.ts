@@ -10,7 +10,6 @@ import { dispatchOutbox } from "../worker/platform-outbox";
 import { handleScheduled } from "../worker/platform-scheduled";
 import { consumeNativeHealth, nativeHealthEnabled, nativeHealthQueueName } from "../worker/native-dependency-health";
 import { runClickJobs } from "../lib/billing/click-schedule";
-import { advanceWindowOpen } from "../lib/billing/click-shop";
 import { runPracticeJobs } from "../lib/practice/jobs";
 import { syncCorpusPublicationFeed } from "../lib/legal/corpus-publication-feed";
 
@@ -28,7 +27,7 @@ process.on("SIGINT", () => { stopping = true; });
 
 while (!stopping) {
   try {
-    if (Date.now() - lastClickRun >= (advanceWindowOpen() ? 10_000 : 300_000)) {
+    if (Date.now() - lastClickRun >= 60_000) {
       lastClickRun = Date.now();
       try { await runClickJobs(); }
       catch { console.error("CLICK billing jobs failed"); }

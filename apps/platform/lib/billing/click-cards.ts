@@ -5,17 +5,15 @@ import {transaction} from "../practice/access";
 import {subscriptionPlans} from "../../config/pricing";
 import {BillingDomainError} from "./checkout-service";
 import {cardRequest,clickMerchantCredentials} from "./click-merchant";
-import {advanceAcceptance,clickAcceptanceAvailable,clickCheckoutScope} from "./click-shop";
-
+import {clickAcceptanceAvailable,clickCheckoutScope} from "./click-shop";
+import {validCardExpiry} from "./card-expiry";
 import {consentSchema,renewalConsent,renewalTerms} from "./click-consent";
 export {renewalConsent};
 export type Payer = {workspaceId:string;userId:string};
-const billingMonth=new Intl.DateTimeFormat("sv-SE",{timeZone:"Asia/Tashkent",year:"numeric",month:"2-digit"});
-const cardExpiry=z.string().regex(/^(0[1-9]|1[0-2])\d{2}$/).refine(expiry=>
-  "20"+expiry.slice(2)+"-"+expiry.slice(0,2)>=billingMonth.format(new Date()));
+const cardExpiry=z.string().refine(expiry=>validCardExpiry(expiry));
 export const cardCommand=z.discriminatedUnion("action",[
   z.object({action:z.literal("request"),number:z.string().regex(/^\d{16}$/),expiry:cardExpiry}).strict(),
-  z.object({action:z.literal("verify"),id:z.uuid(),code:z.string().regex(/^\d{4,8}$/)}).strict(),
+  z.object({action:z.literal("verify"),id:z.uuid(),code:z.string().regex(/^\d{6}$/)}).strict(),
   z.object({action:z.enum(["remove","default"]),id:z.uuid()}).strict(),
   z.object({action:z.literal("enable"),id:z.uuid(),consent:consentSchema}).strict(),
   z.object({action:z.enum(["disable","downgrade","cancel_change"])}).strict()
@@ -61,7 +59,7 @@ export async function lockPayer(client:PoolClient,actor:Payer){
 export async function recordChoice(client:PoolClient,actor:Payer,details:object,id:string=randomUUID()){
   await client.query(`INSERT INTO consents(id,user_id,workspace_id,type,version,scope_json,granted_at)
     VALUES($1,$2,$3,'subscription_checkout',$4,$5,$6)`,[id,actor.userId,actor.workspaceId,
-    renewalTerms(clickCheckoutScope(actor)==="acceptance",advanceAcceptance(actor)),JSON.stringify(details),new Date().toISOString()]);
+    renewalTerms(clickCheckoutScope(actor)==="acceptance"),JSON.stringify(details),new Date().toISOString()]);
 }
 
 export async function paymentSettings(actor:Payer,run=transaction){
@@ -78,14 +76,13 @@ export async function paymentSettings(actor:Payer,run=transaction){
       JOIN subscription_plans p ON p.id=v.plan_id WHERE m.workspace_id=$1 AND m.refunded_at IS NULL
       ORDER BY ends_at DESC LIMIT 1`,[actor.workspaceId]);
     const acceptance=clickCheckoutScope(actor)==="acceptance";
-    const advance=advanceAcceptance(actor);
     const allowance=!acceptance || await clickAcceptanceAvailable(client,actor,!!term);
     const available=cardPaymentsEnabled(actor) && allowance;
-    const checkoutAllowed=!acceptance || (!term && allowance && (!advance || available));
+    const checkoutAllowed=!acceptance || (!term && allowance);
     const due=term?.ends_at as Date|undefined;
     const scheduled=r?.authorized_at && r?.due_at ? (r.due_at as Date).toISOString() : undefined;
-    return {cards,available,advance,scheduled,checkoutAllowed,acceptance:acceptance && (available || !!r?.authorized_at),active:!!due && due>new Date(),agreedAmount:r?.amount_minor as number|undefined,
-      enrollment:available && enrollmentEnabled(actor) && !(advance && term),canAdd:available && !(advance && term) && process.env.CLICK_CARD_COLLECTION_APPROVED==="true"
+    return {cards,available,scheduled,checkoutAllowed,acceptance:acceptance && (available || !!r?.authorized_at),active:!!due && due>new Date(),agreedAmount:r?.amount_minor as number|undefined,
+      enrollment:available && enrollmentEnabled(actor),canAdd:available && process.env.CLICK_CARD_COLLECTION_APPROVED==="true"
       && (!cards.length || process.env.CLICK_MULTIPLE_CARDS==="true"),
       enabled:!!r?.authorized_at, optOut:!!r?.disabled_at,cardId:r?.card_id as string|null,
       plan:(r?.pending_plan??term?.plan) as string|undefined, pending:r?.pending_plan as string|null,
@@ -186,7 +183,7 @@ export async function manageCards(actor:Payer,input:z.infer<typeof cardCommand>,
       if(!amount || (input.action==="downgrade" && settings.plan!=="advanced") ||
          (input.action==="cancel_change" && !settings.pending)) unavailable();
       const enable=input.action==="enable";
-      if(enable && (!settings.enrollment || settings.advance || input.consent.terms!==renewalTerms(settings.acceptance)
+      if(enable && (!settings.enrollment || input.consent.terms!==renewalTerms(settings.acceptance)
         || input.consent.plan!==plan || input.consent.amountMinor!==amount)) unavailable();
       await client.query(`INSERT INTO click_renewals(workspace_id,payer_id,plan,amount_minor,due_at,pending_plan,card_id,authorized_at,revision,acceptance)
         VALUES($1,$2,$3,$4,$5,$6,$7,CASE WHEN $8 THEN now() END,1,$9)

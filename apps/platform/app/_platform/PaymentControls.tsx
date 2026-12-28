@@ -15,8 +15,8 @@ import "./payments.css";
 
 type Props={locale:PlatformLocale;workspaceId:string;settings:Settings;refresh:()=>void};
 const price=(plan?:string)=>subscriptionPlans.find(p=>p.code===plan)?.priceMinor??0;
-const agreement=(plan:string|undefined,acceptance:boolean,advance=false)=>({
-  plan,amountMinor:price(plan),terms:renewalTerms(acceptance,advance),accepted:true,
+const agreement=(plan:string|undefined,acceptance:boolean)=>({
+  plan,amountMinor:price(plan),terms:renewalTerms(acceptance),accepted:true,
 });
 
 export function PaymentDialog({locale,close,children}:{locale:PlatformLocale;close:()=>void;children:ReactNode}){
@@ -38,21 +38,17 @@ export function PaymentDialog({locale,close,children}:{locale:PlatformLocale;clo
   </dialog>;
 }
 
-function Consent({locale,plan,through,accepted,onChange,acceptance,advance,busy}:{
+function Consent({locale,plan,through,accepted,onChange,acceptance,busy}:{
   locale:PlatformLocale;plan?:string;through:string;accepted:boolean;
-  onChange:(v:boolean)=>void;acceptance:boolean;advance?:boolean;busy:boolean;
+  onChange:(v:boolean)=>void;acceptance:boolean;busy:boolean;
 }){
   const t=paymentWords(locale);
   return <label className="pay-agree">
     <input type="checkbox" checked={accepted} disabled={busy} onChange={e=>onChange(e.target.checked)}/>
-    {advance?<span>{t("Разрешаю один раз автоматически списать ещё ","Yana bir marta avtomatik yechib olishga roziman — ","I authorize one more automatic charge of ")}
-      <strong>{paymentMoney(price(plan),locale)}</strong>{t(" через 10 минут после первой оплаты за следующий месяц. Отменить можно в настройках оплаты.",
-        " birinchi to‘lovdan 10 daqiqa o‘tgach, keyingi oy uchun. To‘lov sozlamalarida bekor qilish mumkin.",
-        " for next month, 10 minutes after the first payment. Cancel in Billing before then.")}</span>
-    :<span>{acceptance?t("Разрешаю одно автоматическое списание","Bir marta avtomatik yechib olishga roziman","I authorize one automatic charge of")
+    <span>{acceptance?t("Разрешаю одно автоматическое списание","Bir marta avtomatik yechib olishga roziman","I authorize one automatic charge of")
       :t("Разрешаю ежемесячное списание","Har oy yechib olishga roziman","I authorize a monthly charge of")} <strong>{paymentMoney(price(plan),locale)}</strong>
       {acceptance?" · ":t(", начиная с ",", boshlanishi ",", starting ")}
-      <time dateTime={through}>{paymentDate(through,locale)} (UTC+5)</time>. {t("Отключить можно в настройках оплаты.","To‘lov sozlamalarida o‘chirish mumkin.","Turn off anytime in Billing.")}</span>}
+      <time dateTime={through}>{paymentDate(through,locale)} (UTC+5)</time>. {t("Отключить можно в настройках оплаты.","To‘lov sozlamalarida o‘chirish mumkin.","Turn off anytime in Billing.")}</span>
   </label>;
 }
 
@@ -72,17 +68,16 @@ export function CheckoutPayment({locale,workspaceId,settings,refresh,total,throu
   const canEnroll=!preserved && settings.enrollment && (settings.canAdd||choices.length>0) &&
     (subscription || kind==="upgrade") && !!renewDate && !!price(plan);
   const linkedCard=choices.find(card=>card.id===linked?.id);
-  const [auto,setAuto]=useState(canEnroll && (linked?!!linkedCard&&linked.auto:settings.advance|| (kind==="upgrade"?settings.enabled:!settings.due&&!settings.optOut)));
+  const [auto,setAuto]=useState(canEnroll && (linked?!!linkedCard&&linked.auto:kind==="upgrade"?settings.enabled:!settings.due&&!settings.optOut));
   const [accepted,setAccepted]=useState(false);
   const [selected,setSelected]=useState(linked?linkedCard?.id??"":choices[0]?.id??"");
   const [adding,setAdding]=useState(false);
   if(adding) return <LinkCard locale={locale} workspaceId={workspaceId} done={id=>refresh({id,auto})} cancel={()=>setAdding(false)}/>;
-  const needsCard=(auto||settings.advance)&&!selected;
+  const needsCard=auto&&!selected;
   const hosted=!selected&&!needsCard;
   const multiple=choices.length>0||settings.canAdd;
   const add=t("Добавить карту","Karta qo‘shish","Add card");
-  const renewal=settings.advance?t("Продлить через 10 минут","10 daqiqadan keyin uzaytirish","Renew in 10 minutes")
-    :settings.acceptance?t("Продлить один раз","Bir marta uzaytirish","Auto-renew once")
+  const renewal=settings.acceptance?t("Продлить один раз","Bir marta uzaytirish","Auto-renew once")
     :t("Автопродление","Avtomatik uzaytirish","Auto-renew monthly");
   const hostedLabel=t("Оплата через CLICK","CLICK orqali to‘lov","Pay with CLICK");
   const hostedHint=t("После оплаты вы вернётесь в JURO.","To‘lovdan so‘ng JURO’ga qaytasiz.","You’ll return to JURO after payment.");
@@ -100,9 +95,8 @@ export function CheckoutPayment({locale,workspaceId,settings,refresh,total,throu
       {workspace&&<p>{workspace}</p>}
     </header>
     <div className="pay-price">
-      <span>{settings.advance?t("Реальный платёж сейчас","Hozirgi haqiqiy to‘lov","Real payment now"):t("К оплате сегодня","Bugungi to‘lov","Due today")}</span>
+      <span>{t("К оплате сегодня","Bugungi to‘lov","Due today")}</span>
       <strong>{paymentMoney(total,locale)}</strong>
-      {settings.advance&&auto&&<span>{t("Всего с одним продлением","Bir marta uzaytirish bilan jami","Total with one renewal")} · {paymentMoney(total+price(plan),locale)}</span>}
       {displayThrough&&<span><CalendarDays size={15}/>{t("До","Amal qiladi","Through")} <time dateTime={displayThrough}>{paymentDate(displayThrough,locale)} (UTC+5)</time></span>}
       {prepaid>0&&<dl className="pay-breakdown">
         <dt>{t("Остаток месяца","Oy oxirigacha","Rest of this month")}</dt><dd>{paymentMoney(total-prepaid,locale)}</dd>
@@ -112,7 +106,7 @@ export function CheckoutPayment({locale,workspaceId,settings,refresh,total,throu
     {linked&&!linkedCard&&<p role="alert">
       {t("Новая карта пока недоступна. Выберите другой способ оплаты.","Yangi karta hozircha mavjud emas. Boshqa to‘lov usulini tanlang.","The new card is unavailable. Choose another payment method.")}
     </p>}
-    {settings.advance&&!choices.length?null:multiple?<fieldset disabled={busy}>
+    {multiple?<fieldset disabled={busy}>
       <legend>{t("Способ оплаты","To‘lov usuli","Payment method")}</legend>
       {choices.map(card=><label className="pay-option" key={card.id}>
         <span className="pay-method-icon"><CreditCard size={19}/></span>
@@ -124,11 +118,11 @@ export function CheckoutPayment({locale,workspaceId,settings,refresh,total,throu
         <strong>{t("Карта с автопродлением","Avtomatik to‘lov uchun karta","Card with auto-renewal")}</strong>
         <input type="radio" name="method" value="new" checked={needsCard} onChange={()=>{setAuto(true);setAccepted(false);}}/>
       </label>}
-      {!settings.advance&&<label className="pay-option">
+      <label className="pay-option">
         <span className="pay-method-icon"><ArrowUpRight size={19}/></span>
         <span><strong>{hostedLabel}</strong>{canEnroll&&<small>{t("Разовый платёж","Bir martalik to‘lov","One-time payment")}</small>}</span>
         <input name="method" type="radio" value="click" checked={hosted} onChange={()=>choose("")}/>
-      </label>}
+      </label>
       {settings.canAdd&&!needsCard&&<button type="button" className="pay-add" onClick={()=>setAdding(true)}><Plus size={17}/>{add}</button>}
     </fieldset>:<div className="pay-provider">
       <span className="pay-method-icon"><ArrowUpRight size={19}/></span>
@@ -140,18 +134,18 @@ export function CheckoutPayment({locale,workspaceId,settings,refresh,total,throu
         onClick={()=>{setAuto(!auto);setAccepted(false);if(!auto&&!selected)setSelected(choices[0]?.id??"");}}>
         <RefreshCw size={17}/>{renewal}<i aria-hidden="true"/>
       </button>
-      {needsCard&&auto?<p>{t("Сначала привяжите карту. Затем подтвердите сумму и дату следующего списания.",
+      {needsCard?<p>{t("Сначала привяжите карту. Затем подтвердите сумму и дату следующего списания.",
         "Avval kartani ulang. Keyin keyingi to‘lov summasi va sanasini tasdiqlang.",
         "Link a card first. Then confirm the amount and date of the next charge.")}</p>
         :auto&&renewDate&&<Consent locale={locale} plan={plan} through={renewDate} accepted={accepted} onChange={setAccepted}
-          acceptance={settings.acceptance} advance={settings.advance} busy={busy}/>}
+          acceptance={settings.acceptance} busy={busy}/>}
     </div>}
     {preserved&&through&&<p>{t("Следующее автосписание","Keyingi avtomatik to‘lov","Next automatic payment")} · {paymentDate(through,locale)} (UTC+5)</p>}
     {error&&<p role="alert">{error}</p>}
     {needsCard?<button type="button" className="pay-main" disabled={busy||!settings.canAdd} onClick={()=>setAdding(true)}>
       <Plus size={18}/>{t("Привязать карту","Kartani ulash","Link a card")}
     </button>:<button type="button" className="pay-main" disabled={busy||(auto&&!accepted)}
-      onClick={()=>pay(selected||undefined,auto?agreement(plan,settings.acceptance,settings.advance):undefined)}>
+      onClick={()=>pay(selected||undefined,auto?agreement(plan,settings.acceptance):undefined)}>
       {busy?<><LoaderCircle className="spin"/>{t("Открываем оплату…","To‘lov ochilmoqda…","Opening payment…")}</>
         :hosted?<>{t("Перейти в CLICK","CLICK’ga o‘tish","Continue to CLICK")}<ArrowUpRight size={18}/></>
         :<><LockKeyhole size={17}/>{t("Оплатить","To‘lash","Pay")} {paymentMoney(total,locale)}</>}
