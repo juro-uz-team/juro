@@ -6,7 +6,7 @@ import { billingErrorMessage } from "../../../../../lib/billing/localization";
 import { assertSafeWrite, requireApiUser, withApiErrors } from "../../../../../lib/document-builder/auth/api";
 import { requireDatabase, runtimeEnv } from "../../../../../lib/document-builder/storage/runtime";
 import { workspaceForUser, workspaceForUserById } from "../../../../../lib/platform/workspace";
-import { clickCheckoutScope, clickCredentials } from "../../../../../lib/billing/click-shop";
+import { advanceAcceptance, clickCheckoutScope, clickCredentials } from "../../../../../lib/billing/click-shop";
 import { startClickSubscription } from "../../../../../lib/billing/click-subscriptions";
 
 import { dispatchCard } from "../../../../../lib/billing/click-dispatch";
@@ -49,15 +49,16 @@ export const POST = withApiErrors(async function POST(request: Request, context:
       if (!credentials || !appUrl || !scope) return response({ code: "PAYMENT_METHOD_UNAVAILABLE" }, 503);
       if(workspace.role!=="owner") return response({code:"ORDER_UNAVAILABLE"},404);
       const {cardId,consent,renewalMode}=parsed.data;
-      if((renewalMode==="AUTO_RENEW")!==Boolean(consent) ||
-        (consent && (!cardId || consent.terms!==renewalTerms(scope==="acceptance"))) || (cardId && !cardPaymentsEnabled(actor))) {
+      const advance=advanceAcceptance(actor);
+      if((advance && !cardId) || (renewalMode==="AUTO_RENEW")!==Boolean(consent) ||
+        (consent && (!cardId || consent.terms!==renewalTerms(scope==="acceptance",advance))) || (cardId && !cardPaymentsEnabled(actor))) {
         return response({code:"INVALID_INPUT"},400);
       }
       const returnUrl = new URL(checkoutUrl, appUrl);
       returnUrl.searchParams.set("workspaceId", workspace.id);
       if(cardId){
         const attempt=await startClickSubscription({orderId,...actor,returnUrl:returnUrl.href,
-          card:{id:cardId,mode:consent?"enroll":"single",plan:consent?.plan,amountMinor:consent?.amountMinor}},credentials);
+          card:{id:cardId,mode:consent?"enroll":"single",plan:consent?.plan,amountMinor:consent?.amountMinor,terms:consent?.terms}},credentials);
         if(attempt) await dispatchCard(actor,attempt);
         return response({ redirectUrl:returnUrl.href });
       }

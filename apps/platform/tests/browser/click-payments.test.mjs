@@ -251,6 +251,41 @@ test("linking a card does not enroll or charge it, and changing methods clears c
   assert.equal(writes[2].consent.accepted,true);
 });
 
+for(const locale of ["ru","uz","en"]) test("advance renewal clearly states both real charges and requires fresh consent · "+locale,async t=>{
+  const data=checkout();
+  data.settings={...data.settings,acceptance:true,advance:true,optOut:true,canAdd:false,
+    cards:[{id:"trial-card",label:"•••• 1234",preferred:true}]};
+  const writes=[];
+  const page=await view(t,"checkout",data,{locale,width:320,theme:"dark",post:async(route,path,body)=>{
+    assert.equal(path,"/api/checkout/example/confirm");
+    writes.push(body);
+    return route.fulfill({json:{redirectUrl:origin+"/"+locale+"/individual/orders/example/payment"}});
+  }});
+  const toggle=page.getByRole("switch");
+  const agree=page.getByRole("checkbox");
+  const pay=page.locator(".pay-main");
+  await agree.waitFor();
+  assert.equal(await page.locator('input[value="click"]').count(),0);
+  assert.equal(await agree.isChecked(),false);
+  assert.equal(await pay.isEnabled(),false);
+  assert.match((await page.locator(".pay-price").textContent()).replace(/\D/g,""),/4990099800/);
+  assert.match(await page.locator(".pay-agree").textContent(),/10/);
+  await fits(page);
+  await agree.check();
+  await toggle.click();
+  assert.equal(await agree.count(),0);
+  assert.doesNotMatch((await page.locator(".pay-price").textContent()).replace(/\D/g,""),/99800/);
+  await toggle.click();
+  assert.equal(await agree.isChecked(),false);
+  assert.equal(await pay.isEnabled(),false);
+  await agree.check();
+  await pay.click();
+  await page.waitForFunction(()=>window.destination?.endsWith("/orders/example/payment"));
+  assert.equal(writes.length,1);
+  assert.equal(writes[0].cardId,"trial-card");
+  assert.deepEqual(writes[0].consent,{terms:"click-advance-once-10m-v1",amountMinor:4990000,accepted:true,plan:"starter"});
+});
+
 test("one-time checkout sends no card or consent and recovers from an interrupted response without replay",async t=>{
   const data=checkout();
   const writes=[];

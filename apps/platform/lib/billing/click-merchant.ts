@@ -29,11 +29,19 @@ async function merchantRequest(credentials: MerchantCredentials, path: string, m
     cache: "no-store",redirect: "error",
     signal: AbortSignal.timeout(10_000),
   });
-  if (!response.ok) return null;
+  if (!response.ok) {
+    if(group==="card_token") console.warn("CLICK card operation HTTP status",method==="DELETE"?"delete":path,response.status);
+    return null;
+  }
   const parse = JSON.parse as (text:string, reviver:(key:string,value:unknown,context?:{source?:string})=>unknown) => MerchantResult;
-  return parse(await response.text(),(key,value,context) => {
+  const result=parse(await response.text(),(key,value,context) => {
     return (key === "payment_id" || key === "paymentId") && typeof value === "number" ? context?.source : value;
   });
+  if(group==="card_token" && result?.error_code!==0) {
+    console.warn("CLICK card operation result",method==="DELETE"?"delete":path,
+      Number.isInteger(result?.error_code)?result.error_code:"unrecognized");
+  }
+  return result;
 }
 
 export async function cardRequest(credentials: MerchantCredentials, action: "request"|"verify"|"payment"|"delete", token?:string, fields:Record<string,unknown>={}) {

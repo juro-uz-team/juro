@@ -10,6 +10,7 @@ import { dispatchOutbox } from "../worker/platform-outbox";
 import { handleScheduled } from "../worker/platform-scheduled";
 import { consumeNativeHealth, nativeHealthEnabled, nativeHealthQueueName } from "../worker/native-dependency-health";
 import { runClickJobs } from "../lib/billing/click-schedule";
+import { advanceWindowOpen } from "../lib/billing/click-shop";
 import { runPracticeJobs } from "../lib/practice/jobs";
 import { syncCorpusPublicationFeed } from "../lib/legal/corpus-publication-feed";
 
@@ -20,19 +21,23 @@ if (nativeHealthEnabled(env)) names.push(nativeHealthQueueName(env.APP_ENV));
 const queues = [...names, ...names.map(name => `${name}-dlq`)].map(name => new PostgresQueue(pool, name));
 let stopping = false;
 let lastHousekeeping = 0;
+let lastClickRun = 0;
 const documentQueue = (name: string) => /-(document-analysis|document-export|ocr-processing|malware-scan)(-dlq)?$/.test(name);
 process.on("SIGTERM", () => { stopping = true; });
 process.on("SIGINT", () => { stopping = true; });
 
 while (!stopping) {
   try {
+    if (Date.now() - lastClickRun >= (advanceWindowOpen() ? 10_000 : 300_000)) {
+      lastClickRun = Date.now();
+      try { await runClickJobs(); }
+      catch { console.error("CLICK billing jobs failed"); }
+    }
     if (Date.now() - lastHousekeeping >= 300_000) {
       lastHousekeeping = Date.now();
       await reclaimObjects(pool, resolve(process.env.OBJECT_STORAGE_PATH ?? "../../.data/objects"), undefined, {wait:false});
       try { await handleScheduled({ cron: "*/5 * * * *", scheduledTime: Date.now(), noRetry() {} }, env); }
       catch (error) { console.error("Scheduled housekeeping failed", error instanceof Error ? error.message : "Unknown error"); }
-      try { await runClickJobs(); }
-      catch { console.error("CLICK billing jobs failed"); }
       try { await runPracticeJobs(); }
       catch { console.error("Practice housekeeping failed"); }
       if (process.env.LEGAL_CORPUS_MAINTENANCE_JOURNAL) {

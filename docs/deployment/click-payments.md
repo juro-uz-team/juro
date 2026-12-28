@@ -26,6 +26,14 @@ Keep public sales off. With valid credentials, an empty form POST to each callba
 2. For a separately approved card test, use the same owner and workspace restrictions and set `CLICK_RENEWAL_ACCEPTANCE=true` alongside the approved card controls below. This keeps public checkout closed. The first Starter purchase may use a card or the link. An owner with one unrefunded Starter purchase can authorize one scheduled renewal at the same price. Enable dispatch only for an approved scheduled test. The maximum is two payments totaling 99,800 UZS. For a card request, dispatch consumes the corresponding allowance even if the response is lost. A declined test renewal has no retry.
 3. Verify the consent, opt-out, signed Prepare and Complete, duplicate result, paid period and receipts. After the scheduled test, renewal stops. Test consent cannot authorize public renewals. Turn off dispatch and enrollment, clear the acceptance flag and both identifiers, and reload the application and worker. Retain keys for outstanding settlements and card removal. Neither test grants reversal permission.
 
+### One advance renewal
+
+For an owner who explicitly approves two real payments today, set `CLICK_ADVANCE_ACCEPTANCE_UNTIL` to a UTC deadline in `YYYY-MM-DDTHH:mm:ssZ` format within 24 hours. Use the restricted card controls above and keep both public sales switches off. Apply the same settings to the app and worker. The deadline closes the entire test. Remove it with both acceptance identifiers when finished.
+
+This card-only option allows one fully refunded hosted Starter test to precede the card test. It never restores a dispatched card allowance. Leave at least 12 minutes before expiry for the first payment. The owner enters the card and SMS code on the protected checkout page and confirms 49,900 UZS. Saving a card grants no renewal rights. A separate checkbox authorizes one more 49,900 UZS for the next month, ten minutes after the first payment is confirmed. The maximum total for both card payments is 99,800 UZS. Turning renewal off or removing the card before dispatch cancels it.
+
+The worker checks every ten seconds while the window is open. It verifies the original charge, consent, renewal revision, same card, confirmed price and actual paid-through date. The advance extends access from that date. The worker skips reminders and retries and closes a missed debit after two minutes. Verify the two payments and their callbacks independently. A successful advance demonstrates an unattended charge and the prepayment boundary. Regular monthly reminders and end-of-term collection require separate verification.
+
 ## Activation and rollback
 
 All boolean controls below require the literal value `true`. Leave them unset during deployment.

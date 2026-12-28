@@ -8,11 +8,13 @@ import {createSubscriptionCheckout} from "./checkout-service";
 import {startClickSubscription} from "./click-subscriptions";
 import {clickMerchantCredentials,cardRequest} from "./click-merchant";
 import {readCard} from "./click-cards";
-import {scheduledEnabled,monthlyPrice} from "./click-charges";
+import {advanceDispatchWindowMs,scheduledEnabled,monthlyPrice} from "./click-charges";
+import {advanceDelayMs} from "./click-consent";
+import {advanceAcceptance} from "./click-shop";
 import {dispatchCard,reconcileCard} from "./click-dispatch";
 import {clickRecoveryStatuses} from "./click-outcomes";
 
-type Schedule={workspace_id:string;payer_id:string;card_id:string;revision:number;due_at:Date;acceptance:boolean;
+type Schedule={workspace_id:string;payer_id:string;card_id:string;revision:number;due_at:Date;authorized_at:Date;acceptance:boolean;
   grace_until:Date|null;retry_at:Date|null;plan:string;amount_minor:number;version_id:string;price_minor:number;
   name:string;locale:"ru"|"uz"|"en";account_type:Parameters<typeof platformBasePath>[1];email:string;last_mode:string|null;failed:boolean};
 const hour=3600000;
@@ -57,18 +59,23 @@ async function processSchedule(r:Schedule,now:Date){
   const actor={workspaceId:r.workspace_id,userId:r.payer_id};
   if(!scheduledEnabled(actor,r.acceptance)) return;
   const db=database();
-  const action=nextRenewalAction(r,now);
+  const advance=r.acceptance && r.due_at.getTime()-r.authorized_at.getTime()===advanceDelayMs;
+  // Never turn short-window consent into a regular reminder, late debit, or retry.
+  if(advance!==advanceAcceptance(actor)) return;
+  const action=advance && now.getTime()>=r.due_at.getTime()+advanceDispatchWindowMs
+    ? "expired" : nextRenewalAction(r,now);
   if(action==="expired"){
     await db.pool.query(`UPDATE click_renewals SET authorized_at=NULL,disabled_at=now(),retry_at=NULL,revision=revision+1
       WHERE workspace_id=$1 AND revision=$2`,[r.workspace_id,r.revision]);
     return;
   }
+  if(advance && (action!=="renew" || r.amount_minor!==r.price_minor || r.price_minor!==monthlyPrice(r.plan))) return;
   if(r.amount_minor!==r.price_minor || r.price_minor!==monthlyPrice(r.plan)) return notify(r,"price",now);
   if(action==="wait"||action==="pending") return;
   if(action!=="renew" && action!=="retry") return notify(r,action,now);
   const creds=clickMerchantCredentials();
   if(!creds || !r.version_id) return;
-  await db.pool.query(`UPDATE click_renewals SET grace_until=due_at+interval '72 hours'
+  if(!advance) await db.pool.query(`UPDATE click_renewals SET grace_until=due_at+interval '72 hours'
     WHERE workspace_id=$1 AND revision=$2 AND authorized_at IS NOT NULL`,[r.workspace_id,r.revision]);
   const quote=await createSubscriptionCheckout(db,actor,{requestId:"renew-"+r.workspace_id+"-"+r.due_at.getTime()+"-"+r.revision+"-"+action,
     planVersionId:r.version_id,provider:"click",acceptance:r.acceptance},now);

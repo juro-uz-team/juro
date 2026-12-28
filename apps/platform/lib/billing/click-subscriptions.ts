@@ -3,7 +3,7 @@ import { reserveCharge,declinedCharge,applyRenewalChoice,type CardChoice } from 
 import type { PoolClient } from "pg";
 import { transaction } from "../practice/access";
 import { BillingDomainError } from "./checkout-service";
-import { clickAcceptanceAvailable, clickCheckoutScope, clickCheckoutUrl, isClickAcceptancePlan, type ClickCallback } from "./click-shop";
+import { advanceAcceptance, clickAcceptanceAvailable, clickCheckoutScope, clickCheckoutUrl, isClickAcceptancePlan, type ClickCallback } from "./click-shop";
 import { cardPaymentsEnabled } from "./click-cards";
 import { subscriptionPeriod } from "./entitlements";
 import { postClickLedger, type ClickLedgerLine } from "./click-ledger";
@@ -161,7 +161,7 @@ export async function startClickSubscription(
       throw new BillingDomainError("ORDER_UNAVAILABLE", 404, "Order unavailable.");
     }
     if (input.acceptance || clickCheckoutScope(input)==="acceptance") {
-      if (!isAcceptanceSale(sale)) {
+      if (!isAcceptanceSale(sale) || (advanceAcceptance(input) && !input.card)) {
         throw new BillingDomainError("PLAN_UNAVAILABLE",404,"Only one Starter month is available for CLICK acceptance.");
       }
       if (!await clickAcceptanceAvailable(client,input,input.card?.mode==="renew")) {
@@ -259,7 +259,7 @@ export async function applyClickSubscriptionCallback(service: string, event: Cli
         const actor={userId:sale.customer_user_id,workspaceId:sale.workspace_id};
         const scope=clickCheckoutScope(actor);
         if (!scope || (card && (card.acceptance!==(scope==="acceptance") || !cardPaymentsEnabled(actor))) ||
-          (scope === "acceptance" && (!isAcceptanceSale(sale) ||
+          (scope === "acceptance" && (!isAcceptanceSale(sale) || (advanceAcceptance(actor) && !card) ||
             !await clickAcceptanceAvailable(client,actor,!!card?.due_at,attempt.id)))) {
           return clickReply(-9,event);
         }

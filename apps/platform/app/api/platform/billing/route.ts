@@ -45,7 +45,7 @@ export const GET = withApiErrors(async function GET(request: Request) {
     workspaceEntitlements(db, workspace.id),
   ]);
   const [subscription, payments] = records;
-  const [usage, members, professional, openOrders, definitions, ceiling, paymentOptions] = await Promise.all([
+  const [usage, members, professional, openOrders, definitions, ceiling, paymentOptions, settings] = await Promise.all([
     workspaceUsage(db, workspace.id, user.id, entitlements),
     workspace.type === "business" && canManageTeam(workspace.role)
       ? companyMemberUsage(db, workspace.id, entitlements.periodStart) : [],
@@ -64,13 +64,10 @@ export const GET = withApiErrors(async function GET(request: Request) {
           WHERE p.status='active' AND v.approval_status='approved' AND v.currency='UZS' AND v.billing_period='monthly'
             AND v.effective_from<=? AND (v.effective_to IS NULL OR v.effective_to>?)
             AND ((?='business' AND p.code='company') OR (?='individual' AND p.code IN ('starter','advanced')))
-            AND (?::boolean OR (p.code='starter' AND NOT EXISTS(
-              SELECT 1 FROM payment_attempts a JOIN marketplace_orders o ON o.id=a.order_id
-              LEFT JOIN click_card_charges c ON c.attempt_id=a.id
-              WHERE o.workspace_id=? AND a.provider='click' AND (a.payment_id IS NOT NULL OR c.dispatched_at IS NOT NULL))))
-          ORDER BY p.code,v.version DESC`).bind(new Date().toISOString(), new Date().toISOString(), workspace.type, workspace.type,
-            clickScope === "public", workspace.id).all<{code:string; id:string; priceMinor:number}>()
+          ORDER BY p.code,v.version DESC`).bind(new Date().toISOString(), new Date().toISOString(), workspace.type, workspace.type)
+            .all<{code:string; id:string; priceMinor:number}>()
       : null,
+    workspace.role==="owner" ? paymentSettings({workspaceId:workspace.id,userId:user.id}) : null,
   ]);
   const templateCounts = Object.fromEntries(pricingConfig.plans.map(plan => {
     const available = templatesOnPlan(definitions, plan.code);
@@ -91,9 +88,9 @@ export const GET = withApiErrors(async function GET(request: Request) {
         fiscalReceipts:typeof payment.fiscalReceipts === "string" ? JSON.parse(payment.fiscalReceipts) : payment.fiscalReceipts};
     }),
     paymentOptions: Object.fromEntries(paymentOptions?.results
-      .filter(plan => clickScope === "public" || isClickAcceptancePlan(plan.code,plan.priceMinor))
+      .filter(plan => clickScope === "public" || (settings?.checkoutAllowed && isClickAcceptancePlan(plan.code,plan.priceMinor)))
       .map(({code,id}) => [code,id]) ?? []),
-    paymentSettings: workspace.role==="owner" ? await paymentSettings({workspaceId:workspace.id,userId:user.id}) : null,
+    paymentSettings: settings,
     clickExtrasAvailable: clickScope === "public",
     openOrders: openOrders.results,
     entitlements,

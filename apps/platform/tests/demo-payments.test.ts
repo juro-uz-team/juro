@@ -90,9 +90,12 @@ test("lawyer payout is simulation-only and tenant scoped", async () => {
 });
 
 test("demo payment route and UI retain auth, CSRF, tenant and truthful-label contracts", async () => {
-  const [route, ui, billing, migration, config] = await Promise.all([
+  const [route, ui, navigation, layout, modules, billing, migration, config] = await Promise.all([
     readFile(new URL("../app/api/platform/demo-payments/route.ts", import.meta.url), "utf8"),
     readFile(new URL("../app/_platform/DemoPaymentsClient.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../app/_platform/PlatformShell.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../app/_platform/WorkspaceShellLayout.tsx", import.meta.url), "utf8"),
+    readFile(new URL("../app/_platform/ModuleContent.tsx", import.meta.url), "utf8"),
     readFile(new URL("../app/_platform/BillingClient.tsx", import.meta.url), "utf8"),
     readFile(new URL("../drizzle/0111_production_demo_payments.sql", import.meta.url), "utf8"),
     readFile(new URL("../lib/runtime/self-hosted.ts", import.meta.url), "utf8"),
@@ -105,7 +108,10 @@ test("demo payment route and UI retain auth, CSRF, tenant and truthful-label con
   assert.match(ui, /isSimulation=true/);
   assert.match(ui, /не создаёт подписку/);
   assert.doesNotMatch(ui, /(?:name|id)=["'](?:cardNumber|cvv|pan|expiry)["']/i);
-  assert.match(billing, /demo-payments/);
+  assert.match(layout, /paymentDemoAvailable=\{paymentDemoStatus\(runtimeEnv\(\)\).enabled\}/);
+  assert.match(navigation, /slug !== "demo-payments" \|\| paymentDemoAvailable/);
+  assert.match(modules, /module === "demo-payments"\)\s+return \(\s*<DemoPaymentsClient/);
+  assert.doesNotMatch(billing, /DemoPaymentsClient|demo-payments/);
   assert.match(migration, /`provider` text DEFAULT 'demo'/);
   assert.match(migration, /`is_simulation` integer DEFAULT 1/);
   assert.match(migration, /DEMO_PAYMENT_EVENT_IMMUTABLE/);

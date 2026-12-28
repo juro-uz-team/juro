@@ -5,18 +5,19 @@ import type { PoolClient } from "pg";
 import { createSubscriptionCheckout, readCheckoutOrder } from "../lib/billing/checkout-service";
 import { cardPaymentsEnabled, manageCards, paymentSettings } from "../lib/billing/click-cards";
 import { claimCharge, declinedCharge, scheduledEnabled } from "../lib/billing/click-charges";
-import { renewalTerms } from "../lib/billing/click-consent";
+import { advanceDelayMs, advanceRenewalConsent, renewalTerms } from "../lib/billing/click-consent";
 import { payerClickReceipt, processClickFiscalDocument } from "../lib/billing/click-fiscal";
 import { clickReversalCredentials } from "../lib/billing/click-merchant";
 import { clickMonthlySummary, recordClickSettlement } from "../lib/billing/click-settlement";
 import { recordConfirmedClickRefund, recordFinanceReturn, requestClickRefund } from "../lib/billing/click-refunds";
 import { paymentHistoryStatement } from "../lib/billing/payment-history";
-import { clickAcceptanceAvailable, clickSalesAvailable } from "../lib/billing/click-shop";
+import { clickAcceptanceAvailable, clickCheckoutScope, clickSalesAvailable } from "../lib/billing/click-shop";
 import { applyClickSubscriptionCallback, startClickSubscription } from "../lib/billing/click-subscriptions";
 import { clickSubscriptionTermsSchema, clickSubscriptionTerms, publishClickSubscriptionTerms } from "../lib/billing/subscription-catalog";
 import { withPostgresRollback } from "./helpers/postgres-rollback";
 
-for (const serviceId of ["11","117904"]) test(`private Starter enrollment allows just one renewal on service ${serviceId}`, async t => {
+for (const [serviceId,advance] of [["11",false],["117904",false],["117904",true]] as const)
+test(`private Starter enrollment allows one ${advance?"advance":"monthly"} renewal on service ${serviceId}`, async t => {
   const userId = randomUUID(), workspaceId = randomUUID();
   const actor = { userId, workspaceId };
   const credentials = { serviceId, merchantId: "7" };
@@ -27,6 +28,7 @@ for (const serviceId of ["11","117904"]) test(`private Starter enrollment allows
     CLICK_CARD_COLLECTION_APPROVED: "true", CLICK_RENEWAL_ENROLLMENT: "true", CLICK_RENEWAL_DISPATCH: "true",
     CLICK_CHECKOUT_ENABLED: "false", CLICK_PRODUCTION_APPROVED: "false", CLICK_RENEWAL_ACCEPTANCE: "false",
     CLICK_RETRYABLE_CODES: "-120",
+    CLICK_ADVANCE_ACCEPTANCE_UNTIL: "",
   };
   const before = { ...process.env };
   t.after(() => {
@@ -94,19 +96,49 @@ for (const serviceId of ["11","117904"]) test(`private Starter enrollment allows
     assert.equal((await client.query("SELECT approved_by_user_id FROM tax_profiles WHERE subject_id='JURO' AND service_type='SUBSCRIPTION'")).rows[0].approved_by_user_id,userId);
     const planVersionId = (await client.query(`SELECT v.id FROM subscription_plan_versions v
       JOIN subscription_plans p ON p.id=v.plan_id WHERE p.code='starter' AND v.version=1`)).rows[0].id;
+    const stamp=(offset:number)=>new Date(Date.now()+offset).toISOString().replace(/\.\d{3}Z$/,"Z");
+    async function refund(paymentId:string) {
+      await requestClickRefund({...actor,paymentId,subject:"Return test payment",message:"Full refund",severity:"normal"},run);
+      await client.query("UPDATE click_refund_requests SET status='processing' WHERE payment_id=$1",[paymentId]);
+      assert.equal(await recordConfirmedClickRefund({paymentId,reviewer:userId,reason:"Confirmed in rollback fixture"},run),"refunded");
+    }
+    if(advance){
+      const now=new Date();
+      const hosted=await createSubscriptionCheckout(db,actor,{requestId:randomUUID(),planVersionId,provider:"click",acceptance:true},now);
+      const link=await startClickSubscription({...actor,orderId:String(hosted.order.id),returnUrl:""},credentials,now,run);
+      const reference=new URL(link).searchParams.get("transaction_param")!;
+      const event={error:0 as const,reference,amountMinor:4990000,providerError:0,prepareId:null,transactionId:"331",paymentDocumentId:"881"};
+      const prepared=await applyClickSubscriptionCallback(serviceId,event,"fixture",now,run);
+      assert.ok("merchant_prepare_id" in prepared);
+      assert.equal((await applyClickSubscriptionCallback(serviceId,{...event,prepareId:Number(prepared.merchant_prepare_id)},"fixture",now,run)).error,0);
+      process.env.CLICK_ADVANCE_ACCEPTANCE_UNTIL=stamp(3600000);
+      assert.equal(await clickAcceptanceAvailable(client,actor,false),false);
+      assert.equal(await clickAcceptanceAvailable(client,actor,true),false);
+      const hostedPayment=(await client.query("SELECT payment_id FROM payment_attempts WHERE id=$1",[reference])).rows[0].payment_id;
+      await refund(hostedPayment);
+      assert.equal((await paymentSettings(actor,run)).checkoutAllowed,true);
+      for(const until of ["","invalid",stamp(-1000),stamp(3600000*25),stamp(600000)]){
+        process.env.CLICK_ADVANCE_ACCEPTANCE_UNTIL=until;
+        if(until==="invalid") assert.equal(clickCheckoutScope(actor),null);
+        assert.equal(await clickAcceptanceAvailable(client,actor,false),false);
+      }
+      process.env.CLICK_ADVANCE_ACCEPTANCE_UNTIL=stamp(3600000);
+      assert.equal((await paymentSettings(actor,run)).advance,true);
+      assert.equal(await clickAcceptanceAvailable(client,actor,false),true);
+    }
     await assert.rejects(manageCards(actor, { action: "request", number: "0000000000000000", expiry: "1230" }, run),
       { code: "ORDER_NOT_CONFIRMABLE" });
     const token = await manageCards(actor, { action: "request", number: "0000000000001234", expiry: "1230" }, run);
     assert.ok("id" in token && typeof token.id === "string");
     const { id } = token;
     await manageCards(actor, { action: "verify", id, code: "000123" }, run);
-    const consent = { plan: "starter", accepted: true, amountMinor: 4990000, terms: renewalTerms(true) } as const;
+    const consent = { plan: "starter", accepted: true, amountMinor: 4990000, terms: renewalTerms(true,advance) } as const;
     let now = new Date();
     for (const mode of ["enroll", "renew"] as const) {
       const row = (await client.query("SELECT * FROM click_renewals WHERE workspace_id=$1", [workspaceId])).rows[0];
       if (mode === "renew") {
         now = row.due_at;
-        await client.query("UPDATE click_renewals SET grace_until=due_at+interval '72 hours' WHERE workspace_id=$1", [workspaceId]);
+        if(!advance) await client.query("UPDATE click_renewals SET grace_until=due_at+interval '72 hours' WHERE workspace_id=$1", [workspaceId]);
       }
       const quote = await createSubscriptionCheckout(db, actor, { requestId: randomUUID(), planVersionId,
         provider: "click", acceptance: true }, now);
@@ -115,12 +147,34 @@ for (const serviceId of ["11","117904"]) test(`private Starter enrollment allows
         juro_vat_amount_minor FROM pricing_snapshots WHERE order_id=$1`, [orderId])).rows[0];
       assert.deepEqual(price, { provider_commission_amount_minor: 124750, expected_provider_settlement_minor: 4865250, juro_vat_amount_minor: 0 });
       const input = { ...actor, orderId, returnUrl: "", card: { id, mode, revision: row?.revision, ...consent } };
+      if(advance){
+        await assert.rejects(startClickSubscription({...actor,orderId,returnUrl:""},credentials,now,run));
+        await client.query("SAVEPOINT rejected");
+        if(mode==="enroll"){
+          await assert.rejects(startClickSubscription({...input,card:{...input.card,terms:renewalTerms(true)}},credentials,now,run));
+        }else{
+          assert.equal(row.due_at.getTime()-row.authorized_at.getTime(),advanceDelayMs);
+          await assert.rejects(startClickSubscription(input,credentials,new Date(now.getTime()-1),run));
+        }
+        await client.query("ROLLBACK TO SAVEPOINT rejected");
+      }
       const reference = await startClickSubscription(input, credentials, now, run);
       assert.ok(reference);
       process.env.CLICK_RENEWAL_ACCEPTANCE = "false";
       await assert.rejects(claimCharge(client, actor, reference), { code: "ORDER_NOT_CONFIRMABLE" });
       process.env.CLICK_RENEWAL_ACCEPTANCE = "true";
-      assert.equal((await claimCharge(client, actor, reference))?.amount, 49900);
+      if(advance && mode==="renew"){
+        await assert.rejects(claimCharge(client,actor,reference,new Date(now.getTime()-1)));
+        await assert.rejects(claimCharge(client,actor,reference,new Date(now.getTime()+120000)));
+        await client.query("SAVEPOINT withdrawn");
+        await manageCards(actor,{action:"disable"},run);
+        await assert.rejects(claimCharge(client,actor,reference,now));
+        await client.query("ROLLBACK TO SAVEPOINT withdrawn");
+        await manageCards(actor,{action:"remove",id},run);
+        assert.equal(await claimCharge(client,actor,reference,now),null);
+        await client.query("ROLLBACK TO SAVEPOINT withdrawn");
+      }
+      assert.equal((await claimCharge(client, actor, reference,now))?.amount, 49900);
       assert.equal(await claimCharge(client, actor, reference), null);
       assert.equal(await clickAcceptanceAvailable(client, actor, mode === "renew"), false);
       if (mode === "renew") {
@@ -142,6 +196,25 @@ for (const serviceId of ["11","117904"]) test(`private Starter enrollment allows
       assert.equal((await callback(prepareId)).error, 0);
       assert.equal((await callback(prepareId)).error, -4);
       assert.equal((await paymentSettings(actor, run)).enabled, mode === "enroll");
+      if(advance){
+        const settings=await paymentSettings(actor,run);
+        assert.equal(settings.enrollment,false);
+        assert.equal(settings.checkoutAllowed,false);
+        if(mode==="enroll"){
+          assert.equal(settings.scheduled,new Date(now.getTime()+advanceDelayMs).toISOString());
+          assert.ok(Date.parse(settings.due!)>Date.parse(settings.scheduled!));
+          const saved=await client.query("SELECT version FROM consents WHERE id=$1",[reference]);
+          assert.equal(saved.rows[0].version,advanceRenewalConsent);
+        }else{
+          const months=(await client.query("SELECT * FROM paid_subscription_months WHERE workspace_id=$1 AND refunded_at IS NULL ORDER BY starts_at",[workspaceId])).rows;
+          assert.equal(months.length,2);
+          assert.equal(months[1].starts_at.getTime(),months[0].ends_at.getTime());
+          assert.ok(months[1].starts_at>now);
+          await refund(months[1].payment_id);
+          await refund(months[0].payment_id);
+        }
+        continue;
+      }
       if (mode === "enroll") {
         const { payment_id: paymentId, ends_at: end } = (await client.query(
           "SELECT payment_id,ends_at FROM paid_subscription_months WHERE workspace_id=$1", [workspaceId])).rows[0];
